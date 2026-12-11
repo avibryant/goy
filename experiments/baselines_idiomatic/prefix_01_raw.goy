@@ -1,0 +1,5 @@
+# === Dictionary ===
+# (empty)
+
+# === Solutions ===
+@p01_hypot_sq dup * swap dup * + ;

@@ -1,0 +1,30 @@
+# === Dictionary ===
+: pair [ ] cons cons ;
+: unpair uncons uncons drop ;
+: over [ dup ] dip swap ;
+: 2dup over over ;
+: dip-swap [ swap ] dip ;
+: dip-unpair [ unpair ] dip ;
+: cross dip-unpair unpair swap dip-swap * [ * ] dip - ;
+: reverse [ ] [ swap cons ] fold ;
+: vec0 [ 0.0 0.0 0.0 ] ;
+: vadd [ ] swap pair [ dip-unpair [ uncons ] dip swap [ + swap cons ] dip pair ] fold unpair drop reverse ;
+: heel-pt dup cos swap sin pair 2dup swap cross [ unpair 0.0 swap - swap pair cross ] dip pair ;
+: pair-fold [ dip-swap pair ] dip [ over [ [ dip-unpair ] dip i ] dip pair ] cons fold unpair drop ;
+: edge-fold dip-swap swap dup empty? [ drop drop ] [ dup [ ] [ swap drop ] fold dip-swap swap pair-fold ] branch ;
+: map-with cons map ;
+: shift-poly-z [ dip-unpair + pair ] map-with ;
+: both dup [ dip ] dip i ;
+: heel-clip-shifted [ [ heel-pt ] map-with ] dip 0.0 swap - shift-poly-z [ ] [ 2dup [ unpair swap drop 0.0 > ] both dup [ = ] dip [ [ swap drop ] [ dup [ 2dup [ unpair swap drop ] both - [ swap cross ] dip / 0.0 pair swap cons ] dip ] branch ] dip [ drop ] [ swap cons ] branch ] edge-fold reverse ;
+: section-hydro dup [ heel-clip-shifted ] dip shift-poly-z vec0 [ 2dup cross dup [ [ vadd ] dip [ * ] map-with ] dip swap cons vadd ] edge-fold uncons over 0.0 > [ [ 0.5 * ] dip [ 6.0 / ] map cons ] [ drop drop vec0 ] branch ;
+
+: section-waterplane heel-clip-shifted dup 0.0 [ cross + ] edge-fold 0.0 > [ vec0 [ 2dup [ unpair swap drop -1e-12 > ] both and [ [ uncons drop dup dup * 2dup * pair cons ] both [ 0.0 swap - ] map vadd vadd ] [ drop drop ] branch ] edge-fold uncons unpair 3.0 / [ 0.5 * ] dip pair cons ] [ drop vec0 ] branch ;
+: hull-trapz cons [ uncons [ dip-unpair unpair ] dip i uncons [ 2dup * ] dip cons cons pair ] map-with 0.0 vec0 cons swap uncons swap [ dip-unpair unpair dip-swap vadd [ - -0.5 * ] dip swap [ * ] map-with vadd ] pair-fold ;
+: norm-tail uncons over [ / ] map-with ;
+
+# === Solutions ===
+@m1_heel_transform heel-pt ;
+@m2_section_hydro section-hydro ;
+@m3_section_waterplane section-waterplane ;
+@m4_hull_volume_cb pair [ section-hydro ] hull-trapz norm-tail cons ;
+@m5_hull_metacentric [ pair ] dip over uncons drop cos * [ 2dup [ section-hydro ] hull-trapz ] dip [ norm-tail reverse uncons drop ] dip - pair [ [ section-waterplane ] hull-trapz ] dip unpair [ [ norm-tail over ] dip / [ uncons unpair over dup * - ] dip * ] dip over + pair cons cons cons ;

@@ -1,0 +1,24 @@
+# === Dictionary ===
+: w1 [ dup ] dip swap ;
+: w2 [ swap ] [ ] branch drop ;
+: w3 [ swap cons ] ;
+: w4 [ ] swap [ dup 0 > ] [ dup 1 - w3 dip ] while drop ;
+: w5 map 0 [ + ] fold ;
+: w6 w1 w1 < w2 ;
+: w7 dup -1 * w6 ;
+
+# === Solutions ===
+@p01_hypot_sq dup * swap dup * + ;
+@p02_abs_diff - w7 ;
+@p03_clamp [ w6 ] dip w1 w1 > w2 ;
+@p04_gcd [ dup 0 = not ] [ swap w1 % ] while drop w7 ;
+@p05_sum_squares [ dup * ] w5 ;
+@p06_l1_norm [ w7 ] w5 ;
+@p07_count_in_range [ [ w1 > swap ] dip > or not ] cons cons filter [ drop 1 ] w5 ;
+@p08_iota w4 ;
+@p09_factorial w4 1 [ * ] fold ;
+@p10_reverse [ ] w3 fold ;
+@p11_palindrome dup [ ] w3 fold = ;
+@p12_range_span uncons w1 [ swap w1 w1 w1 > w2 [ w6 ] dip ] fold - ;
+@p13_dot_product [ [ uncons swap ] dip * ] w5 swap drop ;
+@p14_collatz_steps 0 swap [ dup 1 > ] [ dup 2 % 0 = [ 2 / ] [ 3 * 1 + ] branch swap 1 + swap ] while drop ;

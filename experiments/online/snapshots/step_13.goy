@@ -1,0 +1,23 @@
+# === Dictionary ===
+: over [ dup ] dip swap ;
+: select [ swap ] [ ] branch drop ;
+: max over over < select ;
+: abs dup -1 * max ;
+: iota [ ] swap [ dup 0 > ] [ dup 1 - [ swap cons ] dip ] while drop ;
+: reverse [ ] [ swap cons ] fold ;
+: map-sum map 0 [ + ] fold ;
+
+# === Solutions ===
+@p01_hypot_sq dup * swap dup * + ;
+@p02_abs_diff - abs ;
+@p03_clamp [ max ] dip over over > select ;
+@p04_gcd [ dup 0 = not ] [ swap over % ] while drop abs ;
+@p05_sum_squares [ dup * ] map-sum ;
+@p06_l1_norm [ abs ] map-sum ;
+@p07_count_in_range [ [ over > swap ] dip > or not ] cons cons filter [ drop 1 ] map-sum ;
+@p08_iota iota ;
+@p09_factorial iota 1 [ * ] fold ;
+@p10_reverse reverse ;
+@p11_palindrome dup reverse = ;
+@p12_range_span uncons over [ swap over over over > select [ max ] dip ] fold - ;
+@p13_dot_product [ [ uncons swap ] dip * ] map-sum swap drop ;

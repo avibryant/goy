@@ -1,0 +1,18 @@
+# === Dictionary ===
+: w1 uncons uncons drop ;
+: w2 [ ] ;
+: w3 w2 cons cons ;
+: w4 [ dup ] dip swap ;
+: w5 [ w1 ] dip ;
+: w6 [ swap ] dip ;
+: w7 w6 swap dup empty? [ drop drop ] [ w6 dup w2 [ swap drop ] fold swap [ w3 ] dip swap w6 swap [ w4 [ [ w5 ] dip i ] dip w3 ] cons fold w1 drop ] branch ;
+: w8 swap cons ;
+: w9 w2 swap w3 [ w5 [ uncons ] dip swap [ + w8 ] dip w3 ] fold w1 drop w2 [ w8 ] fold ;
+: w10 dup cos swap sin w3 [ swap [ * ] cons map ] cons map w1 w5 w1 [ swap - ] dip swap [ + ] dip w3 ;
+: w11 w5 w1 swap w6 * [ * ] dip - ;
+: w12 w1 swap drop ;
+: w13 [ w5 + w3 ] cons map ;
+
+# === Solutions ===
+@m1_heel_transform w10 ;
+@m2_section_hydro [ [ w10 ] cons map ] dip dup [ 0.0 swap - w13 ] dip [ w2 [ dup w12 0.0 > [ w4 w12 0.0 > ] dip dup [ = ] dip [ [ [ drop ] dip ] [ dup [ w4 w4 [ w12 ] dip w12 - [ swap w11 ] dip / 0.0 w3 w8 ] dip ] branch ] dip [ drop ] [ w8 ] branch ] w7 w2 [ w8 ] fold ] dip w13 [ 0.0 0.0 0.0 ] [ w4 w4 w11 dup [ [ w9 ] dip [ * ] cons map ] dip w8 w9 ] w7 uncons swap dup 0.0 > [ 0.5 * [ [ 6.0 / ] map ] dip w8 ] [ drop drop [ 0.0 0.0 0.0 ] ] branch ;

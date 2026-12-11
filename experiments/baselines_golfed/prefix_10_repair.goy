@@ -1,0 +1,14 @@
+# === Dictionary ===
+: w1 dup 0 < [ -1 * ] [ ] branch ;
+
+# === Solutions ===
+@p01_hypot_sq dup * swap dup * + ;
+@p02_abs_diff - w1 ;
+@p03_clamp [ dup [ swap dup ] dip < [ swap ] [ ] branch ] dup [ dip ] dip i drop swap drop ;
+@p04_gcd [ dup 0 = not ] [ dup [ swap ] dip % ] while drop w1 ;
+@p05_sum_squares 0 [ dup * + ] fold ;
+@p06_l1_norm 0 [ dup 0 < [ - ] [ + ] branch ] fold ;
+@p07_count_in_range [ [ swap dup ] dip > [ > ] dip = ] cons cons filter 0 [ drop 1 + ] fold ;
+@p08_iota [ ] swap [ dup 0 > ] [ dup [ swap cons ] dip 1 - ] while drop ;
+@p09_factorial 1 swap [ dup 1 > ] [ dup [ * ] dip 1 - ] while drop ;
+@p10_reverse [ ] [ swap cons ] fold ;

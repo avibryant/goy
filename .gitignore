@@ -1,0 +1,5 @@
+/goy
+__pycache__/
+*.pyc
+.DS_Store
+active_problems.json

@@ -1,0 +1,22 @@
+# === Dictionary ===
+: w1 [ dup ] dip swap ;
+: w2 [ ] ;
+: w3 w2 cons cons ;
+: w4 uncons uncons drop ;
+: w5 [ w4 ] dip ;
+: w6 [ swap ] dip ;
+: w7 w6 swap dup empty? [ drop drop ] [ dup w2 [ swap drop ] fold w6 swap [ w6 w3 ] dip [ w1 [ [ w5 ] dip i ] dip w3 ] cons fold w4 drop ] branch ;
+: w8 w5 w4 swap w6 * [ * ] dip - ;
+: w9 w1 w1 ;
+: w10 dup cos swap sin w3 w9 swap w8 [ w4 0.0 swap - swap w3 w8 ] dip w3 ;
+: w11 dup [ dip ] dip i ;
+: w12 swap cons ;
+: w13 [ w5 + w3 ] cons map ;
+: w14 [ [ w10 ] cons map ] dip 0.0 swap - w13 w2 [ w9 [ w4 swap drop 0.0 > ] w11 dup [ = ] dip [ [ [ drop ] dip ] [ dup [ w9 [ w4 swap drop ] w11 - [ swap w8 ] dip / 0.0 w3 w12 ] dip ] branch ] dip [ drop ] [ w12 ] branch ] w7 w2 [ w12 ] fold ;
+: w15 w2 swap w3 [ w5 [ uncons ] dip swap [ + w12 ] dip w3 ] fold w4 drop w2 [ w12 ] fold ;
+: w16 [ 0.0 0.0 0.0 ] ;
+
+# === Solutions ===
+@m1_heel_transform w10 ;
+@m2_section_hydro dup [ w14 ] dip w13 w16 [ w9 w8 dup [ [ w15 ] dip [ * ] cons map ] dip w12 w15 ] w7 uncons swap dup 0.0 > [ 0.5 * [ [ 6.0 / ] map ] dip w12 ] [ drop drop w16 ] branch ;
+@m3_section_waterplane w14 dup 0.0 [ w8 + ] w7 0.0 > [ w16 [ w9 [ w4 swap drop -1e-12 > ] w11 and [ [ uncons drop dup dup * w9 * w3 cons ] w11 [ 0.0 swap - ] map w15 w15 ] [ drop drop ] branch ] w7 uncons w4 3.0 / [ 0.5 * ] dip w3 cons ] [ drop w16 ] branch ;

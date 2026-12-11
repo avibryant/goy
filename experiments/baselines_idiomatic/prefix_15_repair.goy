@@ -1,0 +1,26 @@
+# === Dictionary ===
+: w1 [ swap ] ;
+: w2 [ dup ] dip dup w1 dip ;
+: w3 [ swap [ dup 1 > ] ] dip while drop ;
+: w4 [ ] ;
+: w5 dup 0 < [ 0 swap - ] w4 branch ;
+: w6 [ swap cons ] ;
+: w7 [ swap drop ] [ drop ] branch ;
+: w8 dup [ swap dup ] dip ;
+
+# === Solutions ===
+@p01_hypot_sq dup * swap dup * + ;
+@p02_abs_diff - w5 ;
+@p03_clamp [ w8 < w4 w1 branch drop ] dip w8 > w4 w1 branch drop ;
+@p04_gcd [ dup 0 = not ] [ dup [ % ] dip swap ] while drop dup 0 < [ -1 * ] w4 branch ;
+@p05_sum_squares 0 [ dup * + ] fold ;
+@p06_l1_norm 0 [ w5 + ] fold ;
+@p07_count_in_range [ > not ] cons swap [ < not ] cons [ filter ] dip filter 0 [ drop 1 + ] fold ;
+@p08_iota w4 swap [ dup 0 > ] [ dup w6 dip 1 - ] while drop ;
+@p09_factorial 1 [ dup [ * ] dip 1 - ] w3 ;
+@p10_reverse w4 w6 fold ;
+@p11_palindrome dup w4 w6 fold = ;
+@p12_range_span dup uncons swap [ w2 < w7 ] fold swap uncons swap [ w2 > w7 ] fold - ;
+@p13_dot_product 0 swap w1 dip [ swap uncons [ * + ] dip ] fold drop ;
+@p14_collatz_steps 0 [ [ 1 + ] dip dup 2 % 0 = [ 2 / ] [ 3 * 1 + ] branch ] w3 ;
+@p15_primes_up_to w4 [ dup 2 [ w2 % 0 = not [ w2 dup * < not ] dip and ] [ 1 + ] while dup * < [ dup w6 dip ] w4 branch 1 - ] w3 ;

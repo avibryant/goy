@@ -1,0 +1,10 @@
+# === Dictionary ===
+: w1 [ swap ] [ ] branch drop ;
+: w2 [ dup ] dip swap ;
+: w3 dup -1 * dup 0 > w1 ;
+
+# === Solutions ===
+@p01_hypot_sq dup * swap dup * + ;
+@p02_abs_diff - w3 ;
+@p03_clamp [ w2 w2 < w1 ] dip w2 w2 > w1 ;
+@p04_gcd [ dup 0 = not ] [ swap w2 % ] while drop w3 ;

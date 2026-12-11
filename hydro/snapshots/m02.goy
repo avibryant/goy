@@ -1,0 +1,58 @@
+# === Hydrostatics Dictionary ===
+: pair [ ] cons cons ;
+: unpair uncons uncons drop ;
+: over [ dup ] dip swap ;
+: second unpair swap drop ;
+: dip-swap [ swap ] dip ;
+: dip-unpair [ unpair ] dip ;
+: rcons swap cons ;
+: cross dip-unpair unpair swap dip-swap * [ * ] dip - ;
+: reverse [ ] [ rcons ] fold ;
+
+: vadd
+  [ ] swap pair
+  [ dip-unpair [ uncons ] dip swap [ + rcons ] dip pair ]
+  fold unpair drop reverse ;
+
+: heel-pt
+  dup cos swap sin pair
+  [ swap [ * ] cons map ] cons map
+  unpair dip-unpair unpair
+  [ swap - ] dip swap [ + ] dip pair ;
+
+: edge-fold
+  dip-swap swap dup empty?
+  [ drop drop ]
+  [ dip-swap dup [ ] [ swap drop ] fold
+    swap [ pair ] dip swap dip-swap swap
+    [ over [ [ dip-unpair ] dip i ] dip pair ] cons
+    fold unpair drop ]
+  branch ;
+
+: shift-poly-z
+  [ dip-unpair + pair ] cons map ;
+
+# === Milestone Entrypoints ===
+@m1_heel_transform
+  heel-pt ;
+
+@m2_section_hydro
+  [ [ heel-pt ] cons map ] dip
+  dup [ 0.0 swap - shift-poly-z ] dip
+  [ [ ]
+    [ dup second 0.0 >
+      [ over second 0.0 > ] dip
+      dup [ = ] dip
+      [ [ [ drop ] dip ]
+        [ dup [ over over [ second ] dip second - [ swap cross ] dip / 0.0 pair rcons ] dip ]
+        branch ] dip
+      [ drop ] [ rcons ] branch ]
+    edge-fold reverse ] dip
+  shift-poly-z
+  [ 0.0 0.0 0.0 ]
+  [ over over cross dup [ [ vadd ] dip [ * ] cons map ] dip rcons vadd ]
+  edge-fold
+  uncons swap dup 0.0 >
+  [ 0.5 * [ [ 6.0 / ] map ] dip rcons ]
+  [ drop drop [ 0.0 0.0 0.0 ] ]
+  branch ;

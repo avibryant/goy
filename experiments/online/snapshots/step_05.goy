@@ -1,0 +1,11 @@
+# === Dictionary ===
+: over [ dup ] dip swap ;
+: select [ swap ] [ ] branch drop ;
+: abs dup -1 * dup 0 > select ;
+
+# === Solutions ===
+@p01_hypot_sq dup * swap dup * + ;
+@p02_abs_diff - abs ;
+@p03_clamp [ over over < select ] dip over over > select ;
+@p04_gcd [ dup 0 = not ] [ swap over % ] while drop abs ;
+@p05_sum_squares 0 [ dup * + ] fold ;
