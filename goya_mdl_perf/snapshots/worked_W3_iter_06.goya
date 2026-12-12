@@ -1,7 +1,0 @@
-: unpair2  [ unpair ] dip unpair [ swap ] dip ;
-: pmul2    unpair2 * [ * ] dip ;
-: cis      dup cos swap sin pair ;
-: c_mul    [ dup ] dip swap [ dup ] dip swap pmul2 - [ unpair swap pair pmul2 + ] dip swap pair ;
-@w1_heel_pts     cis [ c_mul ] curry map ;
-@w2_wave_energy  [ cis c_mul ] zip 0.0 dup pair [ unpair2 + [ + ] dip pair ] reduce dup pmul2 + ;
-@w3_wake_field   swap [ swap [ 0.0 ] dip [ [ unpair ] dip pmul2 + cis c_mul unpair drop + ] curry reduce ] curry map ;

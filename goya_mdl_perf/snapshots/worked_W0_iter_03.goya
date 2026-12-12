@@ -1,9 +1,0 @@
-# === Dictionary ===
-: w1 [ swap ] dip * [ * ] dip ;
-: w2 [ unpair ] dip ;
-: w3 [ dup ] dip swap ;
-
-# === Solutions ===
-@w1_heel_pts [ dup cos swap sin pair w3 w3 w2 unpair w1 - [ w2 unpair swap w1 + ] dip swap pair ] curry map ;
-@w2_wave_energy [ dup sin swap cos pair w3 w3 w2 unpair swap w1 - [ w2 unpair w1 + ] dip swap pair ] zip dup [ unpair drop ] map 0.0 [ + ] reduce dup * swap [ unpair swap drop ] map 0.0 [ + ] reduce dup * + ;
-@w3_wake_field swap [ swap [ 0.0 ] dip [ w2 w2 unpair w1 + w2 dup cos [ sin * ] dip swap [ * ] dip - + ] curry reduce ] curry map ;

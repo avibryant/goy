@@ -17,13 +17,13 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from gen_goya_interfoam import GRAV, RHO_A, DRHO, pack_input_binary
+from gen_lam_interfoam import GRAV, RHO_A, DRHO, pack_input_binary
 from run_interfoam_dambreak import parse_pipe_metrics, read_state_tensor, append_static_tail
 
-IF_DIR = os.path.join(ROOT, "goya_interfoam")
-CORPUS = os.path.join(IF_DIR, "interfoam.goya")
+IF_DIR = os.path.join(ROOT, "lam_interfoam")
+CORPUS = os.path.join(IF_DIR, "interfoam.lam")
 PROBS  = os.path.join(IF_DIR, "problems.json")
-SCHEDULE = "if1_vof_mules_step:2,if2_mom_sa_predict:1,if3_prgh_rhs_init:1,if4_prgh_poisson:12,if5_vel_correct:1"
+SCHEDULE = "if1a_cicsam_limiters:1,if1b_cicsam_advance:1,if1a_cicsam_limiters:1,if1b_cicsam_advance:1,if2_mom_sa_predict:1,if3_prgh_rhs_init:1,if4_prgh_poisson:12,if5_vel_correct:1"
 
 
 def build_towing_tank_initial_state(nx=96, ny=48, nz=48, dx=0.040, u_inf=1.95):
@@ -103,20 +103,20 @@ def main():
     dims = (nx, ny, nz)
     cfg = (dt, dx, u_inf, 1.25, 0.78, 0.58)
 
-    build_dir = "/tmp/goya_if_towing"
-    diag_dir  = "/tmp/goya_if_towing_diag"
+    build_dir = "/tmp/lam_if_towing"
+    diag_dir  = "/tmp/lam_if_towing_diag"
     os.makedirs(build_dir, exist_ok=True)
 
     print(f"1. Compiling 17-dispatch/step 3D interFoam pipeline for {nx}x{ny}x{nz} = {n_cells:,} cells...")
     subprocess.run([
-        os.path.join(ROOT, "goya"), "pipeline",
+        os.path.join(ROOT, "lam"), "pipeline",
         "-corpus", CORPUS, "-problems", PROBS,
         "-schedule", SCHEDULE,
         "-resize-arrays", str(n_cells),
         "-out", build_dir,
     ], check=True)
     subprocess.run([
-        os.path.join(ROOT, "goya"), "compile",
+        os.path.join(ROOT, "lam"), "compile",
         "-corpus", CORPUS, "-problems", PROBS,
         "-entry", "if6_two_phase_forces",
         "-resize-arrays", str(n_cells),

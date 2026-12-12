@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
 Full-Scale 3D High-Re (Re = 1.0e6) Submerged Cambered Hydrofoil + Vertical Strut URANS Driver
-for `goya_urans/urans.goya` (`96 x 48 x 48 = 221,184` 3D lattice cells = `4.42M` D3Q19+SA DOFs/step).
+for `lam_urans/urans.lam` (`96 x 48 x 48 = 221,184` 3D lattice cells = `4.42M` D3Q19+SA DOFs/step).
 
 Modes:
   --prep     (sandboxed): Generates 3D NACA-4415 hydrofoil (alpha = 14 deg) + NACA-0012 vertical
-             T-strut geometry & analytical 3D wall distance field `d_w`, writes `/tmp/goya_u4_full/input.bin`,
+             T-strut geometry & analytical 3D wall distance field `d_w`, writes `/tmp/lam_u4_full/input.bin`,
              and benchmarks single-core C99 `-O3` (`sim_c`, 25 steps -> MLUPS & parity reference).
   --analyze  (sandboxed): Verifies 25-step C99 vs. Apple M1 Metal GPU trajectory parity across all
              4,423,680 floats, evaluates `@u5_hydrofoil_diagnostics` across checkpoints (t = 0, 300,
              600, 900, 1200), extracts mid-span (x-z) and cross-wake (y-z) slices of velocity |u|/U0,
              vorticity, and Spalart-Allmaras eddy-viscosity ratio nu_t / nu_0, and saves
-             `goya_urans/urans_sim_results.json`.
+             `lam_urans/urans_sim_results.json`.
 """
 import array
 import json
@@ -22,9 +22,9 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-URANS_DIR = os.path.join(ROOT, "goya_urans")
-U4_DIR = "/tmp/goya_u4_full"
-U5_DIR = "/tmp/goya_u5_full"
+URANS_DIR = os.path.join(ROOT, "lam_urans")
+U4_DIR = "/tmp/lam_u4_full"
+U5_DIR = "/tmp/lam_u5_full"
 
 NX, NY, NZ = 96, 48, 48
 N_CELLS = NX * NY * NZ  # 221,184 cells
@@ -239,8 +239,8 @@ def prep():
 
 
 def run_u5_diag(state_bin_path, geom_bytes):
-    u5_in = "/tmp/goya_u5_in.bin"
-    u5_out = "/tmp/goya_u5_out.bin"
+    u5_in = "/tmp/lam_u5_in.bin"
+    u5_out = "/tmp/lam_u5_out.bin"
     with open(state_bin_path, "rb") as f:
         st_bytes = f.read(N_CELLS * 20 * 4)
     with open(u5_in, "wb") as f:

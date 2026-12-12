@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
 Builds the self-contained GitHub Pages report (`docs/index.html` + `docs/.nojekyll`)
-for Goya — an agent-native concatenative array language and symbolic pull-array compiler
+for Laminate — an agent-native concatenative array language and symbolic pull-array compiler
 for differentiable 3D GPU physics (C99 SIMD + Apple Metal compute shaders).
 
 Embeds real Apple M1 GPU outputs (2D Kelvin ship wake, 1,024-mode Kochin spectrum,
 reverse-mode AD 3D wave-cancellation hull optimization, 3D D3Q19-SA URANS slices,
 and 3D two-phase 833:1 interFoam dam-break & towing-tank fields) alongside side-by-side
-Swift / MLX-Metal / Goya / compiled Metal shader comparisons.
+Swift / MLX-Metal / Laminate / compiled Metal shader comparisons.
 """
 import html
 import json
@@ -16,14 +16,15 @@ import os
 import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-KOCHIN_DIR = os.path.join(ROOT, "goya_kochin")
-AD_DIR = os.path.join(ROOT, "goya_ad")
-URANS_DIR = os.path.join(ROOT, "goya_urans")
-IF_DIR = os.path.join(ROOT, "goya_interfoam")
+KOCHIN_DIR = os.path.join(ROOT, "lam_kochin")
+AD_DIR = os.path.join(ROOT, "lam_ad")
+URANS_DIR = os.path.join(ROOT, "lam_urans")
+IF_DIR = os.path.join(ROOT, "lam_interfoam")
+VOF_DIR = os.path.join(ROOT, "lam_vof")
 DOCS_DIR = os.path.join(ROOT, "docs")
 
 # ---------------------------------------------------------------------------
-# 1. Load Real Physics Data & Goya / Metal Sources
+# 1. Load Real Physics Data & Laminate / Metal Sources
 # ---------------------------------------------------------------------------
 with open(os.path.join(KOCHIN_DIR, "chine_fixture.json")) as f:
     fx = json.load(f)
@@ -31,8 +32,8 @@ with open(os.path.join(KOCHIN_DIR, "bench_k3_1024.json")) as f:
     b3 = json.load(f)
 with open(os.path.join(KOCHIN_DIR, "bench_k5_4096.json")) as f:
     b5 = json.load(f)
-with open(os.path.join(KOCHIN_DIR, "kochin.goya")) as f:
-    kochin_goya_src = f.read().strip()
+with open(os.path.join(KOCHIN_DIR, "kochin.lam")) as f:
+    kochin_lam_src = f.read().strip()
 with open(os.path.join(KOCHIN_DIR, "generated_k3_kochin.metal")) as f:
     k3_metal_lines = f.read().splitlines()
 with open(os.path.join(KOCHIN_DIR, "generated_k5_kelvin.metal")) as f:
@@ -40,15 +41,15 @@ with open(os.path.join(KOCHIN_DIR, "generated_k5_kelvin.metal")) as f:
 
 with open(os.path.join(AD_DIR, "opt_results.json")) as f:
     ad_opt = json.load(f)
-with open(os.path.join(AD_DIR, "kochin_ad.goya")) as f:
+with open(os.path.join(AD_DIR, "kochin_ad.lam")) as f:
     kochin_ad_src = f.read().strip()
 with open(os.path.join(AD_DIR, "generated_ad2_vertex_grad.metal")) as f:
     ad2_metal_lines = f.read().splitlines()
 
 with open(os.path.join(URANS_DIR, "urans_sim_results.json")) as f:
     urans_sim = json.load(f)
-with open(os.path.join(URANS_DIR, "urans.goya")) as f:
-    urans_goya_src = f.read().strip()
+with open(os.path.join(URANS_DIR, "urans.lam")) as f:
+    urans_lam_src = f.read().strip()
 with open(os.path.join(URANS_DIR, "generated_u4_urans.metal")) as f:
     u4_metal_lines = f.read().splitlines()
 
@@ -56,10 +57,88 @@ with open(os.path.join(IF_DIR, "dambreak_results.json")) as f:
     if_dambreak_raw = json.load(f)
 with open(os.path.join(IF_DIR, "towing_results.json")) as f:
     if_towing_raw = json.load(f)
-with open(os.path.join(IF_DIR, "interfoam.goya")) as f:
-    interfoam_goya_src = f.read().strip()
+with open(os.path.join(IF_DIR, "interfoam.lam")) as f:
+    interfoam_lam_src = f.read().strip()
 with open(os.path.join(IF_DIR, "generated_interfoam_pipeline.metal")) as f:
     if_metal_lines = f.read().splitlines()
+with open(os.path.join(IF_DIR, "marin_highres_results.json")) as f:
+    if_marin_raw = json.load(f)
+with open(os.path.join(IF_DIR, "ventilation_1m_results.json")) as f:
+    if_vent1m_raw = json.load(f)
+
+with open(os.path.join(VOF_DIR, "vof3d.lam")) as f:
+    vof3d_lam_src = f.read().strip()
+with open(os.path.join(VOF_DIR, "convergence_results.json")) as f:
+    vof_conv_raw = json.load(f)
+with open(os.path.join(VOF_DIR, "generated_vof3d_pipeline.metal")) as f:
+    vof_metal_lines = f.read().splitlines()
+
+vof_conv_viz = {
+    "grids": vof_conv_raw["grids"],
+    "runs": vof_conv_raw["runs"],
+    "convergence": vof_conv_raw["convergence"],
+    "iz_equator": vof_conv_raw["slices_128"]["iz_equator"],
+    "z_equator": vof_conv_raw["slices_128"]["z_equator"],
+    "diag_mid": {
+        k: [[round(x, 2) for x in row] for row in mat]
+        for k, mat in vof_conv_raw["slices_128"]["diag_mid_y_eq_z"].items()
+    },
+    "equator_end": {
+        k: [[round(x, 2) for x in row] for row in mat]
+        for k, mat in vof_conv_raw["slices_128"]["equator_end_z035"].items()
+    },
+}
+
+if_marin_viz = {
+    "grid": if_marin_raw["grid"],
+    "peaks": if_marin_raw["peaks"],
+    "exp": if_marin_raw["marin_experiment"],
+    "history": if_marin_raw["history"],
+    "slices": {
+        k: {
+            "t_sec": v["t_sec"],
+            "alpha": [[round(x, 2) for x in row] for row in v["alpha"]],
+            "speed": [[round(x, 2) for x in row] for row in v["speed"]],
+            "solid": v["solid"],
+        }
+        for k, v in if_marin_raw["centerline_xz_slices"].items()
+    },
+}
+
+if_vent1m_viz = {
+    "grid": if_vent1m_raw["grid"],
+    "cases": {
+        ck: {
+            "label": cv["label"],
+            "h_over_c": cv["h_over_c"],
+            "froude_submergence": cv["froude_submergence"],
+            "final_drag_fx_N": cv["final_drag_fx_N"],
+            "final_lift_fz_N": cv["final_lift_fz_N"],
+            "eta_trough_mm": cv["eta_trough_mm"],
+            "eta_crest_mm": cv["eta_crest_mm"],
+            "max_wave_slope_deta_dx": cv["max_wave_slope_deta_dx"],
+            "strut_ventilation_depth_mm": cv["strut_ventilation_depth_mm"],
+            "eff_interface_thickness_cells": cv["eff_interface_thickness_cells"],
+            "diffuse_cells_active": cv["diffuse_cells_active"],
+            "mdups": cv["mdups"],
+            "free_surface_xy": cv["free_surface_xy_96x72"],
+            "semispan_xz": {
+                "nx": cv["semispan_xz_96x80"]["nx"],
+                "nz": cv["semispan_xz_96x80"]["nz"],
+                "z_ref_cell": cv["semispan_xz_96x80"]["z_ref_cell"],
+                "alpha": [[round(x, 2) for x in row] for row in cv["semispan_xz_96x80"]["alpha"]],
+                "speed_ratio": [[round(x, 2) for x in row] for row in cv["semispan_xz_96x80"]["speed_ratio"]],
+                "solid": cv["semispan_xz_96x80"]["solid"],
+            },
+            "subsurface_vent_xy": {
+                "z_below_surface_mm": cv["subsurface_vent_xy_96x72"]["z_below_surface_mm"],
+                "alpha": [[round(x, 2) for x in row] for row in cv["subsurface_vent_xy_96x72"]["alpha"]],
+                "solid": cv["subsurface_vent_xy_96x72"]["solid"],
+            },
+        }
+        for ck, cv in if_vent1m_raw["cases"].items()
+    },
+}
 
 # Compact slice payloads for instant browser rendering
 if_dambreak_viz = {
@@ -112,21 +191,19 @@ for m in range(0, len(spec_items), 2):
 
 
 # ---------------------------------------------------------------------------
-# 2. Lightweight Deterministic Syntax Highlighters (Swift, Metal C++, Goya, CLI)
+# 2. Lightweight Deterministic Syntax Highlighters (Swift, Metal C++, Laminate, CLI)
 # ---------------------------------------------------------------------------
-GOYA_PRIMS = {
-    "dup", "drop", "swap", "dip", "pair", "unpair", "i", "curry",
-    "^", "_", "~", "\\", ",", ".", "'",
+LAM_PRIMS = {
+    "^", "_", "~", "\\", ",", ".", "'", "i",
     "+", "-", "*", "/", "%", "sin", "cos", "exp", "sqrt",
     "=", "<", ">", "select", "not", "and", "or", "branch", "while",
     "map", "zip", "reduce", "rotate", "shift3d", "slice", "at", "length",
-    "cons", "uncons", "empty?", "filter", "fold",
 }
 
 NUM_RE = re.compile(r"^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?f?$", re.IGNORECASE)
 
 
-def hl_goya(code: str) -> str:
+def hl_lam(code: str) -> str:
     out_lines = []
     for raw_line in code.splitlines():
         comment = ""
@@ -161,7 +238,7 @@ def hl_goya(code: str) -> str:
                 buf.append(f'<span class="hl-brk">{esc}</span>')
             elif p in ("true", "false") or NUM_RE.match(p):
                 buf.append(f'<span class="hl-num">{esc}</span>')
-            elif p in GOYA_PRIMS:
+            elif p in LAM_PRIMS:
                 buf.append(f'<span class="hl-prim">{esc}</span>')
             else:
                 buf.append(f'<span class="hl-word">{esc}</span>')
@@ -241,7 +318,7 @@ def hl_cli(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 3. Code Excerpts From Chine & Goya
+# 3. Code Excerpts From Chine & Laminate
 # ---------------------------------------------------------------------------
 EX5_CHINE_AD = """// Chine: Sources/ChineKernels/KochinAD.swift (951 SLOC + 1,193 SLOC ADPrimitives)
 // Hand-duplicated generic forward-mode Dual3 (only 3 derivatives per pass -> 1,024 passes for 3,072 vertices!)
@@ -269,21 +346,21 @@ public func quadGauss3x3AD<T: ADScalar>(
     return (ptsOut, wOut)
 }"""
 
-EX5_GOYA_AD = """# Zero hand-written derivatives! `./goya grad` differentiates .goya -> .goya via stack duality:
-#   (f g)† = g† f†,  ^† = +,  +† = ^,  _† = 0,  ~† = ~,  ,† = .,  ([Q] \\)† = [Q†] \\
+EX5_LAM_AD = r"""# Zero hand-written derivatives! `./lam grad` differentiates .lam -> .lam via stack duality:
+#   (f g)† = g† f†,  ^† = +,  +† = ^,  _† = 0,  ~† = ~,  ,† = .,  ([Q] \)† = [Q†] \
 # Auto-synthesized primal + VJP rules run over unboxed SymVal register-tuple tapes (0 heap, 0 atomics):
-: mul_fwd_tape     pair dup unpair * swap ;                 # Saves (a, b) on unboxed register tape
-: mul_bwd_pair     unpair [ over * ] dip_swap muld ;        # Product rule: dy -> (b*dy, a*dy)
-: accum_adj        swapd + paird ;                          # Fan-out adjoint: dup† = +
-: select_fwd_tape  [ dupd ] dip select swap ;               # Saves branch mask on register tape
-: safe_sqrt_bwd    dup 1e-18 > dup [ swap 1.0 select / ] dip_swap 0.0 select dup drop dup ;
-: zip_unzip_bwd    zip dup q_fst map swap q_snd map ;       # Reverse-mode SOAC map unzipper
-: cross_det_fwd    q_snd dip snd unpair2 -rot mul_fwd_tape ;
-: quad_add_adj     unpair2 pair_v3_add_adj [ pair_v3_add_adj ] dip_pair ;
+: mul_fwd_tape     , ^ . * ~ ;                              # Saves (a, b) on unboxed register tape
+: mul_bwd_pair     . [ \^~ * ] ~\ muld ;                    # Product rule: dy -> (b*dy, a*dy)
+: accum_adj        \~ + \, ;                                # Fan-out adjoint: ^† = +
+: select_fwd_tape  [ \^ ] \ select ~ ;                      # Saves branch mask on register tape
+: safe_sqrt_bwd    ^ 1e-18 > ^ [ ~ 1.0 select / ] ~\ 0.0 select ^ _ ^ ;
+: zip_unzip_bwd    zip ^ [ ._ ] map ~ [ .~_ ] map ;         # Reverse-mode SOAC map unzipper
+: cross_det_fwd    ~6 \ .~_ ~2 ~\~ mul_fwd_tape ;
+: quad_add_adj     ~2 pair_v3_add_adj [ pair_v3_add_adj ] ~3 ;
 
 # Pass 0 (256 GPU threads, 0.008 ms) + Pass 1 (1,024 mode threads, 1.04 ms)
 # + Pass 2 (256 panel threads streaming 1,024 modes in registers -> all 3,072 3D vertex partials in 9.05 ms!)
-@ad0_prep_panels      [ unpaird pair panel_prep ] curry_map ;
+@ad0_prep_panels      [ \. , panel_prep ] curry_map ;
 @ad1_mode_adjoints    ... ; # 1,024 wave modes -> R_W + dR_W/d(B+, B-) via auto-synthesized havelock_mode_vjp
 @ad2_mesh_vertex_grad ... ; # 256 curved 3D panels -> 3,072 exact 3D vertex partials (10.10 ms total GPU!)"""
 
@@ -299,30 +376,32 @@ EX6_METAL_U4 = "\n".join(
     + u4_metal_lines[-24:]
 )
 
+_if4_idx = next((i for i, ln in enumerate(if_metal_lines) if "@if4_prgh_poisson" in ln), 0)
+_if4_end = next((i for i in range(_if4_idx + 1, len(if_metal_lines)) if if_metal_lines[i].startswith("}")), min(_if4_idx + 180, len(if_metal_lines) - 1))
 EX7_METAL_IF = "\n".join(
-    if_metal_lines[:28]
-    + ["", "// ... Stages 0..2 (@if1_vof_mules_step, @if2_mom_sa_predict, @if3_prgh_rhs_init) ..."]
-    + if_metal_lines[1526:1582]
+    if_metal_lines[:24]
+    + ["", "// ... Stages 0..4 (@if2_mom_sa_predict, @if3_prgh_rhs_init, @if1a/@if1b 3D CICSAM-MULES) ..."]
+    + if_metal_lines[_if4_idx:_if4_idx + 52]
     + ["    // ... 6-face 833:1 variable-density beta_f = 2/(rho_P + rho_N) + Heavy-Ball relaxation ..."]
-    + if_metal_lines[1682:1706]
+    + if_metal_lines[max(_if4_idx + 52, _if4_end - 22):_if4_end + 1]
 )
 
-EX0_GOYA_HYDRO = """# Cyclic polygon hydrostatic section via Green's theorem (hydrostatics.goya)
-: unit-vec   dup cos swap sin pair ;
-: cross      unpair-under unpair swap swap-under * mul-under - ;
-: clamp-pt   [ dup snd pos? ] dip swap-under swap select ;
-: adj-pairs  dup 0 1 slice swap 1 0 slice ;
+EX0_LAM_HYDRO = r"""# Cyclic polygon hydrostatic section via Green's theorem (hydrostatics.lam)
+: unit-vec   ^ cos ~ sin , ;
+: cross      \. . ~ \~ * mul-under - ;
+: clamp-pt   [ ^ .~_ pos? ] \ \~ ~ select ;
+: adj-pairs  ^ 0 1 slice ~ 1 0 slice ;
 
 : section-hydro
-  [ swap unit-vec swap-pair [ unpair [ rot-cw unpair ] dip - pair ] curry map
-    dup 1 rotate [ x-intercept 0.0 pair unpair-under
-      dup [ clamp-pt ] dip-swap [ clamp-pt ] dip
-      pack-keep unzip-pair + add-pair [ unpair cross ] dip
-      dup-under scale-head * pair2 ] zip
-    zero3 [ vadd3 ] reduce ] keep-top
-  swap-unpair [ 0.5 * dup mul-under swap ] dip
-  unpair [ 6.0 / ] dip 6.0 / swap-under + pair
-  pack-keep drop pos? swap zero3 select ;"""
+  [ ~ unit-vec ~, [ . [ rot-cw . ] \ - , ] ' map
+    ^ 1 rotate [ x-intercept 0.0 , \.
+      ^ [ clamp-pt ] ~\ [ clamp-pt ] \
+      ,^. ~1 + add-pair [ . cross ] \
+      \^ scale-head * ,, ] zip
+    zero3 [ vadd3 ] reduce ] \^\
+  ~. [ 0.5 * ^ mul-under ~ ] \
+  . [ 6.0 / ] \ 6.0 / \~ + ,
+  ,^. _ pos? ~ zero3 select ;"""
 
 EX1_CHINE_K1 = """// Chine: Sources/ChineKernels/Kochin.swift (quadGauss3x3, 55 lines)
 public func quadGauss3x3(_ vertices: [Quad]) -> (pts: [[Vec3]], weights: [[Double]]) {
@@ -364,28 +443,28 @@ public func quadGauss3x3(_ vertices: [Quad]) -> (pts: [[Vec3]], weights: [[Doubl
     return (ptsOut, wOut)
 }"""
 
-EX1_GOYA_K1 = """# Goya: goya_kochin/kochin.goya (@k1_quad_gauss9 + 3D basis combinators)
-: pair_map      unpaird dup swapd i [ i ] dip_pair ;
-: pair_with     curry pair_map ;
-: v3_add        unpair2 c_add [ + ] dip_pair ;
-: v3_scale      unpaird dup swapd c_scale muld pair ;
-: v3_fma2       [ unpaird v3_scale v3_add ] pair_with ;
-: v3_sum_diff   unpair dup2 v3_add -rot swap -1.0 v3_scale v3_add pair ;
-: v3_det_yz     [ snd ] dip snd unpair2 -rot * muld - ;
-: v3_cross_step dup2 v3_det_yz -rot [ unpack3 swapd rpair pair ] dip unpack3 swapd rpair pair ;
+EX1_LAM_K1 = r"""# Laminate: lam_kochin/kochin.lam (@k1_quad_gauss9 + 3D basis combinators)
+: pair_map      \. ^ \~ i [ i ] ~2 ;
+: pair_with     ' pair_map ;
+: v3_add        ~1 c_add [ + ] ~2 ;
+: v3_scale      \. ^ \~ c_scale muld , ;
+: v3_fma2       [ \. v3_scale v3_add ] pair_with ;
+: v3_sum_diff   . ^2 v3_add ~\~ ~ -1.0 v3_scale v3_add , ;
+: v3_det_yz     [ .~_ ] \ .~_ ~1 ~\~ * muld - ;
+: v3_cross_step ^2 v3_det_yz ~\~ [ .. \~ ~, , ] \ .. \~ ~, , ;
 
 # 2D Walsh-Hadamard bilinear basis per quad -> 4 paired v3_fma2 ops per Gauss point!
 @k1_quad_gauss9
-  pair [
-    [ [ unpack3 paird unpair rpair pair [ v3_sum_diff ] pair_map
-        unpair unpair2 pair paird pair
-        [ v3_sum_diff [ 0.25 v3_scale ] pair_map ] pair_map ] dip_swap ] unpair_dip
-    [ [ [ unpack3 -rot ] dip dup [ snd ] pair_map -rot swap v3_fma2
-        dup snd [ rpair swap v3_fma2 ] dip unpaird
-        v3_cross_step v3_cross_step v3_det_yz sum_sq2 swap sq + 1e-30 + sqrt
-        rot * pair ] curry_map ] dip
-    [ dup 0.0 [ snd + ] reduce 1e-20 max ] dip rpair
-    [ unpair2 / [ unpack3d - 0.0 dup2 < -rot select ] dip_pair pack3 ] curry_map
+  , [
+    [ [ .. \, . ~, , [ v3_sum_diff ] pair_map
+        . ~1 , \, ,
+        [ v3_sum_diff [ 0.25 v3_scale ] pair_map ] pair_map ] ~\ ] .\\
+    [ [ [ .. ~\~ ] \ ^ [ .~_ ] pair_map ~\~ ~ v3_fma2
+        ^ .~_ [ ~, ~ v3_fma2 ] \ \.
+        v3_cross_step v3_cross_step v3_det_yz sum_sq2 ~ sq + 1e-30 + sqrt
+        \~~ * , ] curry_map ] \
+    [ ^ 0.0 [ .~_ + ] reduce 1e-20 max ] \ ~,
+    [ ~1 / [ ..\ - 0.0 ^2 < ~\~ select ] ~2 ,, ] curry_map
   ] curry_map ;"""
 
 EX2_CHINE_K2 = """// Chine: Sources/ChineKernels/Kochin.swift (hollowTransfer & segmentPhaseTransform)
@@ -418,28 +497,28 @@ public func segmentPhaseTransform(
     return ((numRe * dRe + numIm * dIm) / mag2, (numIm * dRe - numRe * dIm) / mag2)
 }"""
 
-EX2_GOYA_K2 = """# Goya: goya_kochin/kochin.goya (point-free complex phasors & simultaneous ±sign pair_with)
-: cis        dup cos swap sin pair ;
-: c_exp      [ exp ] unpair_dip cis swap c_scale ;
-: c_mul      dup2 unpair2 * muld - -rot unpair2 -rot * muld + pair ;
-: pair_diff  unpair swap [ - ] pair_zip ;
+EX2_LAM_K2 = r"""# Laminate: lam_kochin/kochin.lam (point-free complex phasors & simultaneous ±sign pair_with)
+: cis        ^ cos ~ sin , ;
+: c_exp      [ exp ] .\\ cis ~ c_scale ;
+: c_mul      ^2 ~1 * muld - ~\~ ~1 ~\~ * muld + , ;
+: pair_diff  . ~ [ - ] pair_zip ;
 
 : hollow_transfer
-  * 0.5 * dup -1.0 * swap dup sq dup 0.04 < swap
-  dup -1.0 15120.0 / * 1.0 280.0 / + over * -0.1 + * 1.0 + swapd
-  [ dup dup cis unpair -rot * - 3.0 * swap dup sq * [ over ] dip 1.0 swap select / ]
-  dip_swap select rpair ;
+  * 0.5 * ^ -1.0 * ~ ^ sq ^ 0.04 < ~
+  ^ -1.0 15120.0 / * 1.0 280.0 / + ~^ * -0.1 + * 1.0 + \~
+  [ ^ ^ cis . ~\~ * - 3.0 * ~ ^ sq * [ ~^ ] \ 1.0 ~ select / ]
+  ~\ select ~, ;
 
 : seg_phase
-  paird [ unpair2 unpair2 * muld pair muld pair ] pair_with
-  1.0 -1.0 pair swap [
-    swap [ unpack3d swap [ * + -1.0 * ] dip rpair ] pair_with
-    dup pair_diff [ dup unpair c_add 0.5 c_scale c_exp swap [ c_exp ] pair_map pair_diff ] dip
-    dup [ unpair -1.0 * pair c_mul ] dip unpair sum_sq2
-    dup 0.0001 < dup rot 1.0 swap select swapd [ / ] pair_with swapd select
+  \, [ ~1 ~1 * muld , muld , ] pair_with
+  1.0 -1.0 , ~ [
+    ~ [ ..\ ~ [ * + -1.0 * ] \ ~, ] pair_with
+    ^ pair_diff [ ^ . c_add 0.5 c_scale c_exp ~ [ c_exp ] pair_map pair_diff ] \
+    ^ [ . -1.0 * , c_mul ] \ . sum_sq2
+    ^ 0.0001 < ^ \~~ 1.0 ~ select \~ [ / ] pair_with \~ select
   ] pair_with ;
 
-@k2_hollow_and_segment  over unpair drop swap hollow_transfer [ seg_phase ] dip_swap pair ;"""
+@k2_hollow_and_segment  ~^ . _ ~ hollow_transfer [ seg_phase ] ~\ , ;"""
 
 EX3_CHINE_K3 = """// Chine: Sources/ChineKernels/MetalPanelKernels.swift (Hybrid MLX GPU panels + CPU GCD wakes)
 lazy var kochinPanelKernel = MLXFast.metalKernel(
@@ -480,34 +559,34 @@ if nw > 0 {
     }
 }"""
 
-EX3_GOYA_K3 = """# Goya: goya_kochin/kochin.goya (BOTH 2,304 GL body nodes & 32 wakes fused in one word)
+EX3_LAM_K3 = r"""# Laminate: lam_kochin/kochin.lam (BOTH 2,304 GL body nodes & 32 wakes fused in one word)
 : cp_add     [ c_add ] pair_zip ;
-: sum_cp     [ [ 0.0 dup pair dup pair ] dip ] dip curry reduce ;
-: wave_disp  over sq over + swap sqrt rot pair over sqrt c_scale dup2 unpair drop / rot ;
+: sum_cp     [ [ 0.0 ^ , ^ , ] \ ] \ ' reduce ;
+: wave_disp  ~^ sq ~^ + ~ sqrt \~~ , ~^ sqrt c_scale ^2 . _ / \~~ ;
 
 : kochin_mode
-  swap [ unpack3 swapd unpair swap ] dip swap wave_disp swapd over unpair swap /
-  [ unpaird pack3 ] dip rot pair [ dup ] dip_pair -rot
-  unpaird dup unpair drop rot hollow_transfer swapd unpair muld pack3 swapd
+  ~ [ .. \~ . ~ ] \ ~ wave_disp \~ ~^ . ~ /
+  [ \. ,, ] \ \~~ , [ ^ ] ~2 ~\~
+  \. ^ . _ \~~ hollow_transfer \~ . muld ,, \~
   # 1. Stream across 256 curved body panels x 9 Gauss-Legendre points in GPU registers:
-  [ unpaird swapd unpair swapd [ unpack3 unpack3 [ paird swapd pair ] dip ] dip
-    swap 0.5 > swap 1.0 0.0 pair select paird [ rot dup ] unpair_dip pair swap -rotd
-    unpair unpair paird rot swap pair rot unpair rot unpair2 * muld -
-    [ pmul_sum_diff ] dip [ rpair ] pair_with
-    [ [ unpair -rot unpair2 unpair2 unpaird swapd * dup -45.0 > -rot exp * 0.0 select
-        muld [ [ * swap - ] dip ] dip [ dup2 + -rot - pair -1.0 c_scale ] dip
-        [ [ cis ] dip c_scale ] pair_with cp_add ] sum_cp ] dip_swap
+  [ \. \~ . \~ [ .. .. [ \, \~ , ] \ ] \
+    ~ 0.5 > ~ 1.0 0.0 , select \, [ \~~ ^ ] .\\ , ~ ~\~\
+    . . \, \~~ ~ , \~~ . \~~ ~1 * muld -
+    [ pmul_sum_diff ] \ [ ~, ] pair_with
+    [ [ . ~\~ ~1 ~1 \. \~ * ^ -45.0 > ~\~ exp * 0.0 select
+        muld [ [ * ~ - ] \ ] \ [ ^2 + ~\~ - , -1.0 c_scale ] \
+        [ [ cis ] \ c_scale ] pair_with cp_add ] sum_cp ] ~\
     [ c_mul ] pair_zip cp_add ] sum_cp
   # 2. Stream across all 32 3D lifting-wake segments in the SAME GPU thread:
-  swap dup snd snd [
-    [ unpack3d unpair swapd [ * ] pair_zip dup unpair -1.0 swap muld pack3
-      [ dup snd snd [ [ over snd snd over snd snd max ] dip_swap ] dip * -45.0 >
-        [ seg_phase ] dip ] dip swapd [ c_mul ] pair_zip [ over ] dip cp_add rot select
-    ] curry reduce
-  ] dip_pair ;
+  ~ ^ .~_ .~_ [
+    [ ..\ . \~ [ * ] pair_zip ^ . -1.0 ~ muld ,,
+      [ ^ .~_ .~_ [ [ ~^ .~_ .~_ ~^ .~_ .~_ max ] ~\ ] \ * -45.0 >
+        [ seg_phase ] \ ] \ \~ [ c_mul ] pair_zip [ ~^ ] \ cp_add \~~ select
+    ] ' reduce
+  ] ~2 ;
 
 # Entire 1,024-thread GPU spectrum entrypoint = 1 line:
-@k3_kochin_spectrum  pack3d swap [ kochin_mode unpair drop ] curry_map ;"""
+@k3_kochin_spectrum  ,,\ ~ [ kochin_mode . _ ] curry_map ;"""
 
 EX3_METAL_K3 = "\n".join(
     k3_metal_lines[15:35]
@@ -542,20 +621,20 @@ zetaOut.withUnsafeMutableBufferPointer { zBuf in
     }
 }"""
 
-EX4_GOYA_K5 = """# Goya: goya_kochin/kochin.goya (@k5_kelvin_wake: hoisted on C99, zero-spill pull-array on Metal)
-: pmul_sum_diff  [ * ] pair_zip unpair dup2 + -rot - pair ;
-: sym_fold       over unpair c_add dup pair rot select ;
+EX4_LAM_K5 = r"""# Laminate: lam_kochin/kochin.lam (@k5_kelvin_wake: hoisted on C99, zero-spill pull-array on Metal)
+: pmul_sum_diff  [ * ] pair_zip . ^2 + ~\~ - , ;
+: sym_fold       ~^ . c_add ^ , \~~ select ;
 
 @k5_kelvin_wake
-  [ [ unpair over sq / dup sqrt rot 3.14159265 * / 0.5 * swap ] unpair_dip
-    unpack3 swap -rotd pack3d rot pair
-    [ [ [ rot swap sym_fold swap unpair swap ] unpair_dip
-        [ wave_disp ] unpair_dip / sq sq -1.0 * exp * rot *
-        swap [ [ c_scale ] pair_with ] dip_pair ] curry zip ] dip ] dip
-  paird swap [
-    [ swap ] unpair_dip
-    [ over unpair drop - 4.0 * 40.0 dup2 < -rot select -40.0 max exp 1.0 + 1.0 swap / ] unpair_dip *
-    [ 0.0 swap [ unpaird pmul_sum_diff [ cis ] pair_map [ c_mul snd ] pair_zip unpair + + ] curry reduce ] dip *
+  [ [ . ~^ sq / ^ sqrt \~~ 3.14159265 * / 0.5 * ~ ] .\\
+    .. ~ ~\~\ ,,\ \~~ ,
+    [ [ [ \~~ ~ sym_fold ~ . ~ ] .\\
+        [ wave_disp ] .\\ / sq sq -1.0 * exp * \~~ *
+        ~ [ [ c_scale ] pair_with ] ~2 ] ' zip ] \ ] \
+  \, ~ [
+    [ ~ ] .\\
+    [ ~^ . _ - 4.0 * 40.0 ^2 < ~\~ select -40.0 max exp 1.0 + 1.0 ~ / ] .\\ *
+    [ 0.0 ~ [ \. pmul_sum_diff [ cis ] pair_map [ c_mul .~_ ] pair_zip . + + ] ' reduce ] \ *
   ] curry_map ;"""
 
 EX4_METAL_K5 = "\n".join(
@@ -564,7 +643,7 @@ EX4_METAL_K5 = "\n".join(
     + k5_metal_lines[85:103]
 )
 
-WORKED_DRAFT_GOYA = """# Draft: Three 2D wave/geometry kernels written independently with routing sigils
+WORKED_DRAFT_LAM = """# Draft: Three 2D wave/geometry kernels written independently with routing sigils
 #   ^ = dup, _ = drop, ~ = swap, \\ = dip, , = pair, . = unpair, ' = curry
 
 # @w1: Recomputes cos/sin inside per-vertex map instead of hoisting cis(phi)
@@ -592,15 +671,15 @@ WORKED_DRAFT_GOYA = """# Draft: Three 2D wave/geometry kernels written independe
       [ . ] \\ ^ cos [ sin * ] \\ ~ [ * ] \\ - +
     ] ' reduce ] ' map ;"""
 
-WORKED_DRAFT_CLI = """$ ./goya check -strict-v2 -corpus draft.goya -problems problems.json -all
+WORKED_DRAFT_CLI = """$ ./lam check -corpus draft.lam -problems problems.json -all
   PASS  @w1_heel_pts              2/2 tests  [vm]
   PASS  @w2_wave_energy           2/2 tests  [vm]
   PASS  @w3_wake_field            1/1 tests  [vm]
 
 Summary: 3/3 passed
 
-$ ./goya stats -strict-v2 -corpus draft.goya -problems problems.json
-=== Goya Static & Dynamic Cost Ledger ===
+$ ./lam stats -corpus draft.lam -problems problems.json
+=== Laminate Static & Dynamic Cost Ledger ===
   L_compute:             46.00  (ALU=1.0, SFU [cos/sin]=3.0)
   L_plumbing:             7.10  (142 zero-SSA routing sigils * 0.05)
   L_static:              53.10
@@ -613,12 +692,12 @@ $ ./goya stats -strict-v2 -corpus draft.goya -problems problems.json
 # ^ Instant VM feedback: @w1 pays 8.0 SFU ops/vertex for loop-invariant cos/sin,
 #   and @w2 traverses the modulated wave array twice instead of reducing a tuple."""
 
-WORKED_OPT_GOYA = """# Hoisted & Factored Corpus: SO(2) hull rotation == U(1) complex phasor multiplication
+WORKED_OPT_LAM = """# Hoisted & Factored Corpus: SO(2) hull rotation == U(1) complex phasor multiplication
 # Pure-plumbing words ([plumb]) use sigils+digits only (0 emitted SSA instructions):
-: .2  [ . ] \\ . [ ~ ] \\ ;
+: ~1  [ . ] \\ . [ ~ ] \\ ;
 
 # Domain compute words ([comp]) share complex phasor arithmetic across all 3 kernels:
-: pmul2  .2 * [ * ] \\ ;
+: pmul2  ~1 * [ * ] \\ ;
 : cis    ^ cos ~ sin , ;
 : c_mul  [ ^ ] \\ ~ [ ^ ] \\ ~ pmul2 -
          [ . ~ , pmul2 + ] \\ ~ , ;
@@ -630,7 +709,7 @@ WORKED_OPT_GOYA = """# Hoisted & Factored Corpus: SO(2) hull rotation == U(1) co
 # 2. Single-pass complex tuple reduction (0 intermediate array allocations)
 @w2_wave_energy
   [ cis c_mul ] zip
-  0.0 ^ , [ .2 + [ + ] \\ , ] reduce
+  0.0 ^ , [ ~1 + [ + ] \\ , ] reduce
   ^ pmul2 + ;
 
 # 3. Reuses the exact same 2D dot-product + cis + c_mul operator in registers
@@ -639,13 +718,13 @@ WORKED_OPT_GOYA = """# Hoisted & Factored Corpus: SO(2) hull rotation == U(1) co
     [ [ . ] \\ pmul2 + cis c_mul . _ + ] ' reduce
   ] ' map ;"""
 
-WORKED_OPT_CLI = """$ ./goya check -strict-v2 -corpus corpus.goya -problems problems.json -all
+WORKED_OPT_CLI = """$ ./lam check -corpus corpus.lam -problems problems.json -all
   PASS  @w1_heel_pts              2/2 tests  [vm]
   PASS  @w2_wave_energy           2/2 tests  [vm]
   PASS  @w3_wake_field            1/1 tests  [vm]
 
-$ ./goya stats -strict-v2 -corpus corpus.goya -problems problems.json
-=== Goya Static & Dynamic Cost Ledger ===
+$ ./lam stats -corpus corpus.lam -problems problems.json
+=== Laminate Static & Dynamic Cost Ledger ===
   Dictionary:            24.45  (4 words: 1 [plumb], 3 [comp])
   L_compute:             38.00  |  L_plumbing: 3.15
   L_static:              41.15  (-22.5% static cost)
@@ -660,10 +739,10 @@ $ ./goya stats -strict-v2 -corpus corpus.goya -problems problems.json
 #   1-Core C99 (-O3):   0.729 ms -> 0.390 ms  (1.87x faster)
 #   Apple M1 Metal GPU: 4.345 ms -> 2.458 ms  (1.77x faster)"""
 
-WORKED_S4_METAL_W1 = """// Generated by: ./goya compile -corpus corpus.goya -entry w1_heel_pts
-// Notice: ALL `,`, `.`, `\\`, `'`, `.2`, `pmul2`, `cis`, `c_mul` vanished on the
+WORKED_S4_METAL_W1 = """// Generated by: ./lam compile -corpus corpus.lam -entry w1_heel_pts
+// Notice: ALL `,`, `.`, `\\`, `'`, `~1`, `pmul2`, `cis`, `c_mul` vanished on the
 // compile-time SymVal stack -> 9 flat SSA float/int registers, hoisted cos/sin!
-kernel void goya_kernel(
+kernel void lam_kernel(
     device const float* in_buf [[buffer(0)]],
     device float* out_buf [[buffer(1)]],
     uint gid [[thread_position_in_grid]]
@@ -682,10 +761,10 @@ kernel void goya_kernel(
     out_buf[((((int)gid) * 2) + 1)] = v_9;
 }"""
 
-WORKED_S4_METAL_W3 = """// Generated by: ./goya compile -corpus corpus.goya -entry w3_wake_field
+WORKED_S4_METAL_W3 = """// Generated by: ./lam compile -corpus corpus.lam -entry w3_wake_field
 // Outer `' map` -> Metal GPU grid (`gid`); inner `' reduce` -> zero-spill
 // register loop (`acc_2`), dead-code-eliminating even the unused Im(c_mul)!
-kernel void goya_kernel(
+kernel void lam_kernel(
     device const float* in_buf [[buffer(0)]],
     device float* out_buf [[buffer(1)]],
     uint gid [[thread_position_in_grid]]
@@ -708,7 +787,7 @@ kernel void goya_kernel(
     out_buf[(((int)gid) * 1)] = acc_2;
 }"""
 
-SVG_COMPILER_ARCH = """<svg class="diagram-svg" viewBox="0 0 1120 330" role="img" aria-label="Goya compilation pipeline from point-free concatenative source through SymVal SROA unboxing, target-aware pull-array fusion, and stack-duality reverse AD to C99 and Apple Metal">
+SVG_COMPILER_ARCH = """<svg class="diagram-svg" viewBox="0 0 1120 330" role="img" aria-label="Laminate compilation pipeline from point-free concatenative source through SymVal SROA unboxing, target-aware pull-array fusion, and stack-duality reverse AD to C99 and Apple Metal">
   <defs>
     <linearGradient id="archDark" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0f172a"/>
@@ -725,9 +804,9 @@ SVG_COMPILER_ARCH = """<svg class="diagram-svg" viewBox="0 0 1120 330" role="img
     </marker>
   </defs>
 
-  <!-- Stage 1: .goya Source -->
+  <!-- Stage 1: .lam Source -->
   <rect x="16" y="34" width="238" height="264" rx="13" fill="url(#archDark)" stroke="#0284c7" stroke-width="1.6"/>
-  <text x="135" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="#38bdf8" letter-spacing="0.06em">1 &middot; .GOYA SPECIFICATION</text>
+  <text x="135" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="#38bdf8" letter-spacing="0.06em">1 &middot; .LAM SPECIFICATION</text>
   <text x="135" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="700" fill="#f8fafc">34 Primitives + 7 Sigils</text>
   <line x1="34" y1="104" x2="236" y2="104" stroke="#1e3a5f" stroke-width="1"/>
   <text x="32" y="128" font-size="11.5" fill="#e2e8f0" font-weight="600">&bull; Routing Sigils (0 SSA ops)</text>
@@ -735,11 +814,11 @@ SVG_COMPILER_ARCH = """<svg class="diagram-svg" viewBox="0 0 1120 330" role="img
   <text x="32" y="174" font-size="11.5" fill="#e2e8f0" font-weight="600">&bull; Parallel Array SOACs</text>
   <text x="42" y="192" font-family="JetBrains Mono, monospace" font-size="10.6" fill="#7dd3fc">map zip reduce shift3d</text>
   <text x="32" y="220" font-size="11.5" fill="#e2e8f0" font-weight="600">&bull; Acyclic Helper DAG</text>
-  <text x="42" y="238" font-size="10.8" fill="#94a3b8">51&ndash;97 SLOC per 3D solver</text>
+  <text x="42" y="238" font-size="10.8" fill="#94a3b8">36&ndash;89 SLOC per 3D solver</text>
   <rect x="30" y="256" width="210" height="28" rx="7" fill="rgba(52,211,153,0.14)" stroke="rgba(52,211,153,0.4)"/>
   <text x="135" y="274" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="#6ee7b7">0 Pointer / Index Boilerplate</text>
 
-  <!-- Arrow 1 -> 2 (Primal) & 1 -> 2b (goya grad) -->
+  <!-- Arrow 1 -> 2 (Primal) & 1 -> 2b (lam grad) -->
   <path d="M 254 128 L 296 106" fill="none" stroke="#0284c7" stroke-width="1.9" marker-end="url(#arrBlue)"/>
   <path d="M 254 214 L 296 236" fill="none" stroke="#7c3aed" stroke-width="1.9" marker-end="url(#arrPurple)"/>
 
@@ -751,12 +830,12 @@ SVG_COMPILER_ARCH = """<svg class="diagram-svg" viewBox="0 0 1120 330" role="img
   <text x="318" y="116" font-size="10.8" fill="#334155">symbolically; unboxes nested <tspan font-family="JetBrains Mono, monospace">SymPair</tspan> trees</text>
   <text x="318" y="136" font-family="JetBrains Mono, monospace" font-size="10.4" font-weight="700" fill="#0284c7">&rarr; Flat SSA scalar registers (0 heap/boxing)</text>
 
-  <!-- Stage 2b: goya grad Stack-Duality AD -->
+  <!-- Stage 2b: lam grad Stack-Duality AD -->
   <rect x="302" y="176" width="268" height="122" rx="11" fill="#faf5ff" stroke="#a855f7" stroke-width="1.5"/>
-  <text x="318" y="199" font-size="11" font-weight="700" fill="#6d28d9" letter-spacing="0.05em">2B &middot; ./GOYA GRAD STACK DUALITY</text>
+  <text x="318" y="199" font-size="11" font-weight="700" fill="#6d28d9" letter-spacing="0.05em">2B &middot; ./LAM GRAD STACK DUALITY</text>
   <text x="318" y="221" font-size="12" font-weight="700" fill="#1e1b4b">Source-to-Source Reverse-Mode AD</text>
   <text x="318" y="241" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4c1d95">(f g)&dagger;=g&dagger;f&dagger;  ^&dagger;=+  +&dagger;=^  ,&dagger;=.  shift&dagger;=&minus;d</text>
-  <text x="318" y="260" font-size="10.8" fill="#334155">Emits pure <tspan font-family="JetBrains Mono, monospace">.goya</tspan> VJP with register tapes</text>
+  <text x="318" y="260" font-size="10.8" fill="#334155">Emits pure <tspan font-family="JetBrains Mono, monospace">.lam</tspan> VJP with register tapes</text>
   <text x="318" y="280" font-family="JetBrains Mono, monospace" font-size="10.4" font-weight="700" fill="#6d28d9">&rarr; Feeds directly back into SymVal SROA</text>
 
   <!-- Loop arrow from 2b -> 2a & arrows -> Stage 3 -->
@@ -796,7 +875,7 @@ SVG_COMPILER_ARCH = """<svg class="diagram-svg" viewBox="0 0 1120 330" role="img
   <text x="902" y="277" font-size="10.7" font-weight="700" fill="#047857">&bull; ~4e-7 parity vs Metal GPU</text>
 </svg>"""
 
-SVG_AGENT_WORKFLOW = """<svg class="diagram-svg" viewBox="0 0 1080 286" role="img" aria-label="Agent-native Goya co-design loop combining LLM algebraic synthesis with deterministic goya check verification, W_dyn dynamic op costing, goya grad AD, and Metal GPU compilation">
+SVG_AGENT_WORKFLOW = """<svg class="diagram-svg" viewBox="0 0 1080 286" role="img" aria-label="Agent-native Laminate co-design loop combining LLM algebraic synthesis with deterministic lam check verification, W_dyn dynamic op costing, lam grad AD, and Metal GPU compilation">
   <defs>
     <marker id="wfArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#0284c7"/>
@@ -829,9 +908,9 @@ SVG_AGENT_WORKFLOW = """<svg class="diagram-svg" viewBox="0 0 1080 286" role="im
   <rect x="310" y="64" width="224" height="146" rx="11" fill="#ffffff" stroke="#0284c7" stroke-width="1.9"/>
   <rect x="324" y="76" width="128" height="20" rx="9" fill="#e0f2fe"/>
   <text x="388" y="90" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#0369a1">2 &middot; DETERMINISTIC</text>
-  <text x="324" y="114" font-size="12.5" font-weight="700" fill="#0f172a">./goya check</text>
-  <text x="324" y="135" font-size="10.8" fill="#334155">&bull; Acyclic DAG &amp; <tspan font-family="JetBrains Mono, monospace">-strict-v2</tspan></text>
-  <text x="332" y="151" font-size="10.8" fill="#334155">plumbing/compute check</text>
+  <text x="324" y="114" font-size="12.5" font-weight="700" fill="#0f172a">./lam check</text>
+  <text x="324" y="135" font-size="10.8" fill="#334155">&bull; Acyclic DAG &amp; bidirectional</text>
+  <text x="332" y="151" font-size="10.8" fill="#334155"><tspan font-family="JetBrains Mono, monospace">[plumb]</tspan>/<tspan font-family="JetBrains Mono, monospace">[comp]</tspan> naming check</text>
   <text x="324" y="171" font-size="10.8" fill="#334155">&bull; Static GPU tensor shapes</text>
   <text x="324" y="187" font-size="10.8" fill="#0369a1" font-weight="600">&bull; Exact float fixtures (&lt;5 ms)</text>
 
@@ -842,7 +921,7 @@ SVG_AGENT_WORKFLOW = """<svg class="diagram-svg" viewBox="0 0 1080 286" role="im
   <rect x="578" y="64" width="236" height="146" rx="11" fill="#ffffff" stroke="#0284c7" stroke-width="1.9"/>
   <rect x="592" y="76" width="128" height="20" rx="9" fill="#e0f2fe"/>
   <text x="656" y="90" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#0369a1">3 &middot; DETERMINISTIC</text>
-  <text x="592" y="114" font-size="12.5" font-weight="700" fill="#0f172a">./goya stats -problems</text>
+  <text x="592" y="114" font-size="12.5" font-weight="700" fill="#0f172a">./lam stats -problems</text>
   <text x="592" y="135" font-size="10.8" fill="#334155">&bull; <tspan font-family="JetBrains Mono, monospace" font-weight="700">L_plumbing:</tspan> <tspan font-family="JetBrains Mono, monospace">0.05</tspan> per sigil</text>
   <text x="592" y="153" font-size="10.8" fill="#334155">&bull; <tspan font-family="JetBrains Mono, monospace" font-weight="700">W_dyn:</tspan> VM dynamic ops/elem</text>
   <text x="602" y="169" font-family="JetBrains Mono, monospace" font-size="10.1" fill="#0369a1">ALU=1.0, at=1.5, SFU=4.0</text>
@@ -877,7 +956,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Goya — Agent-Native Concatenative Array Language for Differentiable 3D GPU Physics</title>
+<title>Laminate — Agent-Native Concatenative Array Language for Differentiable 3D GPU Physics</title>
 <style>
   :root {{
     --bg: #f8fafc;
@@ -1226,8 +1305,8 @@ HTML_PAGE = f"""<!DOCTYPE html>
   }}
   .bar-fill.chine-cpu {{ background: #94a3b8; }}
   .bar-fill.chine-mlx {{ background: #f59e0b; }}
-  .bar-fill.goya-sync {{ background: #0ea5e9; }}
-  .bar-fill.goya-gpu  {{ background: linear-gradient(90deg, #059669, #10b981); }}
+  .bar-fill.lam-sync {{ background: #0ea5e9; }}
+  .bar-fill.lam-gpu  {{ background: linear-gradient(90deg, #059669, #10b981); }}
   .bar-val {{
     font-family: var(--font-mono);
     font-size: 0.82rem;
@@ -1392,13 +1471,13 @@ HTML_PAGE = f"""<!DOCTYPE html>
 <header class="hero">
   <div class="container">
     <div class="eyebrow">Agent-Native GPU Physics Language &middot; Symbolic Pull-Array C99 &amp; Apple Metal Compiler</div>
-    <h1>Goya: Point-Free Symbolic Array Compilation &amp; Algebraic Reverse-Mode AD for 3D GPU Physics</h1>
+    <h1>Laminate: Point-Free Symbolic Array Compilation &amp; Algebraic Reverse-Mode AD for 3D GPU Physics</h1>
     <p class="lead">
-      <strong>Goya</strong> is a ~34-primitive concatenative array language where tuples, stack routing sigils
+      <strong>Laminate</strong> is a ~34-primitive concatenative array language where tuples, stack routing sigils
       (<code style="color:#7dd3fc;">^ _ ~ &#92; , . &apos;</code>), curried closures, and 3D stencil views execute
       <strong>100% at compile time on an abstract symbolic stack</strong>&mdash;lowering 50&ndash;100 line physics specifications directly
       to zero-allocation vectorized C99, roofline-saturating Apple Metal compute pipelines, and source-to-source reverse-mode
-      adjoint solvers (<code style="color:#6ee7b7;">./goya grad</code>) with zero hand-written derivative code.
+      adjoint solvers (<code style="color:#6ee7b7;">./lam grad</code>) with zero hand-written derivative code.
     </p>
     <div class="stat-grid">
       <div class="stat-card">
@@ -1409,12 +1488,12 @@ HTML_PAGE = f"""<!DOCTYPE html>
       <div class="stat-card">
         <div class="val emerald">763&times;&ndash;1,512&times;</div>
         <div class="lbl">Faster 3D Reverse-Mode AD</div>
-        <div class="sub">All 3,072 3D vertex partials in 10.10 ms GPU via <code style="color:#a7f3d0;">goya grad</code> (0 manual AD lines, &minus;28.4% R<sub>W</sub>)</div>
+        <div class="sub">All 3,072 3D vertex partials in 10.10 ms GPU via <code style="color:#a7f3d0;">lam grad</code> (0 manual AD lines, &minus;28.4% R<sub>W</sub>)</div>
       </div>
       <div class="stat-card">
         <div class="val amber">1.03 GDUPS</div>
         <div class="lbl">84.1% Apple M1 DRAM Roofline CFD</div>
-        <div class="sub">321.7 MLUPS 3D D3Q19-SA URANS (64 SLOC) &amp; 1,027 MDUPS 833:1 two-phase interFoam (97 SLOC)</div>
+        <div class="sub">321.7 MLUPS 3D D3Q19-SA URANS (64 SLOC) &amp; 1,027 MDUPS 833:1 two-phase interFoam (89 SLOC)</div>
       </div>
       <div class="stat-card">
         <div class="val emerald">0 Heap / 0 Box</div>
@@ -1430,12 +1509,13 @@ HTML_PAGE = f"""<!DOCTYPE html>
     <a href="#wake-viz">Live GPU Kelvin Wake</a>
     <a href="#architecture">Language &amp; Compiler</a>
     <a href="#agent-workflow">Agent Co-Design &amp; W<sub>dyn</sub></a>
-    <a href="#benchmarks">Chine vs. Goya Benchmarks</a>
+    <a href="#benchmarks">Chine vs. Laminate Benchmarks</a>
     <a href="#code-examples">Side-by-Side Code &amp; Shaders</a>
     <a href="#full-source">51-Line Kochin</a>
-    <a href="#adjoint-opt">Reverse-Mode AD (goya grad)</a>
+    <a href="#adjoint-opt">Reverse-Mode AD (lam grad)</a>
     <a href="#urans-3d">3D GPU URANS (321.7 MLUPS)</a>
     <a href="#interfoam-3d">3D Two-Phase interFoam (1.03 GDUPS)</a>
+    <a href="#vof-highres">High-Res VOF &amp; 1.1M-Cell CICSAM</a>
   </div>
 </nav>
 
@@ -1447,7 +1527,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
   <section id="wake-viz">
     <h2>1. Real Apple M1 Metal Output: 3D Hydrofoil-Craft Kelvin Wake &amp; Kochin Spectrum</h2>
     <p>
-      To test Goya against production numerical code, we benchmarked it head-to-head against <strong>Chine</strong>&rsquo;s
+      To test Laminate against production numerical code, we benchmarked it head-to-head against <strong>Chine</strong>&rsquo;s
       Swift, GCD, and <code class="inline">MLXFast.metalKernel</code> hydrodynamics engine on the exact same 3D hydrofoil-assisted
       boat mesh cruising at <strong>V = 7.5 m/s</strong> (14.6 knots, length Froude number <em>Fr</em> = 0.847):
       <strong>256 curved 3D quadrilateral body panels</strong> (160 demihull panels with 10 stern-transom hollow panels +
@@ -1501,7 +1581,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
       Traditional GPU scientific computing forces an uncomfortable split: high-level array frameworks (Python/JAX/MLX)
       allocate intermediate device tensors and struggle to fuse irregular geometric reductions or branchy PDE stencils,
       whereas hand-written Metal/CUDA C++ demands hundreds of lines of thread-indexing, buffer-packing, and manual
-      adjoint boilerplate. Goya bridges that gap with three compiler invariants:
+      adjoint boilerplate. Named as a marine-composite counterpart to <strong>Chine</strong>, <strong>Laminate</strong> treats
+      every acyclic dictionary word (<code class="inline">: name body... ;</code>) as a zero-cost combinator <em>ply</em> and
+      every multi-stage PDE schedule (<code class="inline">./lam pipeline -schedule ...</code>) as a <em>layup schedule</em>&mdash;curing
+      the entire stack at compile time into monolithic, zero-void Metal compute shaders via three compiler invariants:
     </p>
 
     <div class="phase-grid">
@@ -1523,7 +1606,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
         <p>
           Programs compose parallel Second-Order Array Combinators (<code class="inline">map</code>, <code class="inline">zip</code>,
           <code class="inline">reduce</code>, <code class="inline">rotate</code>, <code class="inline">shift3d</code>,
-          <code class="inline">select</code>). Goya&rsquo;s backend materializes curried lookup arrays in L1 cache on CPU
+          <code class="inline">select</code>). Laminate&rsquo;s backend materializes curried lookup arrays in L1 cache on CPU
           (<code class="inline">TargetC</code>) while keeping arrays <code class="inline">&gt; 64</code> floats lazy on GPU
           (<code class="inline">TargetMetal</code>), streaming reductions in scalar registers with <strong>0 bytes of DRAM spill</strong>.
         </p>
@@ -1536,21 +1619,20 @@ HTML_PAGE = f"""<!DOCTYPE html>
           With no named variables or mutable pointer aliasing, reverse-mode differentiation is an exact word-by-word involution:
           <code class="inline">(f g)&dagger; = g&dagger; f&dagger;</code>, <code class="inline">^&dagger; = +</code>,
           <code class="inline">+&dagger; = ^</code>, <code class="inline">,&dagger; = .</code>,
-          <code class="inline">shift3d(d)&dagger; = shift3d(&minus;d)</code>. <code class="inline">./goya grad</code> emits pure
-          <code class="inline">.goya</code> adjoints that lower through the exact same <code class="inline">SymVal</code> SROA pipeline.
+          <code class="inline">shift3d(d)&dagger; = shift3d(&minus;d)</code>. <code class="inline">./lam grad</code> emits pure
+          <code class="inline">.lam</code> adjoints that lower through the exact same <code class="inline">SymVal</code> SROA pipeline.
         </p>
       </div>
     </div>
 
     <div class="diagram-card">
-      <div class="viz-title" style="margin-bottom:0.45rem;">Goya Compilation &amp; Auto-Differentiation Pipeline (<code class="inline">.goya</code> &rarr; <code class="inline">SymVal</code> SROA &rarr; Vectorized C99 &amp; Apple Metal)</div>
+      <div class="viz-title" style="margin-bottom:0.45rem;">Laminate Compilation &amp; Auto-Differentiation Pipeline (<code class="inline">.lam</code> &rarr; <code class="inline">SymVal</code> SROA &rarr; Vectorized C99 &amp; Apple Metal)</div>
       {SVG_COMPILER_ARCH}
       <div class="diagram-caption">
-        <strong>Two-Tier Routing Sigils (<code class="inline">-strict-v2</code>):</strong> Compile-time routing sigils
-        (<code class="inline">^</code>=<code class="inline">dup</code>, <code class="inline">_</code>=<code class="inline">drop</code>,
-        <code class="inline">~</code>=<code class="inline">swap</code>, <code class="inline">&#92;</code>=<code class="inline">dip</code>,
-        <code class="inline">,</code>=<code class="inline">pair</code>, <code class="inline">.</code>=<code class="inline">unpair</code>,
-        <code class="inline">&apos;</code>=<code class="inline">curry</code>) and sigil+digit pure-plumbing combinators
+        <strong>Two-Tier Routing Sigils:</strong> Compile-time routing sigils
+        (<code class="inline">^</code>, <code class="inline">_</code>, <code class="inline">~</code>,
+        <code class="inline">&#92;</code>, <code class="inline">,</code>, <code class="inline">.</code>,
+        <code class="inline">&apos;</code>) and sigil+digit pure-plumbing combinators
         (<code class="inline">&#92;^</code>, <code class="inline">~2</code>, <code class="inline">~44</code>) visually separate zero-SSA
         register wiring from alphanumeric arithmetic &amp; SOAC compute words.
       </div>
@@ -1561,18 +1643,18 @@ HTML_PAGE = f"""<!DOCTYPE html>
   <!-- SECTION 3: AGENT-NATIVE CO-DESIGN & HARDWARE-ALIGNED W_DYN FEEDBACK   -->
   <!-- ===================================================================== -->
   <section id="agent-workflow">
-    <h2>3. Why Agents Excel in Goya: Deterministic Verification &amp; Hardware-Aligned <code class="inline">W<sub>dyn</sub></code> Costing</h2>
+    <h2>3. Why Agents Excel in Laminate: Deterministic Verification &amp; Hardware-Aligned <code class="inline">W<sub>dyn</sub></code> Costing</h2>
     <p>
       Writing high-performance GPU solvers directly in C++/CUDA/Metal forces LLM agents to juggle threadgroup synchronization,
       flattened pointer offsets, host/device buffer marshaling, and thousands of lines of context&mdash;where a single off-by-one stride
-      silently corrupts physics. Goya pairs a compact, bug-resistant point-free surface with <strong>instant deterministic CLI feedback</strong>:
+      silently corrupts physics. Laminate pairs a compact, bug-resistant point-free surface with <strong>instant deterministic CLI feedback</strong>:
     </p>
 
     <div class="diagram-card">
-      <div class="viz-title" style="margin-bottom:0.45rem;">Agent + Deterministic <code class="inline">./goya</code> Co-Design Loop</div>
+      <div class="viz-title" style="margin-bottom:0.45rem;">Agent + Deterministic <code class="inline">./lam</code> Co-Design Loop</div>
       {SVG_AGENT_WORKFLOW}
       <div class="diagram-caption">
-        <strong>Portable Algorithmic Costing Without Hardware Timers:</strong> Because <code class="inline">./goya stats -problems</code>
+        <strong>Portable Algorithmic Costing Without Hardware Timers:</strong> Because <code class="inline">./lam stats -problems</code>
         weights zero-SSA routing sigils at <code class="inline">0.05</code> and instruments VM dynamic hardware ops per primary element
         (<code class="inline">W<sub>dyn</sub></code>: <code class="inline">ALU = 1.0</code>, <code class="inline">at = 1.5</code>,
         <code class="inline">SFU [/ % sqrt exp sin cos] = 4.0</code>, <code class="inline">while = +2.0/trip</code>), agents immediately
@@ -1599,17 +1681,17 @@ HTML_PAGE = f"""<!DOCTYPE html>
           <tr>
             <td><strong>2. Acyclic DAG, Shape &amp; Test Gate</strong></td>
             <td><span class="badge badge-blue">Deterministic</span></td>
-            <td><code class="inline">./goya check -all</code> topologically sorts the dictionary, enforces acyclic structure and <code class="inline">[plumb]</code>/<code class="inline">[comp]</code> naming rules, verifies static GPU tensor shapes, and checks float test fixtures in milliseconds.</td>
+            <td><code class="inline">./lam check -all</code> topologically sorts the dictionary, enforces acyclic structure and <code class="inline">[plumb]</code>/<code class="inline">[comp]</code> naming rules, verifies static GPU tensor shapes, and checks float test fixtures in milliseconds.</td>
           </tr>
           <tr class="highlight-row">
             <td><strong>3. Hardware-Aligned <code class="inline">W<sub>dyn</sub></code> Profiling</strong></td>
             <td><span class="badge badge-blue">Deterministic</span> + <span class="badge badge-purple">Agent</span></td>
-            <td><code class="inline">./goya stats -problems</code> reports exact dynamic ALU &amp; SFU operation cost per input element alongside near-free (<code class="inline">0.05</code>) routing plumbing&mdash;guiding the agent to hoist loop-invariant setup, transform polynomial bases (Horner / Walsh&ndash;Hadamard), and fuse harmonic recurrences.</td>
+            <td><code class="inline">./lam stats -problems</code> reports exact dynamic ALU &amp; SFU operation cost per input element alongside near-free (<code class="inline">0.05</code>) routing plumbing&mdash;guiding the agent to hoist loop-invariant setup, transform polynomial bases (Horner / Walsh&ndash;Hadamard), and fuse harmonic recurrences.</td>
           </tr>
           <tr>
             <td><strong>4. Auto-Adjoint &amp; Native GPU Codegen</strong></td>
             <td><span class="badge badge-fast">100% Deterministic</span></td>
-            <td><code class="inline">./goya grad</code> synthesizes exact reverse-mode <code class="inline">.goya</code> VJPs via stack duality, while <code class="inline">./goya compile</code> and <code class="inline">./goya pipeline</code> emit standalone <code class="inline">-O3</code> C99 and zero-spill Apple Metal compute shaders.</td>
+            <td><code class="inline">./lam grad</code> synthesizes exact reverse-mode <code class="inline">.lam</code> VJPs via stack duality, while <code class="inline">./lam compile</code> and <code class="inline">./lam pipeline</code> emit standalone <code class="inline">-O3</code> C99 and zero-spill Apple Metal compute shaders.</td>
           </tr>
         </tbody>
       </table>
@@ -1634,14 +1716,14 @@ HTML_PAGE = f"""<!DOCTYPE html>
       <div class="code-compare">
         <div class="code-pane">
           <div class="code-head">
-            <span class="lang-tag">draft.goya (Independent Kernels With Routing Sigils)</span>
+            <span class="lang-tag">draft.lam (Independent Kernels With Routing Sigils)</span>
             <span class="meta-tag amber">Per-vertex cos/sin &amp; 2-pass scalar reduce</span>
           </div>
-          <pre class="code-body">{hl_goya(WORKED_DRAFT_GOYA)}</pre>
+          <pre class="code-body">{hl_lam(WORKED_DRAFT_LAM)}</pre>
         </div>
         <div class="code-pane">
           <div class="code-head">
-            <span class="lang-tag">Deterministic CLI &middot; ./goya check &amp; ./goya stats -problems</span>
+            <span class="lang-tag">Deterministic CLI &middot; ./lam check &amp; ./lam stats -problems</span>
             <span class="meta-tag amber">W_dyn flags unhoisted SFU ops &amp; double pass</span>
           </div>
           <pre class="code-body">{hl_cli(WORKED_DRAFT_CLI)}</pre>
@@ -1653,10 +1735,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
       <div class="code-compare">
         <div class="code-pane">
           <div class="code-head">
-            <span class="lang-tag">corpus.goya (Unified SO(2) &cong; U(1) Phasor Operators)</span>
+            <span class="lang-tag">corpus.lam (Unified SO(2) &cong; U(1) Phasor Operators)</span>
             <span class="meta-tag emerald">Hoisted cis + single-pass tuple reduce</span>
           </div>
-          <pre class="code-body">{hl_goya(WORKED_OPT_GOYA)}</pre>
+          <pre class="code-body">{hl_lam(WORKED_OPT_LAM)}</pre>
         </div>
         <div class="code-pane">
           <div class="code-head">
@@ -1692,13 +1774,13 @@ HTML_PAGE = f"""<!DOCTYPE html>
   <!-- SECTION 4: HEAD-TO-HEAD PERFORMANCE & PARITY BENCHMARKS               -->
   <!-- ===================================================================== -->
   <section id="benchmarks">
-    <h2>4. Head-to-Head Benchmark: <code class="inline">Chine</code> (Swift / GCD / MLX-Metal) vs. <code class="inline">Goya</code></h2>
+    <h2>4. Head-to-Head Benchmark: <code class="inline">Chine</code> (Swift / GCD / MLX-Metal) vs. <code class="inline">Laminate</code></h2>
     <p>
       In <code class="inline">Chine</code>, accelerating body panels on Metal required maintaining two separate implementations
       of the physics: 608 lines of 64-bit Swift/GCD in <code class="inline">Kochin.swift</code> plus 230 lines of MLX host tensor
       packing and an embedded Metal C++ kernel string in <code class="inline">MetalPanelKernels.swift</code>. In
-      <code class="inline">Goya</code>, a <strong>single 51-line <code class="inline">.goya</code> file</strong> compiles to both C99
-      and Apple Metal. For complete fairness on GPU dispatch overhead, we report <strong>both</strong> Goya&rsquo;s unbatched synchronous
+      <code class="inline">Laminate</code>, a <strong>single 51-line <code class="inline">.lam</code> file</strong> compiles to both C99
+      and Apple Metal. For complete fairness on GPU dispatch overhead, we report <strong>both</strong> Laminate&rsquo;s unbatched synchronous
       host-to-GPU round-trip time (<code class="inline">[cb commit]; [cb waitUntilCompleted];</code> + buffer readback inside the loop,
       matching MLX&rsquo;s synchronous <code class="inline">eval(outs)</code>) and pipelined command-buffer GPU kernel time on the same
       <strong>Apple M1</strong>.
@@ -1719,13 +1801,13 @@ HTML_PAGE = f"""<!DOCTYPE html>
           <div class="bar-val">18.95 ms</div>
         </div>
         <div class="bar-row">
-          <div class="bar-label">Goya Metal GPU (Sync Round-Trip)</div>
-          <div class="bar-track"><div class="bar-fill goya-sync" style="width:9.0%;"></div></div>
+          <div class="bar-label">Laminate Metal GPU (Sync Round-Trip)</div>
+          <div class="bar-track"><div class="bar-fill lam-sync" style="width:9.0%;"></div></div>
           <div class="bar-val">2.25 ms</div>
         </div>
         <div class="bar-row">
-          <div class="bar-label">Goya Metal GPU (Pipelined Kernel)</div>
-          <div class="bar-track"><div class="bar-fill goya-gpu" style="width:7.2%;"></div></div>
+          <div class="bar-label">Laminate Metal GPU (Pipelined Kernel)</div>
+          <div class="bar-track"><div class="bar-fill lam-gpu" style="width:7.2%;"></div></div>
           <div class="bar-val">1.80 ms</div>
         </div>
       </div>
@@ -1738,10 +1820,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
             <th>Workload (256 Panels, 32 Wakes, 1,024 Modes, 4,096 Pts)</th>
             <th class="num">Chine 8-Core GCD<br>(Swift -O, f64)</th>
             <th class="num">Chine MLX-Metal<br>(GPU + GCD)</th>
-            <th class="num">Goya 1-Core C99<br>(clang -O3, f32)</th>
-            <th class="num">Goya Metal Sync<br>(commit + wait)</th>
-            <th class="num">Goya Metal GPU<br>(Kernel Time)</th>
-            <th class="num">Goya Speedup<br>vs. Best Chine</th>
+            <th class="num">Laminate 1-Core C99<br>(clang -O3, f32)</th>
+            <th class="num">Laminate Metal Sync<br>(commit + wait)</th>
+            <th class="num">Laminate Metal GPU<br>(Kernel Time)</th>
+            <th class="num">Laminate Speedup<br>vs. Best Chine</th>
           </tr>
         </thead>
         <tbody>
@@ -1787,7 +1869,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
 
     <div class="callout emerald">
       <strong>32-Bit GPU Numerical Accuracy:</strong> Across all 1,024 complex wave modes and 4,096 free-surface elevation points,
-      Goya&rsquo;s compiled Metal shaders agree with the 64-bit reference oracle to <strong>1.18&times;10<sup>&minus;6</sup></strong>
+      Laminate&rsquo;s compiled Metal shaders agree with the 64-bit reference oracle to <strong>1.18&times;10<sup>&minus;6</sup></strong>
       relative spectrum error, <strong>4.89&times;10<sup>&minus;9</sup> m</strong> RMS free-surface elevation error, and
       <strong>40.192662 N vs. 40.192648 N</strong> Havelock wave-making resistance (<strong>3.49&times;10<sup>&minus;7</sup></strong> relative error).
     </div>
@@ -1801,11 +1883,11 @@ HTML_PAGE = f"""<!DOCTYPE html>
 
     <h3>Example A &mdash; 3D Curved Quad 3&times;3 Gauss&ndash;Legendre Quadrature (<code class="inline">k1</code>: 11.7&times; Single-Core Speedup)</h3>
     <p>
-      Goya&rsquo;s single-core C99 code evaluates 256 curved 3D quadrilateral panels in <strong>7.9 &mu;s</strong> compared to
+      Laminate&rsquo;s single-core C99 code evaluates 256 curved 3D quadrilateral panels in <strong>7.9 &mu;s</strong> compared to
       Chine&rsquo;s <strong>92.7 &mu;s</strong> in optimized Swift (<code class="inline">-O</code>) for two reasons: first,
       <code class="inline">SymVal</code> SROA eliminates heap-allocated nested <code class="inline">[[Vec3]]</code> arrays; second,
       instead of evaluating four bilinear shape functions <code class="inline">n0..n3</code> and eight tangent derivatives at every
-      Gauss point (12 vector scales + 9 vector adds per point), the Goya formulation transforms the 4 quad corners once into a
+      Gauss point (12 vector scales + 9 vector adds per point), the Laminate formulation transforms the 4 quad corners once into a
       <strong>2D Walsh&ndash;Hadamard bilinear basis</strong> (<code class="inline">v3_sum_diff</code> + <code class="inline">pair_map</code>),
       reducing each of the 9 Gauss points to four register fused multiply-adds (<code class="inline">v3_fma2</code>).
     </p>
@@ -1819,10 +1901,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
       </div>
       <div class="code-pane">
         <div class="code-head">
-          <span class="lang-tag">Goya &middot; Concatenative SOACs (kochin.goya)</span>
+          <span class="lang-tag">Laminate &middot; Concatenative SOACs (kochin.lam)</span>
           <span class="meta-tag emerald">2D Walsh&ndash;Hadamard basis &middot; 7.9 &mu;s C99 / 5.3 &mu;s Metal</span>
         </div>
-        <pre class="code-body">{hl_goya(EX1_GOYA_K1)}</pre>
+        <pre class="code-body">{hl_lam(EX1_LAM_K1)}</pre>
       </div>
     </div>
 
@@ -1832,7 +1914,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
       <code class="inline">(exp(w_B) - exp(w_A)) / (w_B - w_A)</code> that switches smoothly to a midpoint Taylor expansion
       when <code class="inline">|w_B - w_A|&sup2; &lt; 10&#8315;&#8308;</code>, evaluated at both starboard/port conjugate wave angles
       (<code class="inline">sign = +1</code> and <code class="inline">sign = &minus;1</code>). Where Swift calls
-      <code class="inline">segmentPhaseTransform</code> twice with named scalar coordinates, Goya lifts complex arithmetic onto
+      <code class="inline">segmentPhaseTransform</code> twice with named scalar coordinates, Laminate lifts complex arithmetic onto
       unboxed register pairs (<code class="inline">cis</code>, <code class="inline">c_exp</code>, <code class="inline">c_mul</code>)
       and maps simultaneously across <code class="inline">1.0 -1.0 pair</code> via <code class="inline">pair_with</code>.
     </p>
@@ -1846,10 +1928,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
       </div>
       <div class="code-pane">
         <div class="code-head">
-          <span class="lang-tag">Goya &middot; Point-Free Complex Pairs (kochin.goya)</span>
+          <span class="lang-tag">Laminate &middot; Point-Free Complex Pairs (kochin.lam)</span>
           <span class="meta-tag emerald">Branchless tuple select &middot; Simultaneous &plusmn;sign</span>
         </div>
-        <pre class="code-body">{hl_goya(EX2_GOYA_K2)}</pre>
+        <pre class="code-body">{hl_lam(EX2_LAM_K2)}</pre>
       </div>
     </div>
 
@@ -1858,13 +1940,13 @@ HTML_PAGE = f"""<!DOCTYPE html>
       In <code class="inline">Chine</code>, <code class="inline">kochinSpectrumHybrid</code> only ported body panels to an
       <code class="inline">MLXFast.metalKernel</code> string, allocating 5 <code class="inline">MLXArray</code> tensors per call,
       copying 4 output arrays back to Swift, and falling back to CPU <code class="inline">DispatchQueue.concurrentPerform</code>
-      for the 32 lifting-foil wake segments (<strong>3.64 ms</strong>). In <code class="inline">Goya</code>,
+      for the 32 lifting-foil wake segments (<strong>3.64 ms</strong>). In <code class="inline">Laminate</code>,
       <code class="inline">@k3_kochin_spectrum</code> compiles <em>both</em> the 2,304 body-panel GL nodes and all 32 lifting wakes
       into a <strong>single zero-allocation 282-line Apple Metal compute kernel</strong> running in <strong>1.18 ms</strong>.
     </p>
 
     <div class="tab-bar" data-tab-group="k3">
-      <button class="tab-btn active" onclick="switchTab('k3', 'compare', this)">Side-by-Side: Chine MLX vs. Goya</button>
+      <button class="tab-btn active" onclick="switchTab('k3', 'compare', this)">Side-by-Side: Chine MLX vs. Laminate</button>
       <button class="tab-btn" onclick="switchTab('k3', 'metal', this)">Compiled Output: generated_k3_kochin.metal (282 lines)</button>
     </div>
 
@@ -1879,10 +1961,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
         </div>
         <div class="code-pane">
           <div class="code-head">
-            <span class="lang-tag">Goya &middot; Unified Body + Wake Source (kochin.goya)</span>
+            <span class="lang-tag">Laminate &middot; Unified Body + Wake Source (kochin.lam)</span>
             <span class="meta-tag emerald">Single fused kernel &middot; 1.18 ms Metal GPU</span>
           </div>
-          <pre class="code-body">{hl_goya(EX3_GOYA_K3)}</pre>
+          <pre class="code-body">{hl_lam(EX3_LAM_K3)}</pre>
         </div>
       </div>
     </div>
@@ -1890,7 +1972,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
     <div class="tab-panel" data-tab-panel="k3:metal">
       <div class="code-pane" style="margin-bottom:1.75rem;">
         <div class="code-head">
-          <span class="lang-tag">Goya Compiler Output &middot; goya_kochin/generated_k3_kochin.metal (Excerpt)</span>
+          <span class="lang-tag">Laminate Compiler Output &middot; lam_kochin/generated_k3_kochin.metal (Excerpt)</span>
           <span class="meta-tag">0 heap/stack arrays &middot; Pure SSA registers &middot; 1,024 GPU threads</span>
         </div>
         <pre class="code-body">{hl_c_like(EX3_METAL_K3, METAL_KW, METAL_FN)}</pre>
@@ -1902,15 +1984,15 @@ HTML_PAGE = f"""<!DOCTYPE html>
       In <code class="inline">@k5_kelvin_wake</code>, the program zips <code class="inline">spectrum</code> and
       <code class="inline">sigma_weights</code> through <code class="inline">wave_disp</code> and <code class="inline">sym_fold</code>
       before mapping across the 4,096 <code class="inline">xy_points</code>. When compiling to <strong>C99 (<code class="inline">TargetC</code>)</strong>,
-      Goya materializes that 1,024-mode table once in L1 cache outside the 4,096-point loop (hoisting 1,024 <code class="inline">sqrt</code>/<code class="inline">exp</code>
+      Laminate materializes that 1,024-mode table once in L1 cache outside the 4,096-point loop (hoisting 1,024 <code class="inline">sqrt</code>/<code class="inline">exp</code>
       calls). When compiling to <strong>Apple Metal (<code class="inline">TargetMetal</code>)</strong>, materializing 6,144 floats inside
-      every GPU thread would spill 24 KB/thread to DRAM (3.42 ms); Goya&rsquo;s target-aware pull-array rule keeps curried arrays
+      every GPU thread would spill 24 KB/thread to DRAM (3.42 ms); Laminate&rsquo;s target-aware pull-array rule keeps curried arrays
       <code class="inline">&gt; 64</code> floats lazy on GPU, streaming mode dispersion directly inside the per-point register reduction loop
       and cutting GPU execution to <strong>0.609 ms</strong> (<strong>6.89 billion complex wave-phasors/sec</strong>).
     </p>
 
     <div class="tab-bar" data-tab-group="k5">
-      <button class="tab-btn active" onclick="switchTab('k5', 'compare', this)">Side-by-Side: Chine GCD vs. Goya</button>
+      <button class="tab-btn active" onclick="switchTab('k5', 'compare', this)">Side-by-Side: Chine GCD vs. Laminate</button>
       <button class="tab-btn" onclick="switchTab('k5', 'metal', this)">Compiled Output: generated_k5_kelvin.metal (103 lines)</button>
       <button class="tab-btn" onclick="switchTab('k5', 'hydro', this)">Bonus: Zero-Copy Views in 2-DOF Hydrostatics (3.28M Solves/s)</button>
     </div>
@@ -1926,10 +2008,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
         </div>
         <div class="code-pane">
           <div class="code-head">
-            <span class="lang-tag">Goya &middot; Pull-Array GPU Kernel (kochin.goya)</span>
+            <span class="lang-tag">Laminate &middot; Pull-Array GPU Kernel (kochin.lam)</span>
             <span class="meta-tag emerald">0.61 ms Metal GPU &middot; 6.89B phasors/sec</span>
           </div>
-          <pre class="code-body">{hl_goya(EX4_GOYA_K5)}</pre>
+          <pre class="code-body">{hl_lam(EX4_LAM_K5)}</pre>
         </div>
       </div>
     </div>
@@ -1937,7 +2019,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
     <div class="tab-panel" data-tab-panel="k5:metal">
       <div class="code-pane" style="margin-bottom:1.75rem;">
         <div class="code-head">
-          <span class="lang-tag">Goya Compiler Output &middot; goya_kochin/generated_k5_kelvin.metal (Excerpt)</span>
+          <span class="lang-tag">Laminate Compiler Output &middot; lam_kochin/generated_k5_kelvin.metal (Excerpt)</span>
           <span class="meta-tag">Zero per-thread array spills &middot; 5.6&times; faster than materialized local array</span>
         </div>
         <pre class="code-body">{hl_c_like(EX4_METAL_K5, METAL_KW, METAL_FN)}</pre>
@@ -1947,21 +2029,21 @@ HTML_PAGE = f"""<!DOCTYPE html>
     <div class="tab-panel" data-tab-panel="k5:hydro">
       <div class="code-pane" style="margin-bottom:1.75rem;">
         <div class="code-head">
-          <span class="lang-tag">Goya 2-DOF Hydrostatics &middot; goya_hydro/hydrostatics.goya (Green&rsquo;s Theorem via Cyclic Rotate)</span>
+          <span class="lang-tag">Laminate 2-DOF Hydrostatics &middot; lam_hydro/hydrostatics.lam (Green&rsquo;s Theorem via Cyclic Rotate)</span>
           <span class="meta-tag emerald">Zero-copy cyclic views &middot; 3.28M 2-DOF equilibrium solves/sec on Apple M1</span>
         </div>
-        <pre class="code-body">{hl_goya(EX0_GOYA_HYDRO)}</pre>
+        <pre class="code-body">{hl_lam(EX0_LAM_HYDRO)}</pre>
       </div>
     </div>
   </section>
 
   <!-- ===================================================================== -->
-  <!-- SECTION 6: COMPLETE 51-LINE KOCHIN.GOYA SOURCE                        -->
+  <!-- SECTION 6: COMPLETE 51-LINE KOCHIN.LAM SOURCE                        -->
   <!-- ===================================================================== -->
   <section id="full-source">
-    <h2>6. Complete 51-Line <code class="inline">kochin.goya</code> Hydrodynamics Engine</h2>
+    <h2>6. Complete 51-Line <code class="inline">kochin.lam</code> Hydrodynamics Engine</h2>
     <p>
-      Below is the entire Goya source file implementing all five 3D hydrodynamics kernels
+      Below is the entire Laminate source file implementing all five 3D hydrodynamics kernels
       (<code class="inline">@k1_quad_gauss9</code>, <code class="inline">@k2_hollow_and_segment</code>,
       <code class="inline">@k3_kochin_spectrum</code>, <code class="inline">@k4_wave_resistance</code>, and
       <code class="inline">@k5_kelvin_wake</code>). Because acyclic helper words carry zero runtime call overhead,
@@ -1970,29 +2052,29 @@ HTML_PAGE = f"""<!DOCTYPE html>
     </p>
     <div class="code-pane">
       <div class="code-head">
-        <span class="lang-tag">goya_kochin/kochin.goya &mdash; Full Single-Source Hydrodynamics Specification (46 Words + 5 Entrypoints)</span>
+        <span class="lang-tag">lam_kochin/kochin.lam &mdash; Full Single-Source Hydrodynamics Specification (46 Words + 5 Entrypoints)</span>
         <span class="meta-tag emerald">51 SLOC &middot; Compiles to C99 &amp; Apple Metal</span>
       </div>
-      <pre class="code-body">{hl_goya(kochin_goya_src)}</pre>
+      <pre class="code-body">{hl_lam(kochin_lam_src)}</pre>
     </div>
   </section>
 
   <!-- ===================================================================== -->
-  <!-- SECTION 7: REVERSE-MODE DIFFERENTIABLE GOYA & 3D HULL OPTIMIZATION    -->
+  <!-- SECTION 7: REVERSE-MODE DIFFERENTIABLE LAMINATE & 3D HULL OPTIMIZATION    -->
   <!-- ===================================================================== -->
   <section id="adjoint-opt">
-    <h2>7. Algebraic Reverse-Mode Differentiation (<code class="inline">./goya grad</code>) &amp; 3D Wave-Cancellation Hull Optimization</h2>
+    <h2>7. Algebraic Reverse-Mode Differentiation (<code class="inline">./lam grad</code>) &amp; 3D Wave-Cancellation Hull Optimization</h2>
     <p>
       Because concatenative programs have no named variables or mutable aliasing, <strong>Reverse-Mode Automatic Differentiation
       is an algebraic involution on the language itself</strong>: composition reverses <code class="inline">(f g)&dagger; = g&dagger; f&dagger;</code>,
-      fan-out becomes addition <code class="inline">dup&dagger; = +</code> (<code class="inline">^&dagger; = +</code>), addition becomes
-      fan-out <code class="inline">+&dagger; = dup</code> (<code class="inline">+&dagger; = ^</code>), discarding becomes zero
-      <code class="inline">drop&dagger; = 0</code>, <code class="inline">swap&dagger; = swap</code>,
-      <code class="inline">pair&dagger; = unpair</code> (<code class="inline">,&dagger; = .</code>),
-      <code class="inline">([Q] dip)&dagger; = [Q&dagger;] dip</code>, and
-      <code class="inline">shift3d(d)&dagger; = shift3d(&minus;d)</code>. <code class="inline">./goya grad</code>
-      (<code class="inline">pkg/goya/grad.go</code>) defunctionalizes higher-order quotations and differentiates
-      <code class="inline">.goya</code> programs <em>into pure <code class="inline">.goya</code> programs</em> with unboxed
+      fan-out becomes addition <code class="inline">^&dagger; = +</code>, addition becomes
+      fan-out <code class="inline">+&dagger; = ^</code>, discarding becomes zero
+      <code class="inline">_&dagger; = 0</code>, <code class="inline">~&dagger; = ~</code>,
+      <code class="inline">,&dagger; = .</code>,
+      <code class="inline">([Q] &#92;)&dagger; = [Q&dagger;] &#92;</code>, and
+      <code class="inline">shift3d(d)&dagger; = shift3d(&minus;d)</code>. <code class="inline">./lam grad</code>
+      (<code class="inline">pkg/lam/grad.go</code>) defunctionalizes higher-order quotations and differentiates
+      <code class="inline">.lam</code> programs <em>into pure <code class="inline">.lam</code> programs</em> with unboxed
       register-tuple tapes (<code class="inline">SROA</code>)&mdash;<strong>zero lines of hand-written derivative code</strong>.
     </p>
     <div class="callout emerald">
@@ -2006,13 +2088,13 @@ HTML_PAGE = f"""<!DOCTYPE html>
     </div>
 
     <div class="card" style="margin-bottom:1.25rem; overflow-x:auto;">
-      <div class="viz-title" style="margin-bottom:0.65rem;">Head-to-Head 3D Mesh Gradient Benchmark: <code class="inline">Chine</code> Forward-Mode <code class="inline">Dual3</code> vs. <code class="inline">Goya</code> Reverse-Mode Metal GPU (256 Curved Panels = 3,072 3D Vertex Coordinates, ~1,024 Modes)</div>
+      <div class="viz-title" style="margin-bottom:0.65rem;">Head-to-Head 3D Mesh Gradient Benchmark: <code class="inline">Chine</code> Forward-Mode <code class="inline">Dual3</code> vs. <code class="inline">Laminate</code> Reverse-Mode Metal GPU (256 Curved Panels = 3,072 3D Vertex Coordinates, ~1,024 Modes)</div>
       <table class="bench-table">
         <thead>
           <tr>
             <th>Gradient Workload / Metric</th>
             <th>Chine <code class="inline">KochinAD.swift</code> (<code class="inline">Dual3</code>)</th>
-            <th>Goya <code class="inline">kochin_ad.goya</code> (Reverse AD)</th>
+            <th>Laminate <code class="inline">kochin_ad.lam</code> (Reverse AD)</th>
             <th>Speedup / Advantage</th>
           </tr>
         </thead>
@@ -2020,13 +2102,13 @@ HTML_PAGE = f"""<!DOCTYPE html>
           <tr>
             <td><strong>Hand-Written AD Source Code</strong></td>
             <td>2,144 SLOC (<code class="inline">KochinAD</code> + <code class="inline">ADPrimitives</code>)</td>
-            <td><strong>0 SLOC</strong> (<code class="inline">./goya grad</code> auto-synthesized)</td>
+            <td><strong>0 SLOC</strong> (<code class="inline">./lam grad</code> auto-synthesized)</td>
             <td><span class="badge-win">Zero manual AD</span></td>
           </tr>
           <tr>
             <td><strong>Combined Primal + AD Source</strong></td>
             <td>2,913 SLOC (~24,000 tokens)</td>
-            <td><strong>156 lines</strong> (auto-generated <code class="inline">.goya</code>)</td>
+            <td><strong>156 lines</strong> (auto-generated <code class="inline">.lam</code>)</td>
             <td><span class="badge-win">Single-file source</span></td>
           </tr>
           <tr>
@@ -2092,9 +2174,9 @@ HTML_PAGE = f"""<!DOCTYPE html>
     </div>
 
     <div class="tab-bar" data-tab-group="ad" style="margin-top:1.25rem;">
-      <button class="tab-btn active" onclick="switchTab('ad', 'compare', this)">Chine Forward Dual3 vs. Goya Auto-Adjoint</button>
+      <button class="tab-btn active" onclick="switchTab('ad', 'compare', this)">Chine Forward Dual3 vs. Laminate Auto-Adjoint</button>
       <button class="tab-btn" onclick="switchTab('ad', 'metal', this)">Compiled GPU Adjoint: generated_ad2_vertex_grad.metal (976 lines)</button>
-      <button class="tab-btn" onclick="switchTab('ad', 'full', this)">Full 156-Line kochin_ad.goya</button>
+      <button class="tab-btn" onclick="switchTab('ad', 'full', this)">Full 156-Line kochin_ad.lam</button>
     </div>
 
     <div class="tab-panel active" data-tab-panel="ad:compare">
@@ -2108,10 +2190,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
         </div>
         <div class="code-pane">
           <div class="code-head">
-            <span class="lang-tag">Goya &middot; Source-to-Source Reverse AD (./goya grad)</span>
+            <span class="lang-tag">Laminate &middot; Source-to-Source Reverse AD (./lam grad)</span>
             <span class="meta-tag emerald">0 manual AD lines &middot; 10.10 ms GPU for all 3,072 partials</span>
           </div>
-          <pre class="code-body">{hl_goya(EX5_GOYA_AD)}</pre>
+          <pre class="code-body">{hl_lam(EX5_LAM_AD)}</pre>
         </div>
       </div>
     </div>
@@ -2119,7 +2201,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
     <div class="tab-panel" data-tab-panel="ad:metal">
       <div class="code-pane" style="margin-bottom:1.5rem;">
         <div class="code-head">
-          <span class="lang-tag">Goya Compiler Output &middot; goya_ad/generated_ad2_vertex_grad.metal (Excerpt)</span>
+          <span class="lang-tag">Laminate Compiler Output &middot; lam_ad/generated_ad2_vertex_grad.metal (Excerpt)</span>
           <span class="meta-tag">256 GPU threads &middot; Zero global atomics &middot; Register-resident 41-float cotangent accumulator</span>
         </div>
         <pre class="code-body">{hl_c_like(EX5_METAL_AD2, METAL_KW, METAL_FN)}</pre>
@@ -2129,10 +2211,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
     <div class="tab-panel" data-tab-panel="ad:full">
       <div class="code-pane" style="margin-bottom:1.5rem;">
         <div class="code-head">
-          <span class="lang-tag">goya_ad/kochin_ad.goya &mdash; Complete Primal + Auto-Differentiated Adjoint Corpus</span>
+          <span class="lang-tag">lam_ad/kochin_ad.lam &mdash; Complete Primal + Auto-Differentiated Adjoint Corpus</span>
           <span class="meta-tag emerald">156 SLOC &middot; Max 2.55&times;10&#8315;&#8311; error vs. f64 finite differences</span>
         </div>
-        <pre class="code-body" style="max-height:440px; overflow-y:auto;">{hl_goya(kochin_ad_src)}</pre>
+        <pre class="code-body" style="max-height:440px; overflow-y:auto;">{hl_lam(kochin_ad_src)}</pre>
       </div>
     </div>
   </section>
@@ -2143,11 +2225,11 @@ HTML_PAGE = f"""<!DOCTYPE html>
   <section id="urans-3d">
     <h2>8. 3D GPU Lattice&ndash;Boltzmann D3Q19 + Spalart&ndash;Allmaras Unsteady RANS (<em>Re</em> = 10<sup>6</sup>, 321.7 MLUPS in 64 Lines)</h2>
     <p>
-      To scale Goya from boundary-integral potential flow into <strong>3D viscous turbulent CFD</strong>, we added one
+      To scale Laminate from boundary-integral potential flow into <strong>3D viscous turbulent CFD</strong>, we added one
       stencil primitive&mdash;<code class="inline">shift3d</code> (a zero-copy 3D cyclic pull-array view with lazy single-component
       immutable buffer loads)&mdash;plus a device-resident <code class="inline">MTLBuffer</code> ping-pong time-stepper
       (<code class="inline">sim_metal</code>), and wrote a complete <strong>3D Regularized D3Q19 Lattice&ndash;Boltzmann +
-      Spalart&ndash;Allmaras One-Equation Eddy-Viscosity Unsteady RANS</strong> solver (<code class="inline">goya_urans/urans.goya</code>).
+      Spalart&ndash;Allmaras One-Equation Eddy-Viscosity Unsteady RANS</strong> solver (<code class="inline">lam_urans/urans.lam</code>).
     </p>
     <p>
       Grouping opposite D3Q19 lattice velocities into pairs <code class="inline">(f_plus, f_minus)</code> inside a nested
@@ -2174,13 +2256,13 @@ HTML_PAGE = f"""<!DOCTYPE html>
         </thead>
         <tbody>
           <tr>
-            <td><strong>Goya Single-Core C99 (<code class="inline">clang -O3 -ffast-math</code>)</strong></td>
+            <td><strong>Laminate Single-Core C99 (<code class="inline">clang -O3 -ffast-math</code>)</strong></td>
             <td>11.4254 ms</td>
             <td>19.36 MLUPS</td>
             <td>3.25 GB/s (1.00&times; baseline)</td>
           </tr>
           <tr>
-            <td><strong>Goya Apple M1 Metal GPU (<code class="inline">sim_metal</code>, 1,800 steps in 1.24 s)</strong></td>
+            <td><strong>Laminate Apple M1 Metal GPU (<code class="inline">sim_metal</code>, 1,800 steps in 1.24 s)</strong></td>
             <td><strong>0.6875 ms</strong></td>
             <td><strong>321.71 MLUPS</strong></td>
             <td><span class="badge-win">54.05 GB/s (79.2% M1 roofline &middot; 16.62&times; CPU)</span></td>
@@ -2229,24 +2311,24 @@ HTML_PAGE = f"""<!DOCTYPE html>
     </div>
 
     <div class="tab-bar" data-tab-group="urans" style="margin-top:1.25rem;">
-      <button class="tab-btn active" onclick="switchTab('urans', 'goya', this)">Complete 64-Line urans.goya Solver</button>
+      <button class="tab-btn active" onclick="switchTab('urans', 'lam', this)">Complete 64-Line urans.lam Solver</button>
       <button class="tab-btn" onclick="switchTab('urans', 'metal', this)">Compiled GPU Shader: generated_u4_urans.metal (792 Lines, Zero Spills)</button>
     </div>
 
-    <div class="tab-panel active" data-tab-panel="urans:goya">
+    <div class="tab-panel active" data-tab-panel="urans:lam">
       <div class="code-pane">
         <div class="code-head">
-          <span class="lang-tag">goya_urans/urans.goya &mdash; Complete 3D D3Q19 Regularized LBM + Spalart&ndash;Allmaras URANS Solver</span>
+          <span class="lang-tag">lam_urans/urans.lam &mdash; Complete 3D D3Q19 Regularized LBM + Spalart&ndash;Allmaras URANS Solver</span>
           <span class="meta-tag emerald">64 SLOC &middot; 79.2% M1 DRAM Roofline</span>
         </div>
-        <pre class="code-body">{hl_goya(urans_goya_src)}</pre>
+        <pre class="code-body">{hl_lam(urans_lam_src)}</pre>
       </div>
     </div>
 
     <div class="tab-panel" data-tab-panel="urans:metal">
       <div class="code-pane">
         <div class="code-head">
-          <span class="lang-tag">Goya Compiler Output &middot; goya_urans/generated_u4_urans.metal (Excerpt)</span>
+          <span class="lang-tag">Laminate Compiler Output &middot; lam_urans/generated_u4_urans.metal (Excerpt)</span>
           <span class="meta-tag">221,184 GPU threads &middot; Single-component immutable shift3d loads &middot; 321.71 MLUPS</span>
         </div>
         <pre class="code-body">{hl_c_like(EX6_METAL_U4, METAL_KW, METAL_FN)}</pre>
@@ -2258,7 +2340,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
   <!-- SECTION 9: 3D TWO-PHASE FREE-SURFACE INTERFOAM (833:1 VOF + P_RGH)    -->
   <!-- ===================================================================== -->
   <section id="interfoam-3d">
-    <h2>9. 3D Two-Phase Free-Surface <code class="inline">interFoam</code> (833:1 Air&ndash;Water MULES VOF + Balanced-Force <code class="inline">p_rgh</code> + SA-URANS in 97 Lines)</h2>
+    <h2>9. 3D Two-Phase Free-Surface <code class="inline">interFoam</code> (833:1 Air&ndash;Water MULES VOF + Balanced-Force <code class="inline">p_rgh</code> + SA-URANS in 89 Lines)</h2>
     <p>
       Sustaining an <strong>833:1 water-to-air density jump</strong> (&rho;<sub>w</sub> = 1,000 kg/m&sup3;, &rho;<sub>a</sub> = 1.2 kg/m&sup3;)
       across a violently overturning gravitational free surface requires OpenFOAM&rsquo;s finite-volume
@@ -2270,7 +2352,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
       Spalart&ndash;Allmaras</strong> turbulence.
     </p>
     <div class="callout emerald">
-      <strong>Multi-Kernel GPU PIMPLE Pipeline (<code class="inline">./goya pipeline</code>) in 97 Lines:</strong>
+      <strong>Multi-Kernel GPU PIMPLE Layup Pipeline (<code class="inline">./lam pipeline</code>) in 89 Lines:</strong>
       All six <code class="inline">interFoam</code> stages (<code class="inline">@if1_vof_mules_step</code> &times;2 subcycles,
       <code class="inline">@if2_mom_sa_predict</code>, <code class="inline">@if3_prgh_rhs_init</code>,
       <code class="inline">@if4_prgh_poisson</code> &times;12 Heavy-Ball sweeps, <code class="inline">@if5_vel_correct</code>, and
@@ -2358,27 +2440,286 @@ HTML_PAGE = f"""<!DOCTYPE html>
     </div>
 
     <div class="tab-bar" data-tab-group="interfoam" style="margin-top:1.25rem;">
-      <button class="tab-btn active" onclick="switchTab('interfoam', 'goya', this)">Complete 97-Line interfoam.goya Solver</button>
-      <button class="tab-btn" onclick="switchTab('interfoam', 'metal', this)">Compiled 5-Stage GPU Shader: generated_interfoam_pipeline.metal (2,050 Lines)</button>
+      <button class="tab-btn active" onclick="switchTab('interfoam', 'lam', this)">Complete 89-SLOC Laminate interfoam.lam</button>
+      <button class="tab-btn" onclick="switchTab('interfoam', 'metal', this)">Compiled 6-Stage GPU Shader: generated_interfoam_pipeline.metal ({len(if_metal_lines):,} Lines)</button>
     </div>
 
-    <div class="tab-panel active" data-tab-panel="interfoam:goya">
+    <div class="tab-panel active" data-tab-panel="interfoam:lam">
       <div class="code-pane">
         <div class="code-head">
-          <span class="lang-tag">goya_interfoam/interfoam.goya &mdash; Complete 3D Two-Phase MULES VOF + Balanced-Force p_rgh + SA-URANS Solver</span>
-          <span class="meta-tag emerald">97 SLOC &middot; 1.03 GDUPS on Apple M1</span>
+          <span class="lang-tag">lam_interfoam/interfoam.lam &mdash; Laminate 2-Pass Zalesak-MULES + 3D CICSAM + p_rgh + SA-URANS</span>
+          <span class="meta-tag emerald">89 SLOC &middot; L_static 789.30 &middot; W_dyn &minus;39.7% &middot; 1.03 GDUPS</span>
         </div>
-        <pre class="code-body" style="max-height:460px; overflow-y:auto;">{hl_goya(interfoam_goya_src)}</pre>
+        <pre class="code-body" style="max-height:460px; overflow-y:auto;">{hl_lam(interfoam_lam_src)}</pre>
       </div>
     </div>
 
     <div class="tab-panel" data-tab-panel="interfoam:metal">
       <div class="code-pane">
         <div class="code-head">
-          <span class="lang-tag">Goya Compiler Output &middot; goya_interfoam/generated_interfoam_pipeline.metal (Stage 3 @if4_prgh_poisson Excerpt)</span>
-          <span class="meta-tag">17 GPU dispatches/step &middot; Zero array spills &middot; 1,027.39 MDUPS on Apple M1</span>
+          <span class="lang-tag">Laminate Compiler Output &middot; lam_interfoam/generated_interfoam_pipeline.metal (Stage @if4_prgh_poisson Excerpt)</span>
+          <span class="meta-tag">Zero array spills &middot; Device-resident multi-kernel Metal pipeline</span>
         </div>
         <pre class="code-body">{hl_c_like(EX7_METAL_IF, METAL_KW, METAL_FN)}</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 10: HIGH-RESOLUTION 3D VOF & 1.11M-CELL COUPLED VALIDATION    -->
+  <!-- ===================================================================== -->
+  <section id="vof-highres">
+    <h2>10. High-Resolution 3D VOF Refinement &amp; Million-Cell Free-Surface Validation (Laminate: 2-Pass Zalesak-MULES + 3D Isotropic CICSAM up to 128&sup3; = 2.10M Cells)</h2>
+    <p>
+      Coarse single-pass algebraic VOF limiters clamp per-face fluxes by a conservative <code class="inline">1/6</code> cell-drainage
+      ceiling and compute 1D axis-aligned interface normals, clipping advective velocities whenever a single face exceeds
+      <code class="inline">CFL &gt; 1/6</code> and staircasing oblique 3D interfaces. To push Laminate&rsquo;s free-surface numerics to
+      research-grade resolution, we authored a standalone <strong>36-SLOC Laminate 5-scheme 3D VOF engine</strong>
+      (<code class="inline">lam_vof/vof3d.lam</code>, <code class="inline">L_static = 336.10</code>) and upgraded
+      <code class="inline">lam_interfoam/interfoam.lam</code> (<strong>89 SLOC</strong>, <strong>zero extra memory</strong> by
+      reusing <code class="inline">(p_prev, rhs)</code> in the 10-float cell tuple during VOF sub-cycles) with three refinements:
+    </p>
+    <ul>
+      <li><strong>Exact 2-Pass Multidimensional Zalesak / OpenFOAM MULES FCT:</strong> Pass 1 evaluates the donor-upwind base state
+        <code class="inline">a_low = &alpha; &minus; div(f_upw)</code> and exact cell inflow/outflow allowances
+        <code class="inline">(R+, R&minus;)</code>; Pass 2 applies symmetric face limiters
+        <code class="inline">&lambda;_f = min(R&minus;_donor, R+_acceptor)</code>, permitting full 3D Courant numbers with
+        <strong>zero velocity clipping</strong>, machine-precision telescoping mass conservation, and strict
+        <code class="inline">&alpha; &isin; [0, 1]</code>.</li>
+      <li><strong>Laminate <code class="inline">W_dyn</code>-Derived Zero-Division / Zero-<code class="inline">sqrt</code> 3D CICSAM Law:</strong>
+        Guided by <code class="inline">./lam stats -problems</code>, multiplying Ubbink &amp; Issa&rsquo;s (1999)
+        normalized variable diagram (Hyper-C / ULTIMATE-QUICKEST) by <code class="inline">|&phi;_lam| = c</code> cancels
+        <code class="inline">(1 &minus; &alpha;&#771;_D)</code>, <code class="inline">&Delta;&alpha;_tot</code>, and
+        <code class="inline">1 / c</code> identically&mdash;yielding a closed-form branchless ALU law
+        <code class="inline">c_hi = min(c&middot;d, (1&minus;c)&middot;u)</code> blended by 3D isotropic orientation
+        <code class="inline">&gamma;_f = min(1, 1.5&middot;&Delta;&alpha;&sup2; / max(&Delta;&alpha;&sup2;, g&#772;&sup2;))</code> with
+        <strong>0 NVD divisions and 0 <code class="inline">sqrt</code> calls</strong>, while hoisting East-only face fluxes via
+        <code class="inline">shift3d(&minus;&delta;)</code> cut dynamic hardware cost <code class="inline">W_dyn</code> by
+        <strong>&minus;39.7%</strong> (<code class="inline">3,526.8 &rarr; 2,126.0</code>).</li>
+      <li><strong><code class="inline">pEqn.H</code> Divergence-Free Flux Ordering &amp; Sub-Cycled Corner Transport:</strong>
+        Advecting VOF immediately after <code class="inline">@if4_prgh_poisson</code> (using predicted <code class="inline">U*</code> +
+        converged <code class="inline">p_rgh</code>) supplies discrete solenoidality to <code class="inline">8.88&times;10<sup>&minus;11</sup></code>,
+        while sub-cycling (<code class="inline">nAlphaSubCycles = 2&ndash;3</code>) suppresses <code class="inline">O(CFL)</code>
+        unsplit transverse corner-transport phase error.</li>
+    </ul>
+
+    <h3>A. 3D LeVeque (1996) Time-Reversing Swirling Sphere Convergence &amp; 6-Configuration Ablation (64&sup3; &rarr; 96&sup3; &rarr; 128&sup3; = 2,097,152 Cells)</h3>
+    <div class="card" style="margin-bottom:1.25rem; overflow-x:auto;">
+      <div class="viz-title" style="margin-bottom:0.65rem;">Apple M1 Metal GPU 3D LeVeque Swirling-Sphere Grid Convergence (R = 0.15 at (0.35, 0.35, 0.35), T = 1.5, Exact Stokes Edge-Streamfunction &nabla;<sub>h</sub>&middot;&phi;<sub>0</sub> = 0, Up to 3,840 Dispatches = 8.05B Cell Updates/Run)</div>
+      <table class="bench-table">
+        <thead>
+          <tr>
+            <th>3D VOF Advection Scheme (Compiled From Single 36-SLOC <code class="inline">vof3d.lam</code>)</th>
+            <th class="num">E<sub>1</sub> (64&sup3; = 262k)</th>
+            <th class="num">E<sub>1</sub> (96&sup3; = 885k)</th>
+            <th class="num">E<sub>1</sub> (128&sup3; = 2.10M)</th>
+            <th class="num">Rel. E<sub>1</sub> (128&sup3;)</th>
+            <th class="num">Order p</th>
+            <th class="num">128&sup3; Interface Thickness</th>
+            <th class="num">128&sup3; &Delta;V / V<sub>0</sub> &amp; Speed</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1. 1st-Order Donor Upwind</strong></td>
+            <td class="num">1.559&times;10<sup>&minus;2</sup></td>
+            <td class="num">1.346&times;10<sup>&minus;2</sup></td>
+            <td class="num">1.202&times;10<sup>&minus;2</sup></td>
+            <td class="num">85.00%</td>
+            <td class="num">0.37</td>
+            <td class="num">16.30 cells (75,497 blur)</td>
+            <td class="num">&minus;7.5&times;10<sup>&minus;8</sup> &middot; 235.5 MDUPS</td>
+          </tr>
+          <tr>
+            <td><strong>2. 2nd-Order Van Leer TVD + 2-Pass MULES</strong></td>
+            <td class="num">5.940&times;10<sup>&minus;3</sup></td>
+            <td class="num">4.461&times;10<sup>&minus;3</sup></td>
+            <td class="num">3.686&times;10<sup>&minus;3</sup></td>
+            <td class="num">26.07%</td>
+            <td class="num">0.69</td>
+            <td class="num">5.88 cells (27,262 blur)</td>
+            <td class="num">&minus;4.2&times;10<sup>&minus;7</sup> &middot; 235.8 MDUPS</td>
+          </tr>
+          <tr>
+            <td><strong>3. 1D-Axis Weller Compression + 2-Pass MULES</strong></td>
+            <td class="num">2.697&times;10<sup>&minus;3</sup></td>
+            <td class="num">2.159&times;10<sup>&minus;3</sup></td>
+            <td class="num">1.739&times;10<sup>&minus;3</sup></td>
+            <td class="num">12.30%</td>
+            <td class="num">0.63</td>
+            <td class="num">1.14 cells (5,284 blur)</td>
+            <td class="num">&minus;2.0&times;10<sup>&minus;6</sup> &middot; 235.8 MDUPS</td>
+          </tr>
+          <tr>
+            <td><strong>4. 3D Isotropic-Normal Weller + 2-Pass MULES</strong></td>
+            <td class="num">2.034&times;10<sup>&minus;3</sup></td>
+            <td class="num">1.751&times;10<sup>&minus;3</sup></td>
+            <td class="num">1.678&times;10<sup>&minus;3</sup></td>
+            <td class="num">11.87%</td>
+            <td class="num">0.28</td>
+            <td class="num">1.22 cells (5,663 blur)</td>
+            <td class="num">&minus;1.7&times;10<sup>&minus;6</sup> &middot; 235.5 MDUPS</td>
+          </tr>
+          <tr>
+            <td><strong>5. 3D CICSAM (Hyper-C / UQ) + 2-Pass MULES</strong> (CFL = 0.60)</td>
+            <td class="num">1.555&times;10<sup>&minus;3</sup></td>
+            <td class="num">1.298&times;10<sup>&minus;3</sup></td>
+            <td class="num">1.216&times;10<sup>&minus;3</sup></td>
+            <td class="num">8.60%</td>
+            <td class="num">0.36</td>
+            <td class="num">1.08 cells (5,016 blur)</td>
+            <td class="num">&minus;5.4&times;10<sup>&minus;7</sup> &middot; 235.9 MDUPS</td>
+          </tr>
+          <tr class="highlight-row">
+            <td><strong>6. 3D CICSAM + 2-Pass MULES (3&times; Sub-Cycled, CFL = 0.20)</strong></td>
+            <td class="num"><strong>1.014&times;10<sup>&minus;3</sup></strong></td>
+            <td class="num"><strong>7.473&times;10<sup>&minus;4</sup></strong></td>
+            <td class="num"><strong>6.104&times;10<sup>&minus;4</sup></strong></td>
+            <td class="num"><span class="badge-win">4.32% (19.7&times; &lt; Upw)</span></td>
+            <td class="num"><strong>0.73</strong></td>
+            <td class="num"><span class="badge-win">0.64 cells (2,958 / 2.1M)</span></td>
+            <td class="num">&minus;1.9&times;10<sup>&minus;6</sup> &middot; 235.1 MDUPS</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card" style="margin-bottom:1.5rem;">
+      <div class="viz-header">
+        <div class="viz-title">128&sup3; (2,097,152-Cell) 3D LeVeque Swirling Sphere &mdash; Max-Deformation Spiral Sheet (t = T/2), Shape Recovery (t = T) &amp; Convergence</div>
+        <div class="viz-controls">
+          <select id="vof-lev-scheme" style="font-size:0.8rem; padding:0.2rem 0.45rem; border-radius:6px; border:1px solid #cbd5e1;">
+            <option value="cicsam_3d_sub3" selected>3&times; Sub-Cycled 3D CICSAM + 2-Pass MULES (Rel. L1 = 4.32%, 0.64 cells)</option>
+            <option value="cicsam_3d">3D CICSAM + 2-Pass MULES, CFL=0.60 (Rel. L1 = 8.60%, 1.08 cells)</option>
+            <option value="weller_3d">3D Iso-Normal Weller + 2-Pass MULES (Rel. L1 = 11.87%, 1.22 cells)</option>
+            <option value="van_leer">2nd-Order Van Leer TVD + 2-Pass MULES (Rel. L1 = 26.07%, 5.88 cells)</option>
+            <option value="upwind">1st-Order Donor Upwind (Rel. L1 = 85.00%, 16.30 cells)</option>
+          </select>
+        </div>
+      </div>
+      <canvas id="vof-leveque-canvas" class="physics-canvas" width="1040" height="340"></canvas>
+      <div class="viz-footer">
+        <span>Left: Invariant y=z plane at t=T/2 (stretched 3D filament) &middot; Center: Equatorial z=0.35 recovery at t=T (amber dashed = exact R=0.15) &middot; Right: Log&ndash;log E<sub>1</sub>(N)</span>
+        <span id="vof-lev-readout">Hover 128&times;128 slices to inspect &alpha;(x, y, z)</span>
+      </div>
+    </div>
+
+    <h3>B. 573,440-Cell MARIN / Kleefsman (2005) 3D Dam-Break Sensor Validation &amp; 1,105,920-Cell Hydrofoil Wave-Breaking / T-Strut Ventilation</h3>
+    <div class="card" style="margin-bottom:1.25rem; overflow-x:auto;">
+      <div class="viz-title" style="margin-bottom:0.65rem;">1,105,920-Cell (192&times;72&times;80 = 11.06M Floats, &Delta;x = 2.0 cm) 3D Free-Surface Hydrofoil Wave-Breaking &amp; 7&deg;-Yawed Piercing T-Strut Air-Ventilation Ablation (480 Steps = 11.15B Cell Updates/Case, 382.1 MDUPS on Apple M1)</div>
+      <table class="bench-table">
+        <thead>
+          <tr>
+            <th>1.11M-Cell Coupled 3D Two-Phase Case</th>
+            <th class="num">h / C (<em>Fr<sub>h</sub></em>)</th>
+            <th class="num">Lift F<sub>z</sub> (N)</th>
+            <th class="num">Drag F<sub>x</sub> (N)</th>
+            <th class="num">Wave [&eta;<sub>min</sub>, &eta;<sub>max</sub>]</th>
+            <th class="num">Breaking Slope |&part;<sub>x</sub>&eta;|<sub>max</sub></th>
+            <th class="num">Strut Ventilation Pocket</th>
+            <th class="num">Interface Sharpness (Diffuse Cells)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1. Deep Submergence + 3D CICSAM</strong> (<code class="inline">c_alpha = 1.0</code>)</td>
+            <td class="num">0.75 (0.91)</td>
+            <td class="num"><strong>763.08 N</strong></td>
+            <td class="num">313.11 N</td>
+            <td class="num">[&minus;147.0, +142.5] mm</td>
+            <td class="num">0.710 (35.4&deg;)</td>
+            <td class="num">130.0 mm below WL</td>
+            <td class="num"><strong>0.85 cells</strong> (9,255 / 1.11M)</td>
+          </tr>
+          <tr class="highlight-row">
+            <td><strong>2. Shallow Breaking (Duncan Regime) + 3D CICSAM</strong> (<code class="inline">c_alpha = 1.0</code>)</td>
+            <td class="num">0.28 (1.49)</td>
+            <td class="num"><strong>413.75 N (&minus;45.8%)</strong></td>
+            <td class="num">239.54 N</td>
+            <td class="num">[&minus;115.6, <strong>+173.8</strong>] mm</td>
+            <td class="num"><span class="badge-win">0.927 (42.8&deg; breaking)</span></td>
+            <td class="num"><strong>90.0 mm</strong> (57% of h)</td>
+            <td class="num"><span class="badge-win">0.66 cells (7,124 / 1.11M)</span></td>
+          </tr>
+          <tr>
+            <td><strong>3. Shallow Breaking + Unsharpened Van Leer TVD</strong> (<code class="inline">c_alpha = 0.0</code>)</td>
+            <td class="num">0.28 (1.49)</td>
+            <td class="num">413.46 N (&minus;45.8%)</td>
+            <td class="num">240.20 N</td>
+            <td class="num">[&minus;119.3, +170.0] mm</td>
+            <td class="num">0.477 (25.5&deg;, &minus;48.5%)</td>
+            <td class="num">90.0 mm (smeared)</td>
+            <td class="num">1.78 cells (19,370 &middot; 2.72&times; blur)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="viz-grid">
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">573k-Cell MARIN / Kleefsman (2005) 3D Dam-Break &mdash; Probes H4, H2 &amp; Slamming Pressure P1</div>
+          <div class="viz-controls">
+            <select id="vof-marin-snap" style="font-size:0.78rem; padding:0.2rem 0.4rem; border-radius:6px; border:1px solid #cbd5e1;">
+              <option value="impact_t042">t = 0.425 s &middot; Surge Front Arrival at Box</option>
+              <option value="vertical_jet_t060" selected>t = 0.650 s &middot; 3D Box Slamming &amp; Vertical Splash</option>
+              <option value="overturning_t105">t = 1.100 s &middot; Overturning Wave &amp; Roof Collapse</option>
+            </select>
+          </div>
+        </div>
+        <canvas id="vof-marin-canvas" class="physics-canvas" width="590" height="390"></canvas>
+        <div class="viz-footer">
+          <span>54,000 GPU dispatches (30.97B updates) &middot; &Delta;V/V<sub>0</sub> = &minus;0.054% &middot; Dots: MARIN Exp.</span>
+          <span id="vof-marin-readout">Hover MARIN tank slice to inspect &alpha; &amp; |U|</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">1.11M-Cell 3D Hydrofoil Breaking Wave &amp; Yawed T-Strut Air-Ventilation</div>
+          <div class="viz-controls" style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+            <select id="vof-vent-case" style="font-size:0.76rem; padding:0.18rem 0.35rem; border-radius:6px; border:1px solid #cbd5e1;">
+              <option value="shallow_cicsam" selected>Shallow h/C=0.28 &middot; 3D CICSAM (0.66c)</option>
+              <option value="shallow_tvd">Shallow h/C=0.28 &middot; Van Leer TVD (1.78c)</option>
+              <option value="deep_cicsam">Deep h/C=0.75 &middot; 3D CICSAM (Lift 763 N)</option>
+            </select>
+            <select id="vof-vent-view" style="font-size:0.76rem; padding:0.18rem 0.35rem; border-radius:6px; border:1px solid #cbd5e1;">
+              <option value="xz" selected>Semispan x&ndash;z Breaking Wave</option>
+              <option value="vent_xy">Subsurface z=&minus;50mm Vent Pocket &alpha;</option>
+              <option value="eta_xy">Top-Down Wave &eta;(x,y) [mm]</option>
+            </select>
+          </div>
+        </div>
+        <canvas id="vof-vent1m-canvas" class="physics-canvas" width="590" height="390"></canvas>
+        <div class="viz-footer">
+          <span>2.0 cm mesh &middot; 42.8&deg; breaking stern wave &amp; 7&deg;-yawed T-strut suction ventilation</span>
+          <span id="vof-vent-readout">Hover 1.11M-cell field to inspect flow</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-bar" data-tab-group="vof3d" style="margin-top:1.25rem;">
+      <button class="tab-btn active" onclick="switchTab('vof3d', 'lam', this)">Complete 36-SLOC Laminate vof3d.lam (5-Scheme 3D VOF Engine)</button>
+      <button class="tab-btn" onclick="switchTab('vof3d', 'metal', this)">Compiled 2-Pass Zalesak-MULES + 3D CICSAM Shader Excerpt ({len(vof_metal_lines):,} Lines)</button>
+    </div>
+
+    <div class="tab-panel active" data-tab-panel="vof3d:lam">
+      <div class="code-pane">
+        <div class="code-head">
+          <span class="lang-tag">lam_vof/vof3d.lam &mdash; Laminate 2-Pass Zalesak-MULES + 3D Iso-Weller + 3D CICSAM</span>
+          <span class="meta-tag emerald">36 SLOC &middot; L_static 336.10 &middot; 4.32% Rel. L1 on 128&sup3; (2.10M Cells)</span>
+        </div>
+        <pre class="code-body" style="max-height:420px; overflow-y:auto;">{hl_lam(vof3d_lam_src)}</pre>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="vof3d:metal">
+      <div class="code-pane">
+        <div class="code-head">
+          <span class="lang-tag">Laminate Compiler Output &middot; lam_vof/generated_vof3d_pipeline.metal (Excerpt)</span>
+          <span class="meta-tag">2,097,152 GPU threads at 128&sup3; &middot; Zero per-thread stack spills &middot; 34.6&times; 1-core C99</span>
+        </div>
+        <pre class="code-body">{hl_c_like(chr(10).join(vof_metal_lines[:56] + ["    // ... [3D isotropic |grad alpha|, branchless NVD Hyper-C/UQ & symmetric Zalesak R+/R-] ..."] + vof_metal_lines[-22:]), METAL_KW, METAL_FN)}</pre>
       </div>
     </div>
   </section>
@@ -2387,7 +2728,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
 
 <footer>
   <div class="container">
-    Built with <strong>Goya</strong> &mdash; Point-Free Symbolic Pull-Array Compiler &amp; Algebraic Reverse-Mode AD for C99 &amp; Apple Metal GPUs.
+    Built with <strong>Laminate</strong> &mdash; Point-Free Symbolic Pull-Array Compiler &amp; Algebraic Reverse-Mode AD for C99 &amp; Apple Metal GPUs.
   </div>
 </footer>
 
@@ -3127,7 +3468,7 @@ function renderInterFoamDamBreak() {{
   }});
   ctx.strokeStyle = '#475569'; ctx.lineWidth = 1; ctx.strokeRect(lx0, botT, subW, botH);
   ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'left';
-  ctx.fillText('Surge X/a: Goya (cyan) vs Exp (●)', lx0 + 6, botT + 14);
+  ctx.fillText('Surge X/a: Laminate (cyan) vs Exp (●)', lx0 + 6, botT + 14);
   ctx.textAlign = 'center';
   [0, 1, 2].forEach(ts => ctx.fillText('T*=' + ts, tToPx(ts), H - 10));
 
@@ -3295,6 +3636,451 @@ ifTowC.addEventListener('mousemove', e => {{
 
 renderInterFoamDamBreak();
 renderInterFoamTowing();
+
+// =========================================================================
+// Section 10 High-Resolution 3D VOF & Million-Cell Interactive Visualizations
+// =========================================================================
+const VOF_CONV = {json.dumps(vof_conv_viz, separators=(",", ":"))};
+const IF_MARIN = {json.dumps(if_marin_viz, separators=(",", ":"))};
+const IF_VENT1M = {json.dumps(if_vent1m_viz, separators=(",", ":"))};
+
+function vofHeatRGB(a) {{
+  const v = Math.max(0, Math.min(1, a));
+  if (v < 0.08) {{
+    const t = v / 0.08;
+    return [Math.round(11 + 8 * t), Math.round(17 + 22 * t), Math.round(32 + 48 * t)];
+  }} else if (v < 0.5) {{
+    const t = (v - 0.08) / 0.42;
+    return [Math.round(19 + 18 * t), Math.round(39 + 135 * t), Math.round(80 + 145 * t)];
+  }} else if (v < 0.9) {{
+    const t = (v - 0.5) / 0.4;
+    return [Math.round(37 + 165 * t), Math.round(174 + 65 * t), Math.round(225 - 45 * t)];
+  }} else {{
+    const t = (v - 0.9) / 0.1;
+    return [Math.round(202 + 46 * t), Math.round(239 + 14 * t), Math.round(180 + 68 * t)];
+  }}
+}}
+
+function renderVofLeveque() {{
+  const canvas = document.getElementById('vof-leveque-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(0, 0, W, H);
+
+  const sc = document.getElementById('vof-lev-scheme').value;
+  const padT = 26, padB = 34;
+  const boxS = H - padT - padB; // 280x280 square panels
+  const x1 = 38, x2 = x1 + boxS + 34, x3 = x2 + boxS + 48;
+  const w3 = W - x3 - 18;
+  const N = 128;
+
+  // Panel 1: t = T/2 Diagonal Symmetry Plane (y == z) 128x128
+  const midMat = VOF_CONV.diag_mid[sc] || VOF_CONV.diag_mid['cicsam_3d'];
+  const img1 = ctx.createImageData(boxS, boxS);
+  for (let py = 0; py < boxS; py++) {{
+    const fy = (1 - py / (boxS - 1)) * (N - 1);
+    for (let px = 0; px < boxS; px++) {{
+      const fx = (px / (boxS - 1)) * (N - 1);
+      const a = bilerpGrid(midMat, N, N, fx, fy);
+      const rgb = vofHeatRGB(a);
+      const off = (py * boxS + px) * 4;
+      img1.data[off] = rgb[0]; img1.data[off + 1] = rgb[1]; img1.data[off + 2] = rgb[2]; img1.data[off + 3] = 255;
+    }}
+  }}
+  ctx.putImageData(img1, x1, padT);
+  ctx.strokeStyle = '#475569'; ctx.strokeRect(x1, padT, boxS, boxS);
+
+  // Panel 2: t = T Equatorial Plane (z = 0.35) 128x128 + Analytical R = 0.15 Circle
+  const endMat = VOF_CONV.equator_end[sc] || VOF_CONV.equator_end['cicsam_3d'];
+  const img2 = ctx.createImageData(boxS, boxS);
+  for (let py = 0; py < boxS; py++) {{
+    const fy = (1 - py / (boxS - 1)) * (N - 1);
+    for (let px = 0; px < boxS; px++) {{
+      const fx = (px / (boxS - 1)) * (N - 1);
+      const a = bilerpGrid(endMat, N, N, fx, fy);
+      const rgb = vofHeatRGB(a);
+      const off = (py * boxS + px) * 4;
+      img2.data[off] = rgb[0]; img2.data[off + 1] = rgb[1]; img2.data[off + 2] = rgb[2]; img2.data[off + 3] = 255;
+    }}
+  }}
+  ctx.putImageData(img2, x2, padT);
+  // Exact sphere cross-section circle at z_equator
+  const dzEq = VOF_CONV.z_equator - 0.35;
+  const rEq = Math.sqrt(Math.max(0, 0.15 * 0.15 - dzEq * dzEq));
+  ctx.save();
+  ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.7; ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.arc(x2 + 0.35 * boxS, padT + (1 - 0.35) * boxS, rEq * boxS, 0, 2 * Math.PI);
+  ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = '#475569'; ctx.strokeRect(x2, padT, boxS, boxS);
+
+  ctx.fillStyle = '#e2e8f0'; ctx.font = '600 10.5px "JetBrains Mono", Menlo, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('t = T/2 Max Spiral Stretch (y=z, 128²)', x1 + 4, padT - 8);
+  ctx.fillText('t = T Recovered Sphere (z=0.35, 128²)', x2 + 4, padT - 8);
+  ctx.fillText('Grid Convergence E₁(N): 64³→128³', x3 + 2, padT - 8);
+
+  const r128 = VOF_CONV.runs['128'][sc];
+  ctx.fillStyle = '#94a3b8'; ctx.font = '10px "JetBrains Mono", Menlo, monospace';
+  ctx.fillText('mid blur: ' + r128.mid_diffuse_cells.toLocaleString() + ' cells', x1 + 8, padT + 15);
+  ctx.fillText('rel L1: ' + r128.rel_l1_pct.toFixed(2) + '% · thick: ' + r128.end_thickness_cells.toFixed(2) + 'c', x2 + 8, padT + 15);
+
+  // Panel 3: Log-Log Grid Convergence E1(N) across N = [64, 96, 128]
+  ctx.fillStyle = '#0f172a'; ctx.fillRect(x3, padT, w3, boxS);
+  ctx.strokeStyle = '#475569'; ctx.strokeRect(x3, padT, w3, boxS);
+  const ns = [64, 96, 128];
+  const lxMin = Math.log(58), lxMax = Math.log(138);
+  const lyMin = Math.log(4.5e-4), lyMax = Math.log(2.0e-2);
+  const mapX = n => x3 + ((Math.log(n) - lxMin) / (lxMax - lxMin)) * w3;
+  const mapY = e => padT + (1 - (Math.log(e) - lyMin) / (lyMax - lyMin)) * boxS;
+
+  ctx.strokeStyle = 'rgba(148,163,184,0.16)'; ctx.lineWidth = 1;
+  [1e-3, 3e-3, 1e-2].forEach(ev => {{
+    const py = mapY(ev);
+    ctx.beginPath(); ctx.moveTo(x3, py); ctx.lineTo(x3 + w3, py); ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'right';
+    ctx.fillText(ev.toExponential(0), x3 - 4, py + 3);
+  }});
+  ns.forEach(n => {{
+    const px = mapX(n);
+    ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + boxS); ctx.stroke();
+    ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'center';
+    ctx.fillText(n + '³', px, H - 12);
+  }});
+
+  const curveSpecs = [
+    ['upwind', '#ef4444', 'Upwind'],
+    ['van_leer', '#f59e0b', 'Van Leer'],
+    ['weller_1d', '#a855f7', '1D Weller'],
+    ['weller_3d', '#38bdf8', '3D Weller'],
+    ['cicsam_3d', '#2dd4bf', '3D CICSAM'],
+    ['cicsam_3d_sub3', '#34d399', 'CICSAM Sub3'],
+  ];
+  curveSpecs.forEach(([key, col, lbl]) => {{
+    if (!VOF_CONV.runs['64'][key]) return;
+    const isSel = (key === sc);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = isSel ? 2.8 : 1.35;
+    ctx.globalAlpha = isSel ? 1.0 : 0.55;
+    ctx.beginPath();
+    ns.forEach((n, idx) => {{
+      const px = mapX(n), py = mapY(VOF_CONV.runs[String(n)][key].l1_error);
+      if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }});
+    ctx.stroke();
+    ns.forEach(n => {{
+      const px = mapX(n), py = mapY(VOF_CONV.runs[String(n)][key].l1_error);
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(px, py, isSel ? 4.2 : 2.5, 0, 2 * Math.PI); ctx.fill();
+    }});
+    const pyEnd = mapY(VOF_CONV.runs['128'][key].l1_error);
+    ctx.fillStyle = col; ctx.textAlign = 'left';
+    ctx.fillText(lbl, mapX(128) + 6, pyEnd + 3);
+  }});
+  ctx.globalAlpha = 1.0;
+}}
+
+function renderVofMarin() {{
+  const canvas = document.getElementById('vof-marin-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(0, 0, W, H);
+
+  const snapKey = document.getElementById('vof-marin-snap').value;
+  const sl = IF_MARIN.slices[snapKey];
+  const nx = IF_MARIN.grid.nx, nz = IF_MARIN.grid.nz, dx = IF_MARIN.grid.dx_m;
+  const padL = 44, padR = 14, topT = 14, topH = 174;
+  const pw = W - padL - padR;
+
+  const img = ctx.createImageData(pw, topH);
+  for (let py = 0; py < topH; py++) {{
+    const fz = (1 - py / (topH - 1)) * (nz - 1);
+    const izN = Math.round(fz);
+    for (let px = 0; px < pw; px++) {{
+      const fx = (px / (pw - 1)) * (nx - 1);
+      const ixN = Math.round(fx);
+      let rgb;
+      if (sl.solid[ixN][izN]) {{
+        rgb = [203, 213, 225];
+      }} else {{
+        const a = bilerpGrid(sl.alpha, nx, nz, fx, fz);
+        const spd = bilerpGrid(sl.speed, nx, nz, fx, fz);
+        rgb = twoPhaseRGB(a, spd / 4.2);
+      }}
+      const off = (py * pw + px) * 4;
+      img.data[off] = rgb[0]; img.data[off + 1] = rgb[1]; img.data[off + 2] = rgb[2]; img.data[off + 3] = 255;
+    }}
+  }}
+  ctx.putImageData(img, padL, topT);
+  ctx.strokeStyle = '#475569'; ctx.strokeRect(padL, topT, pw, topH);
+
+  // Mark H4 (0.582m), H2 (2.228m), and P1 (2.395m, z=0.03m)
+  ctx.font = '10px "JetBrains Mono", Menlo, monospace';
+  [['H4', 0.582, '#38bdf8'], ['H2', 2.228, '#34d399']].forEach(([lbl, xm, col]) => {{
+    const px = padL + (xm / 3.22) * pw;
+    ctx.save(); ctx.strokeStyle = col; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(px, topT); ctx.lineTo(px, topT + topH); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(lbl, px, topT + 12);
+  }});
+  const p1x = padL + (2.395 / 3.22) * pw, p1y = topT + (1 - 0.03 / 1.26) * topH;
+  ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(p1x, p1y, 3.8, 0, 2 * Math.PI); ctx.fill();
+  ctx.textAlign = 'right'; ctx.fillText('P1', p1x - 5, p1y - 3);
+  ctx.fillStyle = '#e2e8f0'; ctx.textAlign = 'left';
+  ctx.fillText('Centerline y=0 · t = ' + sl.t_sec.toFixed(3) + ' s (573,440 cells)', padL + 8, topT + 25);
+
+  // Bottom Left: Wave Probes H4(t) & H2(t) vs. Kleefsman MARIN Experiment
+  const botT = topT + topH + 26, botH = H - botT - 26;
+  const subW = Math.floor((pw - 26) / 2);
+  const lx0 = padL, rx0 = padL + subW + 26;
+  const tEnd = 1.25;
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(lx0, botT, subW, botH);
+  ctx.fillRect(rx0, botT, subW, botH);
+
+  const plotSeries = (x0, yMax, arr, tKey, vKey, col, isDots) => {{
+    ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineWidth = 1.9;
+    if (isDots) {{
+      arr.forEach(pt => {{
+        if (pt[tKey] > tEnd) return;
+        const px = x0 + (pt[tKey] / tEnd) * subW;
+        const py = botT + (1 - Math.min(yMax, pt[vKey]) / yMax) * botH;
+        ctx.beginPath(); ctx.arc(px, py, 3.0, 0, 2 * Math.PI); ctx.fill();
+      }});
+    }} else {{
+      ctx.beginPath();
+      arr.forEach((pt, idx) => {{
+        const px = x0 + (pt[tKey] / tEnd) * subW;
+        const py = botT + (1 - Math.min(yMax, pt[vKey]) / yMax) * botH;
+        if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }});
+      ctx.stroke();
+    }}
+  }};
+
+  plotSeries(lx0, 0.60, IF_MARIN.history, 't_sec', 'H4_m', '#38bdf8', false);
+  plotSeries(lx0, 0.60, IF_MARIN.exp.H4, 't', 'h_m', '#7dd3fc', true);
+  plotSeries(lx0, 0.60, IF_MARIN.history, 't_sec', 'H2_m', '#34d399', false);
+  plotSeries(lx0, 0.60, IF_MARIN.exp.H2, 't', 'h_m', '#6ee7b7', true);
+
+  plotSeries(rx0, 9.0, IF_MARIN.history, 't_sec', 'P1_kPa', '#fbbf24', false);
+  plotSeries(rx0, 9.0, IF_MARIN.exp.P1, 't', 'p_kpa', '#fde68a', true);
+
+  // Snapshot time marker on both plots
+  [lx0, rx0].forEach(x0 => {{
+    const mx = x0 + (sl.t_sec / tEnd) * subW;
+    ctx.save(); ctx.strokeStyle = 'rgba(248,250,252,0.45)'; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(mx, botT); ctx.lineTo(mx, botT + botH); ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = '#475569'; ctx.strokeRect(x0, botT, subW, botH);
+    ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center';
+    [0.0, 0.6, 1.2].forEach(tm => ctx.fillText(tm.toFixed(1) + 's', x0 + (tm / tEnd) * subW, H - 9));
+  }});
+  ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'left';
+  ctx.fillText('Wave Probes H4 (cyan) & H2 (emerald) [0..0.6m]', lx0 + 5, botT + 13);
+  ctx.fillText('Box Impact Pressure P1(t) [0..9 kPa] vs MARIN', rx0 + 5, botT + 13);
+}}
+
+function renderVofVent1M() {{
+  const canvas = document.getElementById('vof-vent1m-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(0, 0, W, H);
+
+  const cKey = document.getElementById('vof-vent-case').value;
+  const vMode = document.getElementById('vof-vent-view').value;
+  const cs = IF_VENT1M.cases[cKey];
+  const padL = 46, padR = 14, padT = 18, padB = 34;
+  const pw = W - padL - padR, ph = H - padT - padB;
+
+  if (vMode === 'xz') {{
+    const sl = cs.semispan_xz;
+    const nx = sl.nx, nz = sl.nz;
+    const img = ctx.createImageData(pw, ph);
+    for (let py = 0; py < ph; py++) {{
+      const fz = (1 - py / (ph - 1)) * (nz - 1);
+      const izN = Math.round(fz);
+      for (let px = 0; px < pw; px++) {{
+        const fx = (px / (pw - 1)) * (nx - 1);
+        const ixN = Math.round(fx);
+        let rgb;
+        if (sl.solid[ixN][izN]) {{
+          rgb = [226, 232, 240];
+        }} else {{
+          const a = bilerpGrid(sl.alpha, nx, nz, fx, fz);
+          const sr = bilerpGrid(sl.speed_ratio, nx, nz, fx, fz);
+          rgb = twoPhaseRGB(a, sr / 1.55);
+        }}
+        const off = (py * pw + px) * 4;
+        img.data[off] = rgb[0]; img.data[off + 1] = rgb[1]; img.data[off + 2] = rgb[2]; img.data[off + 3] = 255;
+      }}
+    }}
+    ctx.putImageData(img, padL, padT);
+    const pyRef = padT + (1 - sl.z_ref_cell / (nz - 1)) * ph;
+    ctx.save(); ctx.strokeStyle = 'rgba(251,191,36,0.75)'; ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(padL, pyRef); ctx.lineTo(padL + pw, pyRef); ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = '#475569'; ctx.strokeRect(padL, padT, pw, ph);
+    ctx.fillStyle = '#e2e8f0'; ctx.font = '10.5px "JetBrains Mono", Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('1.11M-Cell Semispan x–z · Lift=' + cs.final_lift_fz_N.toFixed(0) + 'N · max |∂xη|=' + cs.max_wave_slope_deta_dx.toFixed(3) + ' · thick=' + cs.eff_interface_thickness_cells.toFixed(2) + 'c', padL + 8, padT + 15);
+    ctx.textAlign = 'center';
+    [0, 1, 2, 3, 3.8].forEach(xm => ctx.fillText(xm.toFixed(1) + 'm', padL + (xm / 3.84) * pw, H - 11));
+    ctx.textAlign = 'right';
+    [0.0, 0.5, 1.0, 1.5].forEach(zm => ctx.fillText(zm.toFixed(1) + 'm', padL - 5, padT + (1 - zm / 1.60) * ph + 3));
+  }} else if (vMode === 'vent_xy') {{
+    const vp = cs.subsurface_vent_xy;
+    const nx = vp.alpha.length, ny = vp.alpha[0].length;
+    const img = ctx.createImageData(pw, ph);
+    for (let py = 0; py < ph; py++) {{
+      const fy = (1 - py / (ph - 1)) * (ny - 1);
+      const iyN = Math.round(fy);
+      for (let px = 0; px < pw; px++) {{
+        const fx = (px / (pw - 1)) * (nx - 1);
+        const ixN = Math.round(fx);
+        let rgb;
+        if (vp.solid[ixN][iyN]) {{
+          rgb = [241, 245, 249];
+        }} else {{
+          const a = bilerpGrid(vp.alpha, nx, ny, fx, fy);
+          // Highlight entrained air ventilation pocket (alpha < 1) in bright amber/rose against deep ocean blue water (alpha == 1)!
+          const air = Math.max(0, Math.min(1, 1 - a));
+          rgb = [
+            Math.round(14 + 238 * air),
+            Math.round(78 + 110 * air * (1 - 0.4 * air)),
+            Math.round(145 - 105 * air),
+          ];
+        }}
+        const off = (py * pw + px) * 4;
+        img.data[off] = rgb[0]; img.data[off + 1] = rgb[1]; img.data[off + 2] = rgb[2]; img.data[off + 3] = 255;
+      }}
+    }}
+    ctx.putImageData(img, padL, padT);
+    ctx.strokeStyle = '#475569'; ctx.strokeRect(padL, padT, pw, ph);
+    ctx.fillStyle = '#f8fafc'; ctx.font = '600 10.5px "JetBrains Mono", Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('Subsurface Plane z = −' + vp.z_below_surface_mm.toFixed(0) + ' mm · Amber: Entrained Air Pocket (1−α) · White: 7°-Yawed T-Strut', padL + 8, padT + 15);
+    ctx.textAlign = 'center';
+    [0, 1, 2, 3, 3.8].forEach(xm => ctx.fillText(xm.toFixed(1) + 'm', padL + (xm / 3.84) * pw, H - 11));
+  }} else {{
+    const fs = cs.free_surface_xy;
+    const nx = fs.nx, ny = fs.ny;
+    const img = ctx.createImageData(pw, ph);
+    for (let py = 0; py < ph; py++) {{
+      const fy = (1 - py / (ph - 1)) * (ny - 1);
+      const iyN = Math.round(fy);
+      for (let px = 0; px < pw; px++) {{
+        const fx = (px / (pw - 1)) * (nx - 1);
+        const ixN = Math.round(fx);
+        let rgb;
+        if (fs.strut_mask[ixN][iyN]) {{
+          rgb = [226, 232, 240];
+        }} else {{
+          const eta = bilerpGrid(fs.eta_mm, nx, ny, fx, fy);
+          rgb = wakeColorRGB(eta * 0.22);
+          if (fs.foil_mask[ixN][iyN]) {{
+            rgb = [Math.round(rgb[0] * 0.80 + 15), Math.round(rgb[1] * 0.80 + 45), Math.round(rgb[2] * 0.80 + 35)];
+          }}
+        }}
+        const off = (py * pw + px) * 4;
+        img.data[off] = rgb[0]; img.data[off + 1] = rgb[1]; img.data[off + 2] = rgb[2]; img.data[off + 3] = 255;
+      }}
+    }}
+    ctx.putImageData(img, padL, padT);
+    ctx.strokeStyle = '#475569'; ctx.strokeRect(padL, padT, pw, ph);
+    ctx.fillStyle = '#0f172a'; ctx.font = '600 10.5px "JetBrains Mono", Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('1.11M-Cell Wave Elevation η(x,y) [' + cs.eta_trough_mm.toFixed(0) + ' .. +' + cs.eta_crest_mm.toFixed(0) + ' mm]', padL + 8, padT + 15);
+    ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'center';
+    [0, 1, 2, 3, 3.8].forEach(xm => ctx.fillText(xm.toFixed(1) + 'm', padL + (xm / 3.84) * pw, H - 11));
+  }}
+}}
+
+document.getElementById('vof-lev-scheme').addEventListener('change', renderVofLeveque);
+document.getElementById('vof-marin-snap').addEventListener('change', renderVofMarin);
+document.getElementById('vof-vent-case').addEventListener('change', renderVofVent1M);
+document.getElementById('vof-vent-view').addEventListener('change', renderVofVent1M);
+
+const vofLevC = document.getElementById('vof-leveque-canvas');
+vofLevC.addEventListener('mousemove', e => {{
+  const rect = vofLevC.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (vofLevC.width / rect.width);
+  const cy = (e.clientY - rect.top) * (vofLevC.height / rect.height);
+  const padT = 26, boxS = vofLevC.height - 60, x1 = 38, x2 = x1 + boxS + 34;
+  const sc = document.getElementById('vof-lev-scheme').value;
+  if (cy >= padT && cy <= padT + boxS) {{
+    if (cx >= x1 && cx <= x1 + boxS) {{
+      const ix = Math.min(127, Math.max(0, Math.round(((cx - x1) / boxS) * 127)));
+      const iy = Math.min(127, Math.max(0, Math.round((1 - (cy - padT) / boxS) * 127)));
+      const mat = VOF_CONV.diag_mid[sc] || VOF_CONV.diag_mid['cicsam_3d'];
+      document.getElementById('vof-lev-readout').textContent =
+        't=T/2 (x=' + (ix / 128).toFixed(3) + ', y=z=' + (iy / 128).toFixed(3) + ') → α = ' + mat[ix][iy].toFixed(2);
+    }} else if (cx >= x2 && cx <= x2 + boxS) {{
+      const ix = Math.min(127, Math.max(0, Math.round(((cx - x2) / boxS) * 127)));
+      const iy = Math.min(127, Math.max(0, Math.round((1 - (cy - padT) / boxS) * 127)));
+      const mat = VOF_CONV.equator_end[sc] || VOF_CONV.equator_end['cicsam_3d'];
+      document.getElementById('vof-lev-readout').textContent =
+        't=T (x=' + (ix / 128).toFixed(3) + ', y=' + (iy / 128).toFixed(3) + ', z=0.35) → α = ' + mat[ix][iy].toFixed(2);
+    }}
+  }}
+}});
+
+const vofMarinC = document.getElementById('vof-marin-canvas');
+vofMarinC.addEventListener('mousemove', e => {{
+  const rect = vofMarinC.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (vofMarinC.width / rect.width);
+  const cy = (e.clientY - rect.top) * (vofMarinC.height / rect.height);
+  const padL = 44, padR = 14, topT = 14, topH = 174, pw = vofMarinC.width - padL - padR;
+  if (cx < padL || cx > padL + pw || cy < topT || cy > topT + topH) return;
+  const sl = IF_MARIN.slices[document.getElementById('vof-marin-snap').value];
+  const ix = Math.min(IF_MARIN.grid.nx - 1, Math.max(0, Math.round(((cx - padL) / pw) * (IF_MARIN.grid.nx - 1))));
+  const iz = Math.min(IF_MARIN.grid.nz - 1, Math.max(0, Math.round((1 - (cy - topT) / topH) * (IF_MARIN.grid.nz - 1))));
+  const xm = ((ix - 0.5) * IF_MARIN.grid.dx_m).toFixed(2), zm = ((iz - 0.5) * IF_MARIN.grid.dx_m).toFixed(2);
+  document.getElementById('vof-marin-readout').textContent = sl.solid[ix][iz]
+    ? '(x=' + xm + 'm, z=' + zm + 'm) → Solid MARIN Box / Tank Wall'
+    : '(x=' + xm + 'm, z=' + zm + 'm) → α=' + sl.alpha[ix][iz].toFixed(2) + ', |U|=' + sl.speed[ix][iz].toFixed(2) + ' m/s';
+}});
+
+const vofVentC = document.getElementById('vof-vent1m-canvas');
+vofVentC.addEventListener('mousemove', e => {{
+  const rect = vofVentC.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (vofVentC.width / rect.width);
+  const cy = (e.clientY - rect.top) * (vofVentC.height / rect.height);
+  const padL = 46, padR = 14, padT = 18, padB = 34;
+  const pw = vofVentC.width - padL - padR, ph = vofVentC.height - padT - padB;
+  if (cx < padL || cx > padL + pw || cy < padT || cy > padT + ph) return;
+  const cs = IF_VENT1M.cases[document.getElementById('vof-vent-case').value];
+  const vm = document.getElementById('vof-vent-view').value;
+  if (vm === 'xz') {{
+    const sl = cs.semispan_xz;
+    const ix = Math.min(sl.nx - 1, Math.max(0, Math.round(((cx - padL) / pw) * (sl.nx - 1))));
+    const iz = Math.min(sl.nz - 1, Math.max(0, Math.round((1 - (cy - padT) / ph) * (sl.nz - 1))));
+    document.getElementById('vof-vent-readout').textContent = sl.solid[ix][iz]
+      ? '(x=' + (ix * 0.04).toFixed(2) + 'm, z=' + (iz * 0.02).toFixed(2) + 'm) → Submerged NACA-4415 Hydrofoil'
+      : '(x=' + (ix * 0.04).toFixed(2) + 'm, z=' + (iz * 0.02).toFixed(2) + 'm) → α=' + sl.alpha[ix][iz].toFixed(2) + ', |U|/U∞=' + sl.speed_ratio[ix][iz].toFixed(2);
+  }} else if (vm === 'vent_xy') {{
+    const vp = cs.subsurface_vent_xy;
+    const ix = Math.min(vp.alpha.length - 1, Math.max(0, Math.round(((cx - padL) / pw) * (vp.alpha.length - 1))));
+    const iy = Math.min(vp.alpha[0].length - 1, Math.max(0, Math.round((1 - (cy - padT) / ph) * (vp.alpha[0].length - 1))));
+    document.getElementById('vof-vent-readout').textContent = vp.solid[ix][iy]
+      ? '7°-Yawed Surface-Piercing NACA-0015 T-Strut'
+      : '(x=' + (ix * 0.04).toFixed(2) + 'm, y=' + ((iy - 36) * 0.02).toFixed(2) + 'm, z=−50mm) → α_water=' + vp.alpha[ix][iy].toFixed(2) + ' (air=' + ((1 - vp.alpha[ix][iy]) * 100).toFixed(0) + '%)';
+  }} else {{
+    const fs = cs.free_surface_xy;
+    const ix = Math.min(fs.nx - 1, Math.max(0, Math.round(((cx - padL) / pw) * (fs.nx - 1))));
+    const iy = Math.min(fs.ny - 1, Math.max(0, Math.round((1 - (cy - padT) / ph) * (fs.ny - 1))));
+    document.getElementById('vof-vent-readout').textContent =
+      '(x=' + (ix * 0.04).toFixed(2) + 'm, y=' + ((iy - 36) * 0.02).toFixed(2) + 'm) → η = ' + (fs.eta_mm[ix][iy] >= 0 ? '+' : '') + fs.eta_mm[ix][iy].toFixed(1) + ' mm';
+  }}
+}});
+
+renderVofLeveque();
+renderVofMarin();
+renderVofVent1M();
 </script>
 </body>
 </html>

@@ -1,9 +1,0 @@
-# === Hydrostatics Dictionary ===
-# (empty)
-
-# === Milestone Entrypoints ===
-@m1_heel_transform
-  dup cos swap sin [ ] cons cons
-  [ swap [ * ] cons map ] cons map
-  uncons uncons drop [ uncons uncons drop ] dip uncons uncons drop
-  [ swap - ] dip swap [ + ] dip [ ] cons cons ;

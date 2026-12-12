@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
 3D Constant-Displacement Hull + Submerged-Hydrofoil Wave-Cancellation Shape Optimization
-driven by Goya's auto-differentiated Reverse-Mode Adjoint Pipeline (`@ad0`, `@ad1`, `@ad2`).
+driven by Laminate's auto-differentiated Reverse-Mode Adjoint Pipeline (`@ad0`, `@ad1`, `@ad2`).
 
 - Parameterizes 48 smooth 3D shape modes across the (17 x 11) watertight hull surface grid
   and the main/aft submerged hydrofoils (3,072 3D quad corner coordinates total).
 - Enforces EXACT constant hull displaced volume (V = V_0 to < 1e-9 m^3) at every evaluation,
   constant hull length L = 8.0 m, smooth fairness penalty, and realistic beam/draft bounds.
-- Evaluates R_W and all 3,072 3D vertex partial derivatives via Goya's compiled adjoint kernels,
+- Evaluates R_W and all 3,072 3D vertex partial derivatives via Laminate's compiled adjoint kernels,
   verifies exact chain-rule mode gradient parity against 64-bit finite differences at iteration 0,
   optimizes via L-BFGS / Armijo backtracking line search, and exports initial vs. optimized
-  3D waterlines + 64x64 2D Kelvin free-surface ship wakes to `goya_ad/opt_results.json`.
+  3D waterlines + 64x64 2D Kelvin free-surface ship wakes to `lam_ad/opt_results.json`.
 """
 import json
 import math
@@ -21,7 +21,7 @@ import subprocess
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AD_DIR = os.path.join(ROOT, "goya_ad")
+AD_DIR = os.path.join(ROOT, "lam_ad")
 PI = 3.141592653589793
 
 N_U, N_V = 16, 10
@@ -300,8 +300,8 @@ def build_mesh_and_jacobian(theta, fx):
     return quads, grid_final, vol_check, vjp_theta
 
 
-class GoyaAdjointRunner:
-    """Drives the compiled Goya @ad0, @ad1, @ad2 binaries via binary buffers in /tmp."""
+class LamAdjointRunner:
+    """Drives the compiled Laminate @ad0, @ad1, @ad2 binaries via binary buffers in /tmp."""
     def __init__(self, fx):
         self.fx = fx
         self.p_metas = fx["p_metas"]
@@ -330,22 +330,22 @@ class GoyaAdjointRunner:
         qm_bytes = self.pack_qmetas(quads)
 
         # Pass 0: @ad0_prep_panels (4,124 floats -> 10,496 floats)
-        in0 = "/tmp/goya_opt_in0.bin"
-        out0 = "/tmp/goya_opt_out0.bin"
+        in0 = "/tmp/lam_opt_in0.bin"
+        out0 = "/tmp/lam_opt_out0.bin"
         with open(in0, "wb") as f:
             f.write(qm_bytes)
             f.write(self.ad0_tail)
-        subprocess.run(["/tmp/goya_ad0/bench_c", in0, out0, "1"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["/tmp/lam_ad0/bench_c", in0, out0, "1"], check=True, stdout=subprocess.DEVNULL)
         with open(out0, "rb") as f:
             bpanels_bytes = f.read()
 
         # Pass 1: @ad1_mode_adjoints (12,806 floats -> 10,240 floats)
-        in1 = "/tmp/goya_opt_in1.bin"
-        out1 = "/tmp/goya_opt_out1.bin"
+        in1 = "/tmp/lam_opt_in1.bin"
+        out1 = "/tmp/lam_opt_out1.bin"
         with open(in1, "wb") as f:
             f.write(bpanels_bytes)
             f.write(self.ad1_tail)
-        subprocess.run(["/tmp/goya_ad1/bench_c", in1, out1, "1"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["/tmp/lam_ad1/bench_c", in1, out1, "1"], check=True, stdout=subprocess.DEVNULL)
         with open(out1, "rb") as f:
             mode_adj_bytes = f.read()
 
@@ -353,13 +353,13 @@ class GoyaAdjointRunner:
         r_wave = sum(ad1_floats[m * 10] for m in range(1024))
 
         # Pass 2: @ad2_mesh_vertex_grad (14,364 floats -> 3,072 floats)
-        in2 = "/tmp/goya_opt_in2.bin"
-        out2 = "/tmp/goya_opt_out2.bin"
+        in2 = "/tmp/lam_opt_in2.bin"
+        out2 = "/tmp/lam_opt_out2.bin"
         with open(in2, "wb") as f:
             f.write(qm_bytes)
             f.write(self.ad0_tail)
             f.write(mode_adj_bytes)
-        subprocess.run(["/tmp/goya_ad2/bench_c", in2, out2, "1"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["/tmp/lam_ad2/bench_c", in2, out2, "1"], check=True, stdout=subprocess.DEVNULL)
         with open(out2, "rb") as f:
             d_quads = struct.unpack("<3072f", f.read())
 
@@ -368,10 +368,10 @@ class GoyaAdjointRunner:
 
 def eval_kelvin_wake_grid(quads, fx, nx=64, ny=48):
     """Computes the 2D Kelvin free-surface wave elevation zeta(x, y) across [-3, 21] x [0, 9] m."""
-    # Import reference functions from gen_goya_ad
+    # Import reference functions from gen_lam_ad
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from gen_goya_ad import GL9, panel_prep_py, mode_ctx_py, panel_mode_py, segment_phase_py, DEPTH_CUTOFF
+    from gen_lam_ad import GL9, panel_prep_py, mode_ctx_py, panel_mode_py, segment_phase_py, DEPTH_CUTOFF
 
     vel, grav = fx["velocity"], fx["gravity"]
     tr_w, hollow_len = fx["transom_weight"], fx["hollow_length"]
@@ -428,7 +428,7 @@ def main():
     with open(os.path.join(AD_DIR, "chine_ad_fixture.json"), "r") as f:
         fx = json.load(f)
 
-    runner = GoyaAdjointRunner(fx)
+    runner = LamAdjointRunner(fx)
 
     # Smoothness regularization weight + box bounds on modes so geometry remains clean, non-self-intersecting, and physical!
     reg_w = 0.15
@@ -461,7 +461,7 @@ def main():
         op, _, vp, _, _, _ = eval_obj(tp)
         om, _, vm, _, _, _ = eval_obj(tm)
         fd_k = (op - om) / (2.0 * eps)
-        print(f"  mode[{test_k:2d}]: Goya VJP = {g0[test_k]:+10.5f} | FD = {fd_k:+10.5f} | dVol = {abs(vp - VOL0):.2e}")
+        print(f"  mode[{test_k:2d}]: Laminate VJP = {g0[test_k]:+10.5f} | FD = {fd_k:+10.5f} | dVol = {abs(vp - VOL0):.2e}")
 
     # Projected L-BFGS optimization (m_hist = 8) with Armijo backtracking
     history = [{"iter": 0, "r_wave": round(rw0, 5), "obj": round(obj0, 5), "vol": round(vol0, 7), "grad_norm": round(math.sqrt(sum(x*x for x in g0)), 5)}]

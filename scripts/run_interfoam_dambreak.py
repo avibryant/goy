@@ -22,12 +22,12 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from gen_goya_interfoam import GRAV, RHO_A, DRHO, pack_input_binary
+from gen_lam_interfoam import GRAV, RHO_A, DRHO, pack_input_binary
 
-IF_DIR = os.path.join(ROOT, "goya_interfoam")
-CORPUS = os.path.join(IF_DIR, "interfoam.goya")
+IF_DIR = os.path.join(ROOT, "lam_interfoam")
+CORPUS = os.path.join(IF_DIR, "interfoam.lam")
 PROBS  = os.path.join(IF_DIR, "problems.json")
-SCHEDULE = "if1_vof_mules_step:2,if2_mom_sa_predict:1,if3_prgh_rhs_init:1,if4_prgh_poisson:12,if5_vel_correct:1"
+SCHEDULE = "if1a_cicsam_limiters:1,if1b_cicsam_advance:1,if1a_cicsam_limiters:1,if1b_cicsam_advance:1,if2_mom_sa_predict:1,if3_prgh_rhs_init:1,if4_prgh_poisson:12,if5_vel_correct:1"
 
 # Martin & Moyce (1952) Phil. Trans. R. Soc. A Table 1 (square column n^2 = 1, H = a)
 MARTIN_MOYCE_EXP = [
@@ -122,13 +122,13 @@ def main():
     dims = (nx, ny, nz)
     cfg = (dt, dx, 0.0, 1.25, 0.78, 0.58)
 
-    build_dir = "/tmp/goya_if_dambreak"
-    diag_dir  = "/tmp/goya_if_dambreak_diag"
+    build_dir = "/tmp/lam_if_dambreak"
+    diag_dir  = "/tmp/lam_if_dambreak_diag"
     os.makedirs(build_dir, exist_ok=True)
 
     print(f"1. Compiling 17-dispatch/step 3D interFoam pipeline for {nx}x{ny}x{nz} = {n_cells:,} cells...")
     subprocess.run([
-        os.path.join(ROOT, "goya"), "pipeline",
+        os.path.join(ROOT, "lam"), "pipeline",
         "-corpus", CORPUS, "-problems", PROBS,
         "-schedule", SCHEDULE,
         "-resize-arrays", str(n_cells),
@@ -136,14 +136,14 @@ def main():
     ], check=True)
 
     subprocess.run([
-        os.path.join(ROOT, "goya"), "compile",
+        os.path.join(ROOT, "lam"), "compile",
         "-corpus", CORPUS, "-problems", PROBS,
         "-entry", "if6_two_phase_forces",
         "-resize-arrays", str(n_cells),
         "-out", diag_dir,
     ], check=True)
 
-    # Save generated multi-stage Metal shader into goya_interfoam/
+    # Save generated multi-stage Metal shader into lam_interfoam/
     with open(os.path.join(build_dir, "pipeline.metal"), "r", encoding="utf-8") as f:
         msl = f.read()
     saved_msl = os.path.join(IF_DIR, "generated_interfoam_pipeline.metal")

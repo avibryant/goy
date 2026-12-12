@@ -300,11 +300,11 @@ def verify_analytical_identities():
     print("All 1-DOF and 2-DOF analytical naval-architecture checks passed!")
 
 
-def fmt_goy(val):
+def fmt_lam(val):
     if isinstance(val, list):
         if not val:
             return "[ ]"
-        return "[ " + " ".join(fmt_goy(x) for x in val) + " ]"
+        return "[ " + " ".join(fmt_lam(x) for x in val) + " ]"
     if isinstance(val, float):
         # Clean decimal formatting avoiding tiny -0.0
         if abs(val) < 1e-14:
@@ -330,10 +330,10 @@ def build_problems():
                 "Y = y*cos(phi) + z*sin(phi) and Z = -y*sin(phi) + z*cos(phi)."
             ),
             "tests": [
-                {"in": f"{fmt_goy([2.0, 1.0])} 0.0", "out": fmt_goy(heel_point([2.0, 1.0], 0.0))},
-                {"in": f"{fmt_goy([2.0, 0.0])} 0.5", "out": fmt_goy(heel_point([2.0, 0.0], 0.5))},
-                {"in": f"{fmt_goy([-1.5, 1.2])} 0.75", "out": fmt_goy(heel_point([-1.5, 1.2], 0.75))},
-                {"in": f"{fmt_goy([0.0, 1.8])} 1.25", "out": fmt_goy(heel_point([0.0, 1.8], 1.25))},
+                {"in": f"{fmt_lam([2.0, 1.0])} 0.0", "out": fmt_lam(heel_point([2.0, 1.0], 0.0))},
+                {"in": f"{fmt_lam([2.0, 0.0])} 0.5", "out": fmt_lam(heel_point([2.0, 0.0], 0.5))},
+                {"in": f"{fmt_lam([-1.5, 1.2])} 0.75", "out": fmt_lam(heel_point([-1.5, 1.2], 0.75))},
+                {"in": f"{fmt_lam([0.0, 1.8])} 1.25", "out": fmt_lam(heel_point([0.0, 1.8], 1.25))},
             ],
         },
         {
@@ -348,12 +348,12 @@ def build_problems():
                 "Return [0.0 0.0 0.0] if the section is dry (area <= 0)."
             ),
             "tests": [
-                {"in": f"{fmt_goy(BOX_SEC)} 0.0 1.0", "out": fmt_goy(section_hydro(BOX_SEC, 0.0, 1.0))},
-                {"in": f"{fmt_goy(BOX_SEC)} 0.5 0.2", "out": fmt_goy(section_hydro(BOX_SEC, 0.5, 0.2))},
-                {"in": f"{fmt_goy(BOX_SEC)} 1.1 0.5", "out": fmt_goy(section_hydro(BOX_SEC, 1.1, 0.5))},
-                {"in": f"{fmt_goy(V_SEC)} 0.35 1.1", "out": fmt_goy(section_hydro(V_SEC, 0.35, 1.1))},
-                {"in": f"{fmt_goy(CHINE_SKIFF[4][1])} 0.0 0.25", "out": fmt_goy(section_hydro(CHINE_SKIFF[4][1], 0.0, 0.25))},
-                {"in": f"{fmt_goy(CHINE_SKIFF[2][1])} 0.6 0.45", "out": fmt_goy(section_hydro(CHINE_SKIFF[2][1], 0.6, 0.45))},
+                {"in": f"{fmt_lam(BOX_SEC)} 0.0 1.0", "out": fmt_lam(section_hydro(BOX_SEC, 0.0, 1.0))},
+                {"in": f"{fmt_lam(BOX_SEC)} 0.5 0.2", "out": fmt_lam(section_hydro(BOX_SEC, 0.5, 0.2))},
+                {"in": f"{fmt_lam(BOX_SEC)} 1.1 0.5", "out": fmt_lam(section_hydro(BOX_SEC, 1.1, 0.5))},
+                {"in": f"{fmt_lam(V_SEC)} 0.35 1.1", "out": fmt_lam(section_hydro(V_SEC, 0.35, 1.1))},
+                {"in": f"{fmt_lam(CHINE_SKIFF[4][1])} 0.0 0.25", "out": fmt_lam(section_hydro(CHINE_SKIFF[4][1], 0.0, 0.25))},
+                {"in": f"{fmt_lam(CHINE_SKIFF[2][1])} 0.6 0.45", "out": fmt_lam(section_hydro(CHINE_SKIFF[2][1], 0.6, 0.45))},
             ],
         },
         {
@@ -368,12 +368,12 @@ def build_problems():
                 "wp_m1 = sum(0.5*(Y_R^2 - Y_L^2)), and wp_m2 = sum((Y_R^3 - Y_L^3)/3)."
             ),
             "tests": [
-                {"in": f"{fmt_goy(BOX_SEC)} 0.0 1.0", "out": fmt_goy(section_waterplane(BOX_SEC, 0.0, 1.0))},
-                {"in": f"{fmt_goy(BOX_SEC)} 0.5 0.2", "out": fmt_goy(section_waterplane(BOX_SEC, 0.5, 0.2))},
-                {"in": f"{fmt_goy(BOX_SEC)} 0.9 0.4", "out": fmt_goy(section_waterplane(BOX_SEC, 0.9, 0.4))},
-                {"in": f"{fmt_goy(BOX_SEC)} 0.0 -0.5", "out": fmt_goy(section_waterplane(BOX_SEC, 0.0, -0.5))},
-                {"in": f"{fmt_goy(BOX_SEC)} 0.0 3.0", "out": fmt_goy(section_waterplane(BOX_SEC, 0.0, 3.0))},
-                {"in": f"{fmt_goy(CHINE_SKIFF[2][1])} 0.45 0.5", "out": fmt_goy(section_waterplane(CHINE_SKIFF[2][1], 0.45, 0.5))},
+                {"in": f"{fmt_lam(BOX_SEC)} 0.0 1.0", "out": fmt_lam(section_waterplane(BOX_SEC, 0.0, 1.0))},
+                {"in": f"{fmt_lam(BOX_SEC)} 0.5 0.2", "out": fmt_lam(section_waterplane(BOX_SEC, 0.5, 0.2))},
+                {"in": f"{fmt_lam(BOX_SEC)} 0.9 0.4", "out": fmt_lam(section_waterplane(BOX_SEC, 0.9, 0.4))},
+                {"in": f"{fmt_lam(BOX_SEC)} 0.0 -0.5", "out": fmt_lam(section_waterplane(BOX_SEC, 0.0, -0.5))},
+                {"in": f"{fmt_lam(BOX_SEC)} 0.0 3.0", "out": fmt_lam(section_waterplane(BOX_SEC, 0.0, 3.0))},
+                {"in": f"{fmt_lam(CHINE_SKIFF[2][1])} 0.45 0.5", "out": fmt_lam(section_waterplane(CHINE_SKIFF[2][1], 0.45, 0.5))},
             ],
         },
         {
@@ -387,11 +387,11 @@ def build_problems():
                 "[vol lcb ycb zcb] where lcb = int(x*area)/vol, ycb = int(my)/vol, zcb = int(mz)/vol (world coordinates)."
             ),
             "tests": [
-                {"in": f"{fmt_goy(BOX_BARGE)} 0.0 1.0", "out": fmt_goy(hull_volume_cb(BOX_BARGE, 0.0, 1.0))},
-                {"in": f"{fmt_goy(BOX_BARGE)} 0.4 0.3", "out": fmt_goy(hull_volume_cb(BOX_BARGE, 0.4, 0.3))},
-                {"in": f"{fmt_goy(VHULL)} 0.0 1.0", "out": fmt_goy(hull_volume_cb(VHULL, 0.0, 1.0))},
-                {"in": f"{fmt_goy(CHINE_SKIFF)} 0.0 0.45", "out": fmt_goy(hull_volume_cb(CHINE_SKIFF, 0.0, 0.45))},
-                {"in": f"{fmt_goy(CHINE_SKIFF)} 0.5 0.35", "out": fmt_goy(hull_volume_cb(CHINE_SKIFF, 0.5, 0.35))},
+                {"in": f"{fmt_lam(BOX_BARGE)} 0.0 1.0", "out": fmt_lam(hull_volume_cb(BOX_BARGE, 0.0, 1.0))},
+                {"in": f"{fmt_lam(BOX_BARGE)} 0.4 0.3", "out": fmt_lam(hull_volume_cb(BOX_BARGE, 0.4, 0.3))},
+                {"in": f"{fmt_lam(VHULL)} 0.0 1.0", "out": fmt_lam(hull_volume_cb(VHULL, 0.0, 1.0))},
+                {"in": f"{fmt_lam(CHINE_SKIFF)} 0.0 0.45", "out": fmt_lam(hull_volume_cb(CHINE_SKIFF, 0.0, 0.45))},
+                {"in": f"{fmt_lam(CHINE_SKIFF)} 0.5 0.35", "out": fmt_lam(hull_volume_cb(CHINE_SKIFF, 0.5, 0.35))},
             ],
         },
         {
@@ -406,10 +406,10 @@ def build_problems():
                 "and gmt = zcb + bmt - kg * cos(phi). Return [awp lcf tcf bmt gmt]."
             ),
             "tests": [
-                {"in": f"{fmt_goy(BOX_BARGE)} 0.0 1.0 1.0", "out": fmt_goy(hull_metacentric(BOX_BARGE, 0.0, 1.0, 1.0))},
-                {"in": f"{fmt_goy(VHULL)} 0.0 1.0 0.8", "out": fmt_goy(hull_metacentric(VHULL, 0.0, 1.0, 0.8))},
-                {"in": f"{fmt_goy(CHINE_SKIFF)} 0.0 0.45 0.55", "out": fmt_goy(hull_metacentric(CHINE_SKIFF, 0.0, 0.45, 0.55))},
-                {"in": f"{fmt_goy(CHINE_SKIFF)} 0.35 0.35 0.55", "out": fmt_goy(hull_metacentric(CHINE_SKIFF, 0.35, 0.35, 0.55))},
+                {"in": f"{fmt_lam(BOX_BARGE)} 0.0 1.0 1.0", "out": fmt_lam(hull_metacentric(BOX_BARGE, 0.0, 1.0, 1.0))},
+                {"in": f"{fmt_lam(VHULL)} 0.0 1.0 0.8", "out": fmt_lam(hull_metacentric(VHULL, 0.0, 1.0, 0.8))},
+                {"in": f"{fmt_lam(CHINE_SKIFF)} 0.0 0.45 0.55", "out": fmt_lam(hull_metacentric(CHINE_SKIFF, 0.0, 0.45, 0.55))},
+                {"in": f"{fmt_lam(CHINE_SKIFF)} 0.35 0.35 0.55", "out": fmt_lam(hull_metacentric(CHINE_SKIFF, 0.35, 0.35, 0.55))},
             ],
         },
         {
@@ -422,11 +422,11 @@ def build_problems():
                 "Bracket zwl using the minimum and maximum world Z across all heeled hull vertices so any hull scale works."
             ),
             "tests": [
-                {"in": f"{fmt_goy(BOX_BARGE)} 0.0 40.0", "out": fmt_goy(equilibrium_zwl(BOX_BARGE, 0.0, 40.0))},
-                {"in": f"{fmt_goy(BOX_BARGE)} 0.6 40.0", "out": fmt_goy(equilibrium_zwl(BOX_BARGE, 0.6, 40.0))},
-                {"in": f"{fmt_goy(BIG_BARGE)} 0.3 960.0", "out": fmt_goy(equilibrium_zwl(BIG_BARGE, 0.3, 960.0))},
-                {"in": f"{fmt_goy(CHINE_SKIFF)} 0.0 3.2", "out": fmt_goy(equilibrium_zwl(CHINE_SKIFF, 0.0, 3.2))},
-                {"in": f"{fmt_goy(CHINE_SKIFF)} 0.75 3.2", "out": fmt_goy(equilibrium_zwl(CHINE_SKIFF, 0.75, 3.2))},
+                {"in": f"{fmt_lam(BOX_BARGE)} 0.0 40.0", "out": fmt_lam(equilibrium_zwl(BOX_BARGE, 0.0, 40.0))},
+                {"in": f"{fmt_lam(BOX_BARGE)} 0.6 40.0", "out": fmt_lam(equilibrium_zwl(BOX_BARGE, 0.6, 40.0))},
+                {"in": f"{fmt_lam(BIG_BARGE)} 0.3 960.0", "out": fmt_lam(equilibrium_zwl(BIG_BARGE, 0.3, 960.0))},
+                {"in": f"{fmt_lam(CHINE_SKIFF)} 0.0 3.2", "out": fmt_lam(equilibrium_zwl(CHINE_SKIFF, 0.0, 3.2))},
+                {"in": f"{fmt_lam(CHINE_SKIFF)} 0.75 3.2", "out": fmt_lam(equilibrium_zwl(CHINE_SKIFF, 0.75, 3.2))},
             ],
         },
         {
@@ -441,12 +441,12 @@ def build_problems():
             ),
             "tests": [
                 {
-                    "in": f"{fmt_goy(BOX_BARGE)} 1.0 40.0 {fmt_goy([0.0, 0.2, 0.4, 0.6, 1.0, 1.5707963268])}",
-                    "out": fmt_goy(gz_curve(BOX_BARGE, 1.0, 40.0, [0.0, 0.2, 0.4, 0.6, 1.0, 1.5707963268])),
+                    "in": f"{fmt_lam(BOX_BARGE)} 1.0 40.0 {fmt_lam([0.0, 0.2, 0.4, 0.6, 1.0, 1.5707963268])}",
+                    "out": fmt_lam(gz_curve(BOX_BARGE, 1.0, 40.0, [0.0, 0.2, 0.4, 0.6, 1.0, 1.5707963268])),
                 },
                 {
-                    "in": f"{fmt_goy(CHINE_SKIFF)} 0.58 3.2 {fmt_goy([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5])}",
-                    "out": fmt_goy(gz_curve(CHINE_SKIFF, 0.58, 3.2, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5])),
+                    "in": f"{fmt_lam(CHINE_SKIFF)} 0.58 3.2 {fmt_lam([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5])}",
+                    "out": fmt_lam(gz_curve(CHINE_SKIFF, 0.58, 3.2, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5])),
                 },
             ],
         },
@@ -465,16 +465,16 @@ def build_problems():
             ),
             "tests": [
                 {
-                    "in": f"{fmt_goy(BOX_BARGE)} 1.35 40.0 {fmt_goy([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])}",
-                    "out": fmt_goy(stability_metrics(BOX_BARGE, 1.35, 40.0, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])),
+                    "in": f"{fmt_lam(BOX_BARGE)} 1.35 40.0 {fmt_lam([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])}",
+                    "out": fmt_lam(stability_metrics(BOX_BARGE, 1.35, 40.0, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])),
                 },
                 {
-                    "in": f"{fmt_goy(VHULL)} 1.15 6.0 {fmt_goy([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5])}",
-                    "out": fmt_goy(stability_metrics(VHULL, 1.15, 6.0, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5])),
+                    "in": f"{fmt_lam(VHULL)} 1.15 6.0 {fmt_lam([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5])}",
+                    "out": fmt_lam(stability_metrics(VHULL, 1.15, 6.0, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5])),
                 },
                 {
-                    "in": f"{fmt_goy(CHINE_SKIFF)} 0.72 3.2 {fmt_goy([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25])}",
-                    "out": fmt_goy(stability_metrics(CHINE_SKIFF, 0.72, 3.2, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25])),
+                    "in": f"{fmt_lam(CHINE_SKIFF)} 0.72 3.2 {fmt_lam([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25])}",
+                    "out": fmt_lam(stability_metrics(CHINE_SKIFF, 0.72, 3.2, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25])),
                 },
             ],
         },
@@ -491,11 +491,11 @@ def build_problems():
                 "[vol xb yb zb] where [xb yb zb] is the 3D center of buoyancy in world (X, Y, Z) coordinates."
             ),
             "tests": [
-                {"in": f"{fmt_goy(BOX_BARGE)} 0.0 0.0 1.0", "out": fmt_goy(pitched_hull_cb(BOX_BARGE, 0.0, 0.0, 1.0))},
-                {"in": f"{fmt_goy(BOX_BARGE)} 0.0 0.1 1.4", "out": fmt_goy(pitched_hull_cb(BOX_BARGE, 0.0, 0.1, 1.4))},
-                {"in": f"{fmt_goy(BOX_BARGE)} 0.4 -0.08 0.2", "out": fmt_goy(pitched_hull_cb(BOX_BARGE, 0.4, -0.08, 0.2))},
-                {"in": f"{fmt_goy(CHINE_SKIFF)} 0.5 -0.05 0.25", "out": fmt_goy(pitched_hull_cb(CHINE_SKIFF, 0.5, -0.05, 0.25))},
-                {"in": f"{fmt_goy(CHINE_SKIFF)} 1.1 0.08 -0.2", "out": fmt_goy(pitched_hull_cb(CHINE_SKIFF, 1.1, 0.08, -0.2))},
+                {"in": f"{fmt_lam(BOX_BARGE)} 0.0 0.0 1.0", "out": fmt_lam(pitched_hull_cb(BOX_BARGE, 0.0, 0.0, 1.0))},
+                {"in": f"{fmt_lam(BOX_BARGE)} 0.0 0.1 1.4", "out": fmt_lam(pitched_hull_cb(BOX_BARGE, 0.0, 0.1, 1.4))},
+                {"in": f"{fmt_lam(BOX_BARGE)} 0.4 -0.08 0.2", "out": fmt_lam(pitched_hull_cb(BOX_BARGE, 0.4, -0.08, 0.2))},
+                {"in": f"{fmt_lam(CHINE_SKIFF)} 0.5 -0.05 0.25", "out": fmt_lam(pitched_hull_cb(CHINE_SKIFF, 0.5, -0.05, 0.25))},
+                {"in": f"{fmt_lam(CHINE_SKIFF)} 1.1 0.08 -0.2", "out": fmt_lam(pitched_hull_cb(CHINE_SKIFF, 1.1, 0.08, -0.2))},
             ],
         },
         {
@@ -510,12 +510,12 @@ def build_problems():
                 "Return [zwl theta gz] where gz = Y_B - kg*sin(phi)."
             ),
             "tests": [
-                {"in": f"{fmt_goy(BOX_BARGE)} 0.0 40.0 5.0 1.0", "out": fmt_goy(equilibrium_2dof(BOX_BARGE, 0.0, 40.0, 5.0, 1.0))},
-                {"in": f"{fmt_goy(BOX_BARGE)} 0.0 40.0 4.3 1.1", "out": fmt_goy(equilibrium_2dof(BOX_BARGE, 0.0, 40.0, 4.3, 1.1))},
-                {"in": f"{fmt_goy(BOX_BARGE)} 0.5 40.0 4.3 1.1", "out": fmt_goy(equilibrium_2dof(BOX_BARGE, 0.5, 40.0, 4.3, 1.1))},
-                {"in": f"{fmt_goy(CHINE_SKIFF)} 0.0 3.2 3.3 0.72", "out": fmt_goy(equilibrium_2dof(CHINE_SKIFF, 0.0, 3.2, 3.3, 0.72))},
-                {"in": f"{fmt_goy(CHINE_SKIFF)} 0.75 3.2 3.3 0.72", "out": fmt_goy(equilibrium_2dof(CHINE_SKIFF, 0.75, 3.2, 3.3, 0.72))},
-                {"in": f"{fmt_goy(CHINE_SKIFF)} 0.5 3.2 3.85 0.65", "out": fmt_goy(equilibrium_2dof(CHINE_SKIFF, 0.5, 3.2, 3.85, 0.65))},
+                {"in": f"{fmt_lam(BOX_BARGE)} 0.0 40.0 5.0 1.0", "out": fmt_lam(equilibrium_2dof(BOX_BARGE, 0.0, 40.0, 5.0, 1.0))},
+                {"in": f"{fmt_lam(BOX_BARGE)} 0.0 40.0 4.3 1.1", "out": fmt_lam(equilibrium_2dof(BOX_BARGE, 0.0, 40.0, 4.3, 1.1))},
+                {"in": f"{fmt_lam(BOX_BARGE)} 0.5 40.0 4.3 1.1", "out": fmt_lam(equilibrium_2dof(BOX_BARGE, 0.5, 40.0, 4.3, 1.1))},
+                {"in": f"{fmt_lam(CHINE_SKIFF)} 0.0 3.2 3.3 0.72", "out": fmt_lam(equilibrium_2dof(CHINE_SKIFF, 0.0, 3.2, 3.3, 0.72))},
+                {"in": f"{fmt_lam(CHINE_SKIFF)} 0.75 3.2 3.3 0.72", "out": fmt_lam(equilibrium_2dof(CHINE_SKIFF, 0.75, 3.2, 3.3, 0.72))},
+                {"in": f"{fmt_lam(CHINE_SKIFF)} 0.5 3.2 3.85 0.65", "out": fmt_lam(equilibrium_2dof(CHINE_SKIFF, 0.5, 3.2, 3.85, 0.65))},
             ],
         },
         {
@@ -535,16 +535,16 @@ def build_problems():
             ),
             "tests": [
                 {
-                    "in": f"{fmt_goy(BOX_BARGE)} 4.4 1.35 40.0 {fmt_goy([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75])}",
-                    "out": fmt_goy(free_trim_stability(BOX_BARGE, 4.4, 1.35, 40.0, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75])),
+                    "in": f"{fmt_lam(BOX_BARGE)} 4.4 1.35 40.0 {fmt_lam([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75])}",
+                    "out": fmt_lam(free_trim_stability(BOX_BARGE, 4.4, 1.35, 40.0, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75])),
                 },
                 {
-                    "in": f"{fmt_goy(CHINE_SKIFF)} 3.3 0.72 3.2 {fmt_goy([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])}",
-                    "out": fmt_goy(free_trim_stability(CHINE_SKIFF, 3.3, 0.72, 3.2, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])),
+                    "in": f"{fmt_lam(CHINE_SKIFF)} 3.3 0.72 3.2 {fmt_lam([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])}",
+                    "out": fmt_lam(free_trim_stability(CHINE_SKIFF, 3.3, 0.72, 3.2, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])),
                 },
                 {
-                    "in": f"{fmt_goy(CHINE_SKIFF)} 3.85 0.72 3.2 {fmt_goy([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])}",
-                    "out": fmt_goy(free_trim_stability(CHINE_SKIFF, 3.85, 0.72, 3.2, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])),
+                    "in": f"{fmt_lam(CHINE_SKIFF)} 3.85 0.72 3.2 {fmt_lam([0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])}",
+                    "out": fmt_lam(free_trim_stability(CHINE_SKIFF, 3.85, 0.72, 3.2, [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])),
                 },
             ],
         },
