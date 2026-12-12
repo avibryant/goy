@@ -14,7 +14,7 @@ import (
 // DefunctionalizeSeq eliminates stack-resident quotations (`curry`, `i`, `dip`,
 // dictionary macro calls, and combinators like `pair_map`, `pair_with`, `pair_zip`,
 // `sum_cp`) into a flat first-order `.lam` AST where quotations appear ONLY as the
-// static block arguments to `map`, `zip`, `reduce`, and `branch`.
+// static block arguments to `map`, `zip`, `reduce`, and `dip` (`\`).
 //
 // Representation invariant:
 //   - Every data item occupies 1 runtime stack slot.
@@ -23,10 +23,10 @@ import (
 //     single right-nested tuple in 1 runtime stack slot at the quotation's stack position.
 
 type dfItem struct {
-	IsQuot       bool
-	Shape        Shape // data shape (or packed payload shape when IsQuot && CurryDepth > 0)
-	CurryDepth   int   // number of curried data values packed in runtime slot
-	QuotBody     []ast.Node
+	IsQuot     bool
+	Shape      Shape // data shape (or packed payload shape when IsQuot && CurryDepth > 0)
+	CurryDepth int   // number of curried data values packed in runtime slot
+	QuotBody   []ast.Node
 }
 
 func (it dfItem) hasSlot() bool {
@@ -78,7 +78,6 @@ func unpackCurryNodes(depth int) []ast.Node {
 	}
 	return ns
 }
-
 
 // DefunctionalizeSeq lowers any Laminate AST sequence (given input `inShapes`) into a first-order Laminate AST.
 func DefunctionalizeSeq(dict map[string][]ast.Node, seq []ast.Node, inShapes []Shape) ([]ast.Node, []Shape, error) {
@@ -581,6 +580,9 @@ func (s *dfState) evalWord(name string) error {
 		s.push(dfItem{Shape: ArrayShape(arr.Shape.ArrayLen-stIdx-deIdx, *arr.Shape.Elem)})
 		return nil
 
+	case "branch", "while":
+		return fmt.Errorf("grad: control-flow primitive %q is not supported by reverse-mode AD (use branchless select or static SOACs)", name)
+
 	default:
 		return fmt.Errorf("defunc: unsupported word %q", name)
 	}
@@ -776,7 +778,7 @@ func bubbleUp(k int) []ast.Node {
 	if k == 1 {
 		return []ast.Node{ast.SymNode("~")}
 	}
-	out := []ast.Node{ast.QuotNode(bubbleUp(k-1)), ast.SymNode(`\`), ast.SymNode("~")}
+	out := []ast.Node{ast.QuotNode(bubbleUp(k - 1)), ast.SymNode(`\`), ast.SymNode("~")}
 	return out
 }
 
@@ -1801,6 +1803,29 @@ func (t *adTracer) tracePrim(name string) error {
 		t.addBwd(bwd...)
 		return nil
 
+	case "length":
+		arrV, err := t.pop("length")
+		if err != nil {
+			return err
+		}
+		if arrV.Shape.Kind != KindArray {
+			return fmt.Errorf("grad length: expected array, got %s", arrV.Shape.String())
+		}
+		// Save array view on tape so backward can synthesize a matching-shape zero cotangent array,
+		// then push static integer array length.
+		t.pushTapeFwd(len(t.stack), arrV.Shape)
+		tc := len(t.tapeShapes)
+		t.emitFwd(ast.IntNode(int64(arrV.Shape.ArrayLen)))
+		t.push(adVal{Shape: ScalarShape(KindInt), Active: false})
+		bwd := []ast.Node{ast.SymNode("_")}
+		bwd = append(bwd, popTapeBwd(len(t.stack)-1, tc)...)
+		bwd = append(bwd, zeroFromTemplateNodes(arrV.Shape)...)
+		t.addBwd(bwd...)
+		return nil
+
+	case "at", "slice":
+		return fmt.Errorf("grad: view primitive %q is not supported by reverse-mode AD (use map, zip, reduce, rotate, or shift3d)", name)
+
 	default:
 		return fmt.Errorf("grad: unsupported primitive %q", name)
 	}
@@ -2148,11 +2173,7 @@ func (t *adTracer) traceReduce(body []ast.Node, hasCtx bool) error {
 		var elemInit []adVal
 		if hasCtx {
 			// Inside `[ ... ] curry map` over `arr` with curried `(ctx, d_out)`:
-			// We want to differentiate `elem ctx -> zero_acc elem ctx body`!
-			elemBody = append(ast.CloneNodes(zAccNodes),
-				ast.QuotNode([]ast.Node{ast.SymNode("~")}), ast.SymNode(`\`),
-			)
-			// Wait: `[elem, ctx]` + `zAcc` -> `[elem, ctx, zAcc]`; move `zAcc` below `elem, ctx` via `bubbleDown(2)`!
+			// `[elem, ctx]` + `zAcc` -> `[elem, ctx, zAcc]`; move `zAcc` below `elem, ctx` via `bubbleDown(2)` -> `[zAcc, elem, ctx]`, then `body`.
 			elemBody = append(ast.CloneNodes(zAccNodes), bubbleDown(2)...)
 			elemBody = append(elemBody, body...)
 			elemInit = []adVal{*arr.Elem, ctx}
@@ -2296,42 +2317,7 @@ func (t *adTracer) traceReduce(body []ast.Node, hasCtx bool) error {
 		return nil
 	}
 
-	// General non-additive `reduce` fallback: unroll static `arr.Shape.ArrayLen` `at` steps!
-	var unrolled []ast.Node
-	// Stack before unroll is `[arr, init(, ctx)]`.
-	// Unroll `i = 0 .. N-1`: fetch `arr i at` and run `body`!
-	if hasCtx {
-		// Pack `(arr, ctx)` or step directly for small static lengths
-		for idx := 0; idx < arr.Shape.ArrayLen; idx++ {
-			// `[arr, acc, ctx]` -> `[ [dup idx at] dip swap ] dip` -> `[arr, acc, elem, ctx]`
-			stepFetch := []ast.Node{
-				ast.QuotNode([]ast.Node{
-					ast.QuotNode([]ast.Node{ast.SymNode("^"), ast.IntNode(int64(idx)), ast.SymNode("at")}), ast.SymNode(`\`),
-					ast.SymNode("~"),
-				}), ast.SymNode(`\`),
-			}
-			// Duplicate `ctx` if not last iteration: `[dup] dip`? Keep `ctx`: `dup [ body ] dip` -> `[arr, acc', ctx]`!
-			unrolled = append(unrolled, stepFetch...)
-			unrolled = append(unrolled, ast.SymNode("^"), ast.QuotNode(body), ast.SymNode(`\`))
-		}
-		unrolled = append(unrolled, ast.SymNode("_"), ast.QuotNode([]ast.Node{ast.SymNode("_")}), ast.SymNode(`\`))
-		t.push(arr)
-		t.push(initV)
-		t.push(ctx)
-		return t.evalSeq(unrolled)
-	}
-	for idx := 0; idx < arr.Shape.ArrayLen; idx++ {
-		// `[arr, acc]` -> `[dup idx at] dip swap` -> `[arr, acc, elem]` -> `body` -> `[arr, acc']`
-		unrolled = append(unrolled,
-			ast.QuotNode([]ast.Node{ast.SymNode("^"), ast.IntNode(int64(idx)), ast.SymNode("at")}), ast.SymNode(`\`),
-			ast.SymNode("~"),
-		)
-		unrolled = append(unrolled, body...)
-	}
-	unrolled = append(unrolled, ast.QuotNode([]ast.Node{ast.SymNode("_")}), ast.SymNode(`\`))
-	t.push(arr)
-	t.push(initV)
-	return t.evalSeq(unrolled)
+	return fmt.Errorf("grad: non-additive reduce is not supported by reverse-mode AD (accumulator update must be additive, e.g. acc + f(elem))")
 }
 
 // =============================================================================
@@ -2421,17 +2407,13 @@ func DifferentiateSeq(corpus *ast.Corpus, seq []ast.Node, opts GradOptions) (*Gr
 		vjp = append(vjp, ast.SymNode("~"), ast.SymNode("_"))
 		vjp = append(vjp, bwdFiltered...)
 	} else {
-		// Move `out` below `(tape,) d_out` so `bwdFiltered` runs above `out`, leaving `[out, d_in_act...]`!
+		// Move `out` below `(tape,) d_out` so `bwdFiltered` runs on the top `(tape,) d_out` items, leaving `[out, d_in_act...]`.
 		if hasTape {
-			// `[tape, out, d_out] -> [swap] dip -> [out, tape, d_out]`, then `[ bwdFiltered ]`?
-			// Wait: `dip` runs below top item; to run `bwdFiltered` above `out`, pack `(tape, d_out)`?
-			// Even simpler: `[swap] dip` gives `[out, tape, d_out]`; pack `pair` -> `[out, (tape, d_out)]`,
-			// no—`out` is at bottom, so `bwdFiltered` does NOT touch `out` at all!!
-			// Remember every op in `bwdFiltered` only touches the top `(tape, d_out)` items!
+			// `[tape, out, d_out] -> [swap] dip -> [out, tape, d_out]`, then `bwdFiltered` consumes `(tape, d_out)` above `out`.
 			vjp = append(vjp, ast.QuotNode([]ast.Node{ast.SymNode("~")}), ast.SymNode(`\`))
 			vjp = append(vjp, bwdFiltered...)
 		} else {
-			// `[out, d_out]` -> `out` is already below `d_out`! `bwdFiltered` only touches `d_out`!
+			// `[out, d_out]` -> `out` is already below `d_out`, and `bwdFiltered` consumes only `d_out`.
 			vjp = append(vjp, bwdFiltered...)
 		}
 	}

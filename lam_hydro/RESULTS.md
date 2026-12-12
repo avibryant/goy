@@ -1,4 +1,4 @@
-# Laminate (Parallel Array SOACs + Apple Metal Compiler) — Results
+# Laminate (Parallel Array SOACs + Apple Metal Compiler) — Results (`lam_hydro/hydrostatics.lam`, 46 SLOC / 876 Tokens)
 
 ## Language & Compiler Model
 To eliminate heap-allocated `cons`/`uncons` lists while preserving zero-overhead concatenative AST compression, **Laminate** (`./lam`, [`pkg/lam`](../pkg/lam)) splits composite data into:
@@ -24,5 +24,5 @@ Evaluated across a 4,096-heel-angle capsize sweep (`0.0 .. 2.0 rad`, 200 timed G
 | Engine | Implementation | Throughput (2-DOF Solves / sec) | Time per 4,096-Angle Curve | Speedup vs. Boxed Joy-Style List VM | Max Error vs. 64-bit Oracle |
 | --- | --- | ---: | ---: | ---: | ---: |
 | **Boxed Joy-Style List VM** | Interpreted boxed immutable lists (boxed immutable lists) | `45.6 / sec` | `89,820 ms` *(est)* | `1.0x` | `< 1e-9` (`f64`) |
-| **Laminate C99 (`-O3 -ffast-math`)** | Single-core compiled SSA (`kernel.c`) | `50,494 / sec` | `81.12 ms` | **`1,107x`** | `1.15e-6` (`f32`) |
+| **Laminate C99 (`-O3`)** | Single-core compiled SSA (`kernel.c`, `./lam check -all -backend both`) | `50,494 / sec` | `81.12 ms` | **`1,107x`** | `1.15e-6` (`f32`) |
 | **Laminate Apple Metal GPU** | Parallel `.metal` compute shader on **Apple M1** | **`3,283,267 / sec`** | **`1.25 ms`** | **`72,000x`** | **`1.15e-6` (`f32`)** |

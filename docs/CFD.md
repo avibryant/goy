@@ -1,78 +1,94 @@
 # 3D Hydrodynamics & CFD Experiments in Laminate — A Plain-English Guide to Speed & Physics Quality
 
 > **Interactive Visualizations:** Open [`docs/cfd.html`](cfd.html) (GitHub Pages Part II) to explore live Apple M1 GPU outputs—including an **interactive 3D orbitable WebGL MARIN dam-break player**, 2D Kelvin ship wakes, wave-cancelled hull optimization, 3D turbulent hydrofoil stall slices, `128³` (`2.10M`-cell) swirling-sphere interface recovery, `573k`-cell MARIN dam-break sensor traces, and `1.11M`-cell breaking waves & strut air-ventilation pockets.
-> **Language & Compiler Guide:** For Laminate's 34 primitives, routing sigils, `SymVal` symbolic compiler, `./lam grad` reverse-mode AD, and `W_dyn` agent pipeline, see [`README.md`](../README.md) and [`docs/index.html`](index.html).
+> **Language & Compiler Guide:** For Laminate's 34 primitives, routing sigils, `SymVal` symbolic compiler, `./lam grad` reverse-mode AD (and its supported differentiable subset), `float32` kernel buffer ABI, and `W_dyn` agent pipeline, see [`README.md`](../README.md) and [`docs/index.html`](index.html).
 
 ---
 
 ## 1. What Are We Actually Simulating? (A Layman's Guide to Marine CFD)
 
-"Computational Fluid Dynamics" (CFD) isn't one single algorithm. When engineers design a modern **hydrofoil-assisted boat**—a slender hull skimming the water surface, lifted by an underwater airplane-like wing (*hydrofoil*) attached via a vertical strut slicing through the waterline—they climb a **four-rung ladder of physical difficulty**. Each rung adds a major real-world physical effect that normally requires a completely different class of simulation software (often tens of thousands of lines of C++ or Fortran):
+"Computational Fluid Dynamics" (CFD) isn't one single algorithm. When engineers design a modern **hydrofoil-assisted boat**—a slender hull skimming the water surface, lifted by an underwater airplane-like wing (*hydrofoil*) attached via a vertical strut slicing through the waterline—they climb a **four-rung ladder of physical difficulty**. Each rung adds a major real-world physical effect that normally requires a different class of simulation software.
 
-### Rung 1 — Floating & Tipping Balance (`hydrostatics.lam`, 46 lines)
+*(Note on code size: `.lam` files in this repository are written in dense, comment-free point-free concatenative notation with file-local numbered `[plumb]` wiring helpers such as `~1` and long single-line definitions up to `1,682–5,288` characters; we therefore report both non-blank line counts and syntactic token counts below.)*
+
+### Rung 1 — Floating & Tipping Balance (`hydrostatics.lam`, 46 SLOC / 876 tokens)
 - **Physical question:** Before the boat starts moving, how deep does it sink into the water, and how much does its bow tip up or down when wind heels it sideways?
 - **How it works in plain English:** Pure 3D geometry + Archimedes' principle. We slice the curved 3D hull into cross-sections, clip them against a tilted waterplane, and run a nested root-finder that balances upward buoyancy against downward weight and pitching torque across thousands of heel angles simultaneously.
 
-### Rung 2 — Wave-Making Drag & "Noise-Cancelling" Hulls (`kochin.lam`, 51 lines + `kochin_ad.lam`, 0 manual AD lines)
+### Rung 2 — Wave-Making Drag & "Noise-Cancelling" Hulls (`kochin.lam`, 51 SLOC / 1,029 tokens + `kochin_ad.lam`, 155 SLOC / 2,986 tokens, 0 manual AD lines)
 - **Physical question:** Even if water had *zero* friction, why does a moving boat still feel strong drag—and how should we reshape the hull and underwater wing to cancel it?
 - **How it works in plain English:** A moving hull continuously pushes water aside, radiating energy away in Lord Kelvin's famous **$19.47^\circ$ V-shaped wake** of surface gravity waves (*Kochin / Havelock wave theory*). By placing a lifting wing underwater beneath the hull, the wing's wave trough can destructively interfere with the hull's wave crest—**like noise-cancelling headphones for ocean waves**.
-- **Why reverse-mode AD matters:** A 3D curved-panel boat mesh has **3,072 corner coordinates** (`x, y, z`). Testing each coordinate nudge forward one by one takes over a thousand runs (`7.7–15.3 seconds` on 8 CPU cores). Running Laminate's auto-generated reverse-mode adjoint (`./lam grad`) propagates wave-drag sensitivity *backwards* to **all 3,072 coordinates in a single `10.1 ms` GPU pass**, letting an optimizer reshape the hull to cut wave drag by **28.4%** while keeping interior hull volume identical.
+- **Why reverse-mode AD matters (algorithmic + GPU speedup):** A 3D curved-panel boat mesh has **3,072 corner coordinates** (`x, y, z`). Evaluating 3 coordinates at a time via forward-mode `Dual3` AD (as in the external `Chine` Swift codebase, not bundled in this repo) requires **`1,024` forward passes** (`7.71–15.28 seconds` on 8 CPU cores). Laminate's auto-generated reverse-mode adjoint (`./lam grad`) propagates wave-drag sensitivity *backwards* to **all 3,072 coordinates in a single reverse pass**—taking `105.3 ms` on 1 CPU core in C99 (`73×–145×` algorithmic + CPU speedup) and **`10.1 ms` on the M1 GPU** (`10.4×` GPU speedup over 1-core C99; `763×–1,512×` combined speedup over `1,024`-pass CPU forward AD), letting L-BFGS reshape the hull to cut wave drag by **28.4%** at constant displaced volume.
 
-### Rung 3 — Underwater Turbulence, Boundary Layers & Wing Stall (`urans.lam`, 63 lines)
+### Rung 3 — Underwater Turbulence, Boundary Layers & Wing Stall (`urans.lam`, 63 SLOC / 1,448 tokens)
 - **Physical question:** Real water *does* have friction. When the underwater wing pitches up steeply ($14^\circ$) at high speed (Reynolds number $Re = 1{,}000{,}000$), does the flow stay attached or tear away into a turbulent stall?
 - **How it works in plain English:** At $Re = 10^6$, smooth flow shatters into microscopic swirling eddies far too small to resolve directly without a supercomputer. Industrial aerodynamics and marine CFD solve **URANS** (*Unsteady Reynolds-Averaged Navier–Stokes*):
   - **Bulk 3D fluid motion (`D3Q19` Lattice–Boltzmann):** Instead of solving differential equations directly, each 3D grid cell tracks packets of fluid streaming to its **18 nearest neighbors** (plus rest) and colliding every step.
   - **Turbulent mixing (`Spalart–Allmaras`):** Alongside the fluid, a coupled 3D transport equation tracks "eddy viscosity"—the aerospace industry's standard one-equation model for how sub-grid turbulence thickens boundary layers, triggers suction-side stall, and rolls up twin tornado-like wingtip vortices.
 
-### Rung 4 — Violently Sloshing Air & Water Together (`vof3d.lam`, 36 lines + `interfoam.lam`, 89 lines)
-- **Physical question:** What happens right at the violent air–water boundary when a wall of water slams into deck cargo (*dam break*), a shallow hydrofoil throws up a steep **$43^\circ$ breaking wave**, or atmospheric air gets sucked down a yawed strut onto the underwater wing (*ventilation*, suddenly collapsing lift by 46%)?
+### Rung 4 — Violently Sloshing Air & Water Together (`vof3d.lam`, 36 SLOC / 1,122 tokens + `interfoam.lam`, 89 SLOC / 2,501 tokens)
+- **Physical question:** What happens right at the violent air–water boundary when a wall of water slams into deck cargo (*dam break*), when operating a hydrofoil at shallow submergence ($h/C: 0.75 \to 0.28$) throws up a steep **$42.8^\circ$ breaking wave** and **drops lift by 45.8%**, or when atmospheric air gets sucked down a yawed surface-piercing strut (*ventilation*, forming a `90–130 mm` subsurface air pocket)?
 - **Why this is the "final boss" of marine CFD (modeled on OpenFOAM's `interFoam`):**
   1. **The 833-to-1 Weight Cliff:** Water (`1,000 kg/m³`) is **833 times heavier** than air (`1.2 kg/m³`) across a paper-thin surface. Naive pressure solvers generate fake hurricane-speed air currents over calm water; `interfoam.lam` uses *balanced-force hydrostatic-shifted pressure* (`p_rgh`) so calm water produces exact zero spurious motion.
-  2. **Water Cannot Be Squeezed (Global Pressure Coupling):** Because water is incompressible, pushing fluid in one cell instantaneously pushes fluid across the whole tank. Every single time step runs **12 to 22 coupled 3D Pressure-Poisson sweeps** across the entire grid so velocity remains divergence-free.
+  2. **Water Cannot Be Squeezed (Global Pressure Coupling):** Because water is incompressible, pushing fluid in one cell instantaneously pushes fluid across the whole tank. Every single time step runs **12 to 20 coupled 3D Pressure-Poisson sweeps** across the entire grid so velocity remains divergence-free.
   3. **Keeping Water From Blurring Into Fog (Volume-of-Fluid / VOF):** Each 3D cell stores its water fraction $\alpha \in [0, 1]$ (`1` = pure water, `0` = pure air). Standard fluid schemes smear that sharp jump across **6 to 16 grid cells** within seconds—turning splashing water into grey fog! Laminate implements **2-Pass Zalesak-MULES** flux limiting coupled with **3D CICSAM** interface sharpening, holding the water–air surface inside **0.64–0.66 of a single grid cell** while conserving water volume to parts per million.
 
 ---
 
 ## 2. How to Read the Speed & Quality Numbers
 
-All benchmarks below were measured on **one fanless 2020 base Apple M1 laptop** (8-core integrated GPU, `68.25 GB/s` unified memory bandwidth—not a server GPU cluster).
+All benchmarks below were measured on **one fanless 2020 base Apple M1 laptop** (8-core integrated GPU, `68.25 GB/s` unified DRAM bandwidth—not a server GPU cluster). *(External `Chine` Swift + GCD + Apple MLX numbers were measured on the same M1 machine against the external `Chine` codebase, which is not bundled in this repository.)*
 
 ### Decoding Speed
 - **Plain Wall-Clock Time:**
-  - Full 3D hydrofoil-craft wave resistance + 4,096-point 2D Kelvin wake: **`1.80 milliseconds`** (`555` full 3D hull evaluations/sec; **`8.4×–10.6×` faster** than `Chine`'s 769-line Swift + GCD + Apple MLX GPU engine).
-  - Exact wave-drag gradient across all **3,072** 3D mesh coordinates: **`10.10 milliseconds`** (**`763×–1,512×` faster** than `Chine`'s 2,144-line 8-core Swift forward-mode `Dual3` engine at `7.71–15.28 seconds`).
+  - Full 3D hydrofoil-craft wave resistance + 4,096-point 2D Kelvin wake: **`1.80 milliseconds`** (`555` full 3D hull evaluations/sec; **`8.4×–10.6×` faster** than `Chine`'s 769-SLOC / 6,332-token Swift + GCD + Apple MLX GPU engine).
+  - Exact wave-drag gradient across all **3,072** 3D mesh coordinates: **`10.10 milliseconds`** on Metal GPU (`105.3 ms` on 1-core C99; **`10.4×` GPU hardware speedup**, and **`763×–1,512×` faster** than `Chine`'s `1,024`-pass 8-core Swift forward-mode `Dual3` run at `7.71–15.28 seconds`).
   - `221,184`-cell (`4.42M` variables) 3D turbulent hydrofoil flow (`1,800` steps): **`1.24 seconds`** (`0.69 ms`/step).
-  - `102,400`-cell 3D dam-break tank (`480` physical steps = `8,160` full 3D GPU sweeps simulating `0.72 s` of physical splashing): **`0.81 seconds`**—nearly real time on an integrated laptop GPU!
-  - **`1,105,920`-cell** (`11.1M` floats, `2.0 cm` mesh) 3D breaking-wave & strut-ventilation towing tank (`9,120` 3D GPU sweeps): **`~29 seconds`**.
-- **Hardware Roofline (`79.2%–84.1%` of Physical Silicon Ceiling):**
-  - 3D grid CFD is limited by memory bandwidth (moving gigabytes of 3D cell states between RAM and GPU registers every step). Out of the base M1's `68.25 GB/s` physical wire limit, Laminate's compiled `.metal` shaders sustain **`54.05 GB/s` (`79.2%`)** on turbulent LBM-URANS and **`57.4 GB/s` (`84.1%`)** on two-phase `interFoam`—within ~16–20% of the theoretical maximum of the hardware.
-- **`MLUPS` / `MDUPS` / `GDUPS`:**
-  - `1 MLUPS` or `1 MDUPS` = **1 million 3D grid-cell kernel updates per second**.
-  - **`1.03 GDUPS` (`1,027.39 MDUPS`)** on two-phase `interFoam` means the M1 GPU updates over **one billion 10-variable 3D fluid cells every second** (**`16.6×–34.6×` faster** than single-core `-O3` vectorized C99).
+  - `102,400`-cell 3D dam-break tank (`480` physical steps = `8,160` full 3D GPU kernel dispatches simulating `0.72 s` of physical splashing): **`0.81 seconds`** (`1.69 ms`/step).
+  - **`1,105,920`-cell** (`11.1M` floats, `2.0 cm` mesh) 3D breaking-wave & strut-ventilation towing tank (`10,080` 3D GPU dispatches): **`~29 seconds`**.
+- **Effective Logical Buffer Bandwidth Across Grid Scales (`44.8%–84.1%` on DRAM-Resident Grids):**
+  - Counting strict logical buffer traffic (`bytes_read + bytes_written` per kernel dispatch divided by GPU time) relative to the base M1's `68.25 GB/s` unified DRAM bandwidth shows how cache residency and stencil halo gathers affect throughput across problem sizes:
 
-### Decoding Physics Quality (How We Know It Isn't a Fast Cartoon)
-1. **Laboratory Wave-Tank Gauge Validation:**
-   - Matches **Martin & Moyce (1952)** experimental dam-break surge-front kinematics.
-   - Matches **MARIN / Kleefsman et al. (2005)** physical 3D wave-tank water-height probes (`H4`, `H2`) and front-face box slamming pressure transducer (`P1`: **`8.16 kPa`** simulated impact peak vs. **`8.4 kPa`** physical lab gauge—within **3%**!).
+| Solver & 3D Run | Grid Cells (Buffer Size) | Logical R+W Bandwidth | Share of `68.25 GB/s` M1 DRAM | Memory Regime |
+|---|---:|---:|---:|---|
+| `interfoam.lam` Dam-Break | `102,400` (`4.1 MB`/buf) | `82.19 GB/s` | `120.4%` | Partially System-Level-Cache resident across 17 ping-pong dispatches |
+| `interfoam.lam` Towing Tank | `221,184` (`8.8 MB`/buf) | `57.37 GB/s` | **`84.1%`** | DRAM-resident streaming |
+| `urans.lam` D3Q19 + SA | `221,184` (`17.7 MB`/buf) | `54.05 GB/s` | **`79.2%`** | DRAM-resident 19-neighbor LBM streaming |
+| `interfoam.lam` MARIN Tank | `573,440` (`22.9 MB`/buf) | `34.66 GB/s` | **`50.8%`** | Larger 3D stride halo misses (`56 × 64` cross-section) |
+| `interfoam.lam` Foil Breaking | `1,105,920` (`44.2 MB`/buf) | `30.57 GB/s` | **`44.8%`** | Full DRAM streaming (`88.5 MB` ping-pong working set) |
+
+- **`MCUPS` (Physical Time-Steps/s) vs. `MDUPS` / `GDUPS` (Kernel Dispatches/s):**
+  - `1 MDUPS` (or `MLUPS` for single-kernel LBM) = **1 million sub-kernel cell dispatches per second**, whereas `1 MCUPS` = **1 million complete physical multi-stage cell time-steps per second**.
+  - On the `102,400`-cell dam-break, each physical time step executes **17 sub-kernel dispatches** (momentum + Poisson RHS + `12` `p_rgh` sweeps + `2×2`-pass VOF + velocity projection), so **`1.03 GDUPS` (`1,027.39 MDUPS`)** corresponds to **`60.43 MCUPS`** (`60.43 million` complete 17-stage cell time-steps/sec, **`30.7×` faster** than single-core `-O3` C99 at `1.97 MCUPS`).
+
+### Decoding Physics Quality (Validation & Honest Limitations)
+1. **Laboratory Wave-Tank Gauge Comparisons ( Agreements & Fixed-Sweep Discrepancies ):**
+   - **Martin & Moyce (1952):** Coarse `102k`-cell dam-break surge-front kinematics $X_{\text{front}}/a(T^*)$ closely track the classical experimental surge data.
+   - **MARIN / Kleefsman et al. (2005) (`573,440` cells, `2,000` steps):**
+     - *Surge timing (`H2`, `x = 2.228 m` upstream of box):* Dry until surge arrival at **`t = 0.425 s`** (`0.063 m` sim vs. `0.075 m` digitized lab curve at `0.42 s`), reaching **`0.153 m`** at `t = 0.875 s` (`0.165 m` exp) and `0.200 m` reflected peak (`0.270 m` exp).
+     - *Box slamming pressure (`P1`, `x = 2.395 m, z = 0.021 m`):* Captures impact arrival right after `0.425 s` and qualitative impact-spike-to-stagnation-plateau decay, but **overshoots** the digitized Kleefsman et al. (2005) pressure trace (**`8.485 kPa`** simulated peak at `0.475 s` and `4.61 -> 3.25 kPa` post-impact plateau vs. **`4.45 kPa`** peak at `0.43 s` and `2.3 -> 1.4 kPa` plateau in the digitized reference).
+     - *Reservoir drawdown (`H4`, `x = 0.582 m`) & velocity clamp:* Drains slower than the lab reservoir (`0.335 m` sim vs. `0.185 m` exp at `t = 0.80 s`; `0.230 m` sim vs. `0.112 m` exp at `t = 1.20 s`). This reflects two deliberate simplifications in 89-line `interfoam.lam`: using a fixed `20` Heavy-Ball damped-Jacobi `p_rgh` sweeps/step (rather than full multigrid convergence) and an explicit **`±7.5 m/s` per-component velocity limiter** in `@if5_vel_correct` (which saturates peak splash speed at $7.5\sqrt{3} = 12.99\text{ m/s}$ from `t = 0.65 s` onward).
 2. **Sub-Cell Water–Air Sharpness (`0.64–0.66` Grid Cells):**
-   - On the `2,097,152`-cell ($128^3$) **3D LeVeque (1996) swirling-sphere torture test** (which stretches a sphere into a thin 3D spiral sheet and reverses flow back to $t = T$), naive Donor Upwind smears the surface across **`16.30` cells (`85.00%` shape error)** and 2nd-order Van Leer TVD smears it across **`5.88` cells (`26.07%` error)**. Laminate's 36-line 3D CICSAM-MULES solver recovers the sphere at **`0.64`-cell thickness** and **`4.32%` shape error (`19.7×` more accurate than Upwind)**, and resolves **`42.8°` steep breaking hydrofoil waves** at **`0.66`-cell** sharpness (`2.72×` sharper than unsharpened TVD).
+   - On the `2,097,152`-cell ($128^3$) **3D LeVeque (1996) swirling-sphere torture test** (which stretches a sphere into a thin 3D spiral sheet and reverses flow back to $t = T$), naive Donor Upwind smears the surface across **`16.30` cells (`85.00%` shape error)** and 2nd-order Van Leer TVD smears it across **`5.88` cells (`26.07%` error)**. Laminate's 3D CICSAM-MULES solver (`vof3d.lam`) recovers the sphere at **`0.64`-cell thickness** and **`4.32%` shape error (`19.7×` more accurate than Upwind)**, and resolves **`42.8°` steep breaking hydrofoil waves** at **`0.66`-cell** sharpness (`2.72×` sharper than unsharpened TVD).
 3. **Strict Conservation Laws:**
-   - Two-phase water volume conserved to **`0.0002%–0.054%`** across up to **`54,000` GPU dispatches (`30.97 billion` cell updates)**; pressure projection drives discrete divergence to **`8.88e-11`**; hull optimization preserves displaced volume to **`6.7e-16 m³`**.
-4. **64-Bit Oracle & CPU/GPU Trajectory Parity:**
-   - Wave drag matches a 64-bit double-precision reference to **`3.49e-7`** (`40.192662 N` vs. `40.192648 N`); all 3,072 AD vertex derivatives match 64-bit central finite differences to **`2.55e-7`**; multi-step 3D C99 vs. Metal GPU trajectories agree to **`4.17e-7`**.
+   - Two-phase water volume conserved to **`0.0002%–0.054%`** across up to **`54,000` GPU dispatches (`30.97 billion` cell dispatches)**; single-cell test fixtures verify discrete flux divergence to **`8.88e-11`**; hull optimization preserves displaced volume to **`6.7e-16 m³`**.
+4. **64-Bit Oracles & All-Fields CPU/GPU Trajectory Parity:**
+   - *Wave drag (`R_W`):* `kochin.lam` Metal GPU spectrum gives **`40.192662 N`** vs. external `Chine` `f64` **`40.192648 N`** (**`3.49e-7`** rel. diff); `kochin_ad.lam` `@ad1` Metal GPU gives **`40.192645 N`** vs. standalone Python `f64` **`40.192671 N`** (**`6.38e-7`** rel. diff).
+   - *AD gradients:* **9 stratified 3D vertex coordinates** cross-checked against 64-bit central finite differences agree to **`2.55e-7`**, while C99 vs. Metal GPU parity across **all `3,072` vertex partials** is **`9.54e-7 N/m`**.
+   - *Multi-step 3D C99 vs. Metal GPU parity:* **`4.17e-7`** across all `4.42M` floats in 25-step `urans.lam`. In two-phase `interfoam.lam`, VOF water-fraction `alpha` agrees to **`4.17e-7`–`4.77e-6`** (`102k`/`221k`, 255–340 dispatches) and **`8.34e-7`** (`573k` MARIN / `1.11M` ventilation, 105–270 dispatches), while the maximum difference across **all 10 fields** (dominated by unnormalized pressure `p_rgh` in Pascals, where peak pressures reach `~8,485 Pa`) is **`0.0094`–`0.0151`** on `102k`/`221k` and **`1.0 Pa`** on `573k`/`1.11M`.
 
 ---
 
 ## 3. Master Speed & Physics-Quality Scorecard (Apple M1)
 
-| Experiment & Physical Regime | Laminate Source | Problem Scale | Apple M1 Speed & Hardware Roofline | Verified Physics Quality & Lab Proof |
+| Experiment & Physical Regime | Laminate Source | Problem Scale | Apple M1 Speed & Bandwidth | Verified Physics Quality & Trade-Offs |
 |---|---:|---|---|---|
-| **1. 2-DOF Free-Trim Boat Hydrostatics**<br>([`hydrostatics.lam`](../lam_hydro/hydrostatics.lam) · [`RESULTS.md`](../lam_hydro/RESULTS.md)) | **46 SLOC** | `4,096` heel/displacement solves × nested root-finder | **`1.25 ms` batch (`3.28M` 2-DOF solves/s GPU; `65×` 1-core C99)** | **`1.15e-6` max error** vs. analytical wall-sided barge & 64-bit polygon oracle |
-| **2. 3D Curved-Panel Wave Drag & Kelvin Wake**<br>([`kochin.lam`](../lam_kochin/kochin.lam) · [`RESULTS.md`](../lam_kochin/RESULTS.md)) | **51 SLOC** | `256` curved 3D panels (`2,304` GL nodes) + `32` wakes × `1,024` modes × `4,096` wake pts | **`1.80 ms` GPU (`8.4×–10.6×` faster than `Chine` Swift+MLX; `25.2×` Kelvin wake at `6.89B` phasors/s; `11.7×` 1-core C99 quadrature)** | **`3.49e-7` $R_W$ rel. error** (`40.1927 N` vs. `f64`); `4.89e-9 m` RMS wake parity; exact $19.47^\circ$ Kelvin cusp |
-| **3. Reverse-Mode 3D Hull Shape Optimization**<br>([`kochin_ad.lam`](../lam_ad/kochin_ad.lam) · [`RESULTS.md`](../lam_ad/RESULTS.md)) | **0 manual AD**<br>(`155` SLOC gen.) | All **`3,072`** 3D quad vertex partials × `1,024` wave modes | **`10.10 ms` GPU (`763×–1,512×` faster than `Chine`'s `7.71–15.28 s` 8-core Swift `Dual3`)** | **`2.55e-7` vs. `f64` finite differences**; L-BFGS cuts wave drag **`-28.35%`** (`40.19 -> 28.80 N`) at exact volume (`6.7e-16 m³`) |
-| **4. 3D `D3Q19` LBM + Spalart–Allmaras URANS**<br>([`urans.lam`](../lam_urans/urans.lam) · [`RESULTS.md`](../lam_urans/RESULTS.md)) | **63 SLOC** | `221,184` cells (`4.42M` DOFs/step), $\alpha=14^\circ$ NACA-4415 foil + T-strut, $Re=10^6$ | **`0.69 ms`/step (`1,800` steps in `1.24 s` = `321.71 MLUPS`; `54.05 GB/s` = `79.2%` M1 roofline; `16.6×` C99)** | **`4.17e-7` 25-step C99/Metal parity**; mass drift `< 0.030%`; captures suction stall & twin wingtip vortices |
-| **5. 3D 5-Scheme VOF Interface Engine**<br>([`vof3d.lam`](../lam_vof/vof3d.lam) · [`RESULTS.md`](../lam_vof/RESULTS.md)) | **36 SLOC** | 3D LeVeque swirling sphere: $64^3 \to 96^3 \to 128^3 =$ **`2,097,152` cells** (`8.05B` updates) | **`235.1 MDUPS` at $128^3$ (`34.6×` 1-core C99)**; `0` bytes per-thread stack spill | **`4.32%` rel. $L_1$ error** (**`19.7× <` Upwind**'s `85.0%`); **`0.64`-cell** interface thickness; `dV/V0 = -1.9e-6` |
-| **6. 3D Two-Phase 833:1 `interFoam` CFD**<br>([`interfoam.lam`](../lam_interfoam/interfoam.lam) · [`RESULTS.md`](../lam_interfoam/RESULTS.md)) | **89 SLOC** | `102k` dam-break · `221k` towing · **`573k` MARIN** (`30.97B` updates) · **`1.11M`-cell** breaking/ventilation | **`1.03 GDUPS`** dam-break (`0.81 s`, `30.7×` CPU); **`84.1%` M1 roofline** (`57.4 GB/s`) towing; **`382–433 MDUPS`** at `0.57–1.11M` cells | Matches **Martin & Moyce** + **MARIN `H4`/`H2`/`P1`** (`8.16` vs. `8.4 kPa`); **`0.66`-cell** `42.8°` breaking wave & `-45.8%` shallow lift loss |
+| **1. 2-DOF Free-Trim Boat Hydrostatics**<br>([`hydrostatics.lam`](../lam_hydro/hydrostatics.lam) · [`RESULTS.md`](../lam_hydro/RESULTS.md)) | **46 SLOC**<br>(`876` tokens) | `4,096` heel/displacement solves × nested root-finder | **`1.25 ms` batch (`3.28M` 2-DOF solves/s GPU; `65×` 1-core C99)** | **`1.15e-6` max error** vs. analytical wall-sided barge & 64-bit polygon oracle |
+| **2. 3D Curved-Panel Wave Drag & Kelvin Wake**<br>([`kochin.lam`](../lam_kochin/kochin.lam) · [`RESULTS.md`](../lam_kochin/RESULTS.md)) | **51 SLOC**<br>(`1,029` tokens) | `256` curved 3D panels (`2,304` GL nodes) + `32` wakes × `1,024` modes × `4,096` wake pts | **`1.80 ms` GPU (`8.4×–10.6×` vs. external `Chine` Swift+MLX; `25.2×` wake at `6.89B` phasors/s; `11.7×` 1-core C99 `k1`)** | **`3.49e-7` $R_W$ rel. diff** (`40.192662 N` vs. `Chine` `f64` `40.192648 N`); `4.89e-9 m` RMS wake parity; $19.47^\circ$ Kelvin cusp |
+| **3. Reverse-Mode 3D Hull Shape Optimization**<br>([`kochin_ad.lam`](../lam_ad/kochin_ad.lam) · [`RESULTS.md`](../lam_ad/RESULTS.md)) | **0 manual AD**<br>(`155` SLOC / `2,986` tok) | All **`3,072`** 3D quad vertex partials × `1,024` wave modes | **`10.10 ms` GPU (`10.4×` 1-core C99 at `105.3 ms`; `763×–1,512×` vs. `1,024`-pass CPU forward `Dual3`)** | **`2.55e-7` vs. `f64` FD** (9 sampled DOFs) & `9.54e-7` C/GPU parity (all `3,072`); cuts $R_W$ **`-28.35%`** at constant volume |
+| **4. 3D `D3Q19` LBM + Spalart–Allmaras URANS**<br>([`urans.lam`](../lam_urans/urans.lam) · [`RESULTS.md`](../lam_urans/RESULTS.md)) | **63 SLOC**<br>(`1,448` tokens) | `221,184` cells (`4.42M` DOFs/step), $\alpha=14^\circ$ NACA-4415 foil + T-strut, $Re=10^6$ | **`0.69 ms`/step (`1,800` steps in `1.24 s` = `321.71 MLUPS`; `54.05 GB/s` = `79.2%` M1 DRAM BW; `16.6×` C99)** | **`4.17e-7` 25-step C99/Metal parity** (all `4.42M` floats); mass drift `< 0.030%`; suction stall & twin wingtip vortices |
+| **5. 3D 5-Scheme VOF Interface Engine**<br>([`vof3d.lam`](../lam_vof/vof3d.lam) · [`RESULTS.md`](../lam_vof/RESULTS.md)) | **36 SLOC**<br>(`1,122` tokens) | 3D LeVeque swirling sphere: $64^3 \to 96^3 \to 128^3 =$ **`2,097,152` cells** (`8.05B` dispatches) | **`235.1 MDUPS` (`117.6 MCUPS` / sub-step) at $128^3$ (`34.6×` 1-core C99)**; `0` bytes per-thread stack spill | **`4.32%` rel. $L_1$ error** (**`19.7× <` Upwind**'s `85.0%`); **`0.64`-cell** interface thickness; `dV/V0 = -1.9e-6`; `3.17e-5` $\alpha$ parity |
+| **6. 3D Two-Phase 833:1 `interFoam` CFD**<br>([`interfoam.lam`](../lam_interfoam/interfoam.lam) · [`RESULTS.md`](../lam_interfoam/RESULTS.md)) | **89 SLOC**<br>(`2,501` tokens) | `102k` dam-break · `221k` towing · **`573k` MARIN** · **`1.11M`-cell** breaking/ventilation | **`60.4 MCUPS`** (`1.03 GDUPS`, `0.81 s`) at `102k`; **`30.6–57.4 GB/s` (`45%–84%` DRAM BW)** at `0.22–1.11M` (`16.1–42.2 MCUPS`) | Matches **Martin & Moyce** + **MARIN `H2` arrival** (`P1` `8.49` vs. `4.45 kPa` digitized, slower `H4`); **`0.66`-cell** `42.8°` wave & `-45.8%` shallow-$h/C$ lift drop |
 
 ---
 
@@ -121,12 +137,13 @@ Speed on structured grids is not a free lunch—OpenFOAM pays its `lduMatrix` in
 Every `.lam` solver has a deterministic verification suite (`problems.json`), pre-emitted Apple Metal compute shader (`generated_*.metal`), and detailed engineering writeup (`RESULTS.md`):
 
 ```bash
-# Run fast compiled-C99 + static Metal shape verification on any CFD corpus:
-./lam check -corpus lam_kochin/kochin.lam       -problems lam_kochin/problems.json       -all -backend c
-./lam check -corpus lam_ad/kochin_ad.lam        -problems lam_ad/problems.json           -all -backend c
-./lam check -corpus lam_urans/urans.lam         -problems lam_urans/problems.json        -all -backend c
-./lam check -corpus lam_vof/vof3d.lam           -problems lam_vof/problems.json          -all -backend c
-./lam check -corpus lam_interfoam/interfoam.lam -problems lam_interfoam/problems.json    -all -backend c
+# Run dual-backend (VM + IEEE C99 -O3 + VM-vs-C parity + static Metal shape) verification on all corpora:
+./lam check -corpus lam_hydro/hydrostatics.lam  -problems lam_hydro/problems.json        -all -backend both
+./lam check -corpus lam_kochin/kochin.lam       -problems lam_kochin/problems.json       -all -backend both
+./lam check -corpus lam_ad/kochin_ad.lam        -problems lam_ad/problems.json           -all -backend both
+./lam check -corpus lam_urans/urans.lam         -problems lam_urans/problems.json        -all -backend both
+./lam check -corpus lam_vof/vof3d.lam           -problems lam_vof/problems.json          -all -backend both
+./lam check -corpus lam_interfoam/interfoam.lam -problems lam_interfoam/problems.json    -all -backend both
 
 # Inspect static sigil/compute cost + dynamic hardware ops/cell (W_dyn):
 ./lam stats -corpus lam_interfoam/interfoam.lam -problems lam_interfoam/problems.json

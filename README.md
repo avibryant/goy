@@ -1,8 +1,8 @@
 # Laminate — Agent-Native Concatenative Array Language & Symbolic GPU Compiler
 
-**Laminate** (`.lam`, CLI `./lam`) is a 34-primitive point-free concatenative array language and symbolic pull-array compiler targeting **vectorized C99** and **Apple Metal GPU compute shaders**, designed so both human engineers and LLM agents can author, verify, differentiate, and fuse high-performance numerical kernels in **36–90 lines of readable code**.
+**Laminate** (`.lam`, CLI `./lam`) is a 34-primitive point-free concatenative array language and symbolic pull-array compiler targeting **vectorized C99** and **Apple Metal GPU compute shaders**, designed so engineers and LLM coding agents can author, verify, differentiate, and fuse numerical kernels in **compact, dense point-free corpora (`876–2,501` tokens across `36–89` non-blank lines)**.
 
-Named as a marine-composite counterpart to `Chine`, **Laminate** treats each acyclic dictionary word (`: name body... ;`) as a zero-cost combinator **ply** and each multi-stage PDE schedule (`./lam pipeline -schedule ...`) as a **layup schedule**—curing the entire stack at compile time into monolithic, zero-void Metal compute shaders.
+Named as a marine-composite counterpart to `Chine` (an external Swift/MLX hydrodynamics codebase used as a benchmark reference), **Laminate** treats each acyclic dictionary word (`: name body... ;`) as a zero-cost combinator **ply** and each multi-stage PDE schedule (`./lam pipeline -schedule ...`) as a **layup schedule**—curing the entire stack at compile time into monolithic Metal compute shaders and vectorized C99 loops.
 
 ### Documentation Split
 1. **Part I — Language, Symbolic Compiler, Reverse-Mode AD & Agent `W_dyn` Pipeline:**
@@ -28,20 +28,24 @@ Named as a marine-composite counterpart to `Chine`, **Laminate** treats each acy
 | `.` | `(a, b) -- a b` | Unpack a pair onto the stack | `0` SSA ops |
 | `'` | `a [Q] -- [a Q]` | Curry: capture value `a` onto quotation `Q` | `0` SSA ops (compile-time quotation capture) |
 
-- **Compiler-enforced two-tier naming (`[plumb]` vs. `[comp]`):** Words built solely from routing sigils (`[plumb]`) **must** use sigils + digits only (`~^`, `._`, `..`, `~1`), visually separating zero-SSA register wiring from compute-bearing words (`[comp]`, e.g. `lerp`, `cis`, `c_mul`), which **must** contain at least one ASCII letter.
+- **Compiler-enforced two-tier naming (`[plumb]` vs. `[comp]`):** Words built solely from routing sigils (`[plumb]`) **must** use sigils + digits only (`~^`, `._`, `..`, `~1`), visually separating zero-SSA register wiring from compute-bearing words (`[comp]`, e.g. `lerp`, `cis`, `c_mul`), which **must** contain at least one ASCII letter. Numbered `[plumb]` helpers (such as `~1` or `~2`) are corpus-local wiring definitions rather than global stdlib names, so token count (`./lam stats` / `wc -w`) rather than line count is the primary measure of corpus size.
 
-### 2. Target-Aware Pull-Array SOAC Fusion (`C99` + `Apple Metal`)
-- **27 Compute & SOAC primitives:** Arithmetic (`+ - * / %`), transcendentals (`sin cos exp sqrt`), comparisons/logic/branchless MUX (`= < > not and or select`), structured control (`i branch while`), parallel Second-Order Array Combinators (`map zip reduce`), and zero-copy views (`rotate shift3d slice at length`).
+### 2. Target-Aware Pull-Array SOAC Fusion (`C99` + `Apple Metal`) & Kernel Buffer ABI
+- **27 Compute & SOAC primitives:** Arithmetic (`+ - * / %`), transcendentals (`sin cos exp sqrt`, with `sqrt` clamping tiny negative round-off in `[-1e-6, 0]` to `0` and trapping below `-1e-6` on VM and compiled C99), comparisons/logic/branchless MUX (`= < > not and or select`), structured control (`i branch while`, with `while` enforcing a `25,000,000`-iteration budget matching the VM), parallel Second-Order Array Combinators (`map zip reduce`), and zero-copy views (`rotate shift3d slice at length`).
 - **CPU L1 hoisting vs. GPU zero-spill streaming:** When lowering curried intermediate arrays, `TargetC` materializes shared lookup tables once in CPU L1 cache outside outer loops, whereas `TargetMetal` keeps arrays `> 64` floats lazy so GPU threads stream reductions directly in registers with **0 bytes of per-thread DRAM spill**.
 - **Multi-kernel GPU layup schedules (`./lam pipeline`):** Compiles multi-stage iterative schedules (`"stageA:1,stageB:20,stageC:1"`) into persistent device-resident `MTLBuffer` ping-pong pipelines with zero host round-trips.
+- **`float32` kernel buffer ABI (`±2^24` integer boundary precision):** Compiled C99 and Apple Metal entrypoints marshal all flattened input and output buffers (`in_buf`, `out_buf`) as IEEE-754 `float32`. Inside a kernel, `i32` arithmetic and loop/index expressions use full 32-bit signed integers, but integers crossing kernel input/output buffer boundaries are exact only up to **`±2^24` (`±16,777,216`)** and lose low-bit precision above that threshold.
 
 ### 3. Algebraic Source-to-Source Reverse-Mode AD (`./lam grad`)
-- **Differentiation by stack duality:** With no mutable variable aliasing or lexical environments, reverse-mode automatic differentiation is an exact word-by-word involution on concatenative programs:
+- **Differentiation by stack duality (on Laminate's static-control differentiable subset):** With no mutable variable aliasing or lexical environments, reverse-mode automatic differentiation acts as a word-by-word involution across linear and static-stencil compositions:
   $$(f\;g)^\dagger = g^\dagger\;f^\dagger,\quad \hat{}^\dagger = +,\quad +^\dagger = \hat{},\quad \_^\dagger = 0,\quad \sim^\dagger = \sim,\quad ,^\dagger = .,\quad ([Q]\;\backslash)^\dagger = [Q^\dagger]\;\backslash,\quad \mathrm{shift3d}(d)^\dagger = \mathrm{shift3d}(-d)$$
-- **Pure `.lam -> .lam` synthesis:** `./lam grad` defunctionalizes higher-order quotations and emits pure `.lam` VJP words using unboxed register-tuple tapes, which lower straight through `SymVal` SROA to zero-atomic Metal GPU adjoint shaders.
+- **Pure `.lam -> .lam` synthesis:** `./lam grad` defunctionalizes higher-order quotations (`'`, `\`, `i`) and emits pure `.lam` VJP words using unboxed register-tuple tapes, which lower straight through `SymVal` SROA to zero-atomic Metal GPU adjoint shaders. Passing `-write` appends generated words to the end of the `.lam` file without reformatting existing definitions or stripping comments.
+- **Supported vs. unsupported primitives in `./lam grad`:**
+  - *Supported:* All 7 routing sigils (`^ _ ~ \ , . '`), quotation unquoting (`i`), arithmetic and SFU ops (`+ - * / sin cos exp sqrt`), comparisons/logic and branchless `select`, parallel `map` and `zip`, **additive** `reduce` (where the accumulator update is additive in the accumulator, e.g. `acc + f(elem)` over scalars, tuples, or fixed-size arrays), and static views/queries (`rotate`, `shift3d`, `length`).
+  - *Unsupported (rejected with explicit diagnostics):* Data-dependent gather/sub-slicing (`at`, `slice`), divergent control flow (`branch`, `while`), integer modulo (`%`), and **non-additive** `reduce` (e.g. multiplicative folds `1.0 [ * ] reduce`). Use `select` for piecewise-differentiable expressions and `rotate`/`shift3d` for static stencil shifts.
 
-### 4. Agent-Native Verification & Hardware-Aligned `W_dyn` Feedback
-- **Millisecond deterministic gate (`./lam check`):** Rejects cycles, enforces `[plumb]`/`[comp]` naming, verifies static GPU tensor shapes, and checks float test fixtures in milliseconds before native compilation.
+### 4. Agent-Native Dual-Backend Verification & Hardware-Aligned `W_dyn` Feedback
+- **Dual-backend parity gate (`./lam check -backend vm|c|both`):** Rejects cycles, enforces `[plumb]`/`[comp]` naming, verifies static C99 and Metal GPU tensor shapes, and checks float test fixtures. With `-backend both`, `lam check` runs both the VM and IEEE-compliant compiled C99 (`clang -O3`, without `-ffast-math`), checks both against expected outputs, and directly verifies VM vs. compiled-C99 agreement to `1e-5`.
 - **Portable static + dynamic cost ledger (`./lam stats -problems`):** Separates near-free routing sigils (`0.05` plumbing weight) from VM-instrumented dynamic hardware op counts per primary item (`W_dyn`: `ALU = 1.0`, `at = 1.5`, `SFU [/ % sqrt exp sin cos] = 4.0`, `while = +2.0/trip`), giving LLM agents immediate algorithmic feedback to hoist loop-invariant work and eliminate divisions/transcendentals without noisy GPU timers.
 
 ---
@@ -56,8 +60,8 @@ go build -buildvcs=false -o lam ./cmd/lam
 # 1. List the 34 primitives (7 routing sigils + 27 compute/SOAC primitives)
 ./lam primitives
 
-# 2. Verify acyclic DAG, sigil naming, static GPU shapes, and test fixtures (VM or compiled C99)
-./lam check -corpus lam_kochin/kochin.lam -problems lam_kochin/problems.json -all -backend c
+# 2. Verify acyclic DAG, sigil naming, static GPU shapes, and VM + compiled-C99 parity (-backend both)
+./lam check -corpus lam_kochin/kochin.lam -problems lam_kochin/problems.json -all -backend both
 
 # 3. Profile static ledger (L_compute + L_plumbing) and dynamic op cost (W_dyn)
 ./lam stats -corpus lam_kochin/kochin.lam -problems lam_kochin/problems.json
@@ -78,11 +82,15 @@ python3 scripts/build_gh_pages.py
 
 ## Summary of 3D Hydrodynamics & CFD Stress-Tests ([Full Plain-English Guide & Scorecard → `docs/CFD.md`](docs/CFD.md))
 
-To test how far 36–89 lines of Laminate scale on real 3D physics, we built six progressive solvers benchmarked on a fanless Apple M1 laptop—achieving **`8.4×–25.2×`** speedups over Swift + Apple MLX GPU, **`763×–1,512×`** faster 3D reverse-mode mesh gradients (`0` manual AD lines, cutting hull wave drag **`-28.4%`**), **`79%–84%`** of the M1's physical memory-bandwidth roofline (up to **`1.03 billion`** 3D two-phase cell updates/sec), **`0.64`-cell** water–air interface sharpness on $128^3 = 2.10\text{M}$ cells, and direct agreement with **Martin & Moyce** and **MARIN** laboratory wave-tank sensors. See **[`docs/CFD.md`](docs/CFD.md)** and **[`docs/cfd.html`](docs/cfd.html)** for the plain-English introduction, speed/quality breakdown, and interactive visualizations.
+To test how far compact point-free Laminate specifications (`876–2,501` tokens / `36–89` non-blank lines across primal solvers; `2,986` tokens / `155` lines for primal + auto-generated adjoints) scale on 3D physics, we built six progressive solvers benchmarked on a fanless Apple M1 laptop:
+- **`8.4×–25.2×` faster** 3D wave resistance & 2D Kelvin wakes than the external `Chine` Swift + GCD + Apple MLX reference (`1.80 ms` vs. `18.95 ms`).
+- **`10.10 ms` 3D mesh wave-drag gradients** across all `3,072` vertex partials (`0` manual AD lines, cutting hull wave drag **`-28.4%`**; **`10.4×` faster** than 1-core C99 reverse AD at `105.3 ms`, and **`763×–1,512×` faster** than `Chine`'s `1,024`-pass 8-core CPU forward-mode `Dual3` baseline due to single-pass reverse-mode AD + GPU execution).
+- **`30.6–57.4 GB/s` (`45%–84%` of the M1's `68.25 GB/s` DRAM bandwidth)** effective logical buffer throughput across `0.22M–1.11M`-cell 3D grids (and **`60.43M` full 17-stage cell time-steps/sec = `1.03 billion` sub-kernel cell dispatches/sec** on the cache-assisted `102k`-cell dam-break grid).
+- **`0.64`-cell** water–air interface sharpness on $128^3 = 2.10\text{M}$ cells (`19.7×` lower $L_1$ shape error than Donor Upwind), agreement with **Martin & Moyce (1952)** surge-front kinematics and **MARIN / Kleefsman et al. (2005)** `H2` wave-front arrival timing, alongside documented fixed-Jacobi/uniform-grid trade-offs on `P1` peak slamming pressure and `H4` drawdown. See **[`docs/CFD.md`](docs/CFD.md)** and **[`docs/cfd.html`](docs/cfd.html)** for the full breakdown and interactive visualizations.
 
 ### Repository Layout
-- [`pkg/ast/`](pkg/ast/) — Tokenizer, acyclic DAG AST, bidirectional `[plumb]`/`[comp]` sigil naming validation, and two-tier static cost ledger.
-- [`pkg/lam/`](pkg/lam/) — `SymVal` symbolic evaluator, target-aware pull-array C99 & Apple Metal codegen (`compile.go`), multi-stage GPU layup pipeline generator (`bench.go`), VM dynamic cost profiler (`vm.go`), and source-to-source reverse-mode AD (`grad.go`).
+- [`pkg/ast/`](pkg/ast/) — Tokenizer, acyclic DAG AST, bidirectional `[plumb]`/`[comp]` sigil naming validation, and two-tier static cost ledger (`ast_test.go`).
+- [`pkg/lam/`](pkg/lam/) — `SymVal` symbolic evaluator, target-aware pull-array C99 & Apple Metal codegen (`compile.go`), multi-stage GPU layup pipeline generator & dynamic toolchain resolver (`bench.go`), VM dynamic cost profiler (`vm.go`), and source-to-source reverse-mode AD (`grad.go`).
 - [`cmd/lam/`](cmd/lam/) — Unified `lam` CLI (`primitives`, `check`, `stats`, `compile`, `pipeline`, `grad`).
 - [`docs/index.html`](docs/index.html) & [`docs/cfd.html`](docs/cfd.html) (plus [`docs/CFD.md`](docs/CFD.md)) — Separate interactive documentation for **Part I: Language & Compiler Pipeline** and **Part II: 3D CFD & Hydrodynamics Experiments** (built by [`scripts/build_gh_pages.py`](scripts/build_gh_pages.py)).
 - [`lam_hydro/`](lam_hydro/), [`lam_kochin/`](lam_kochin/), [`lam_ad/`](lam_ad/), [`lam_urans/`](lam_urans/), [`lam_vof/`](lam_vof/), [`lam_interfoam/`](lam_interfoam/) — Verified `.lam` physics corpora, test suites, benchmark fixtures, and emitted `.metal` shaders.

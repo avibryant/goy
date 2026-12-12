@@ -55,7 +55,7 @@ func (s Shape) Equal(o Shape) bool {
 	return false
 }
 
-//EqualIgnoringLen checks structural shape equality allowing empty array literals if ever needed,
+// EqualIgnoringLen checks structural shape equality allowing empty array literals if ever needed,
 // though in Laminate all non-empty arrays carry exact specialized lengths.
 func (s Shape) String() string {
 	switch s.Kind {
@@ -214,53 +214,56 @@ func ValuesApproxEqual(got, want Value, absTol, relTol float64) bool {
 	return false
 }
 
+// DefaultMaxSteps is the default execution step / loop-iteration budget shared by the VM and compiled backends.
+const DefaultMaxSteps = 25_000_000
+
 // LamPrimitives defines the 34 base primitives of Laminate (7 compile-time routing sigils + 27 compute & parallel SOAC primitives).
 var LamPrimitives = []ast.PrimitiveInfo{
 	// Compile-Time SymVal Routing Sigils (7) — 0.05 plumbing weight, 0 emitted SSA ops
-	{"^", "route", "x -- x x", "Duplicate top item (0.05 plumbing weight, 0 SSA ops)"},
-	{"_", "route", "x --", "Discard top item (0.05 plumbing weight, 0 SSA ops)"},
-	{"~", "route", "x y -- y x", "Swap top two items (0.05 plumbing weight, 0 SSA ops)"},
-	{`\`, "route", "x [Q] -- ... x", "Pop [Q] and x, run Q on stack below, push x back (0.05 plumbing weight, 0 SSA ops)"},
-	{",", "route", "a b -- (a, b)", "Pack two data values into an unboxed compile-time pair (0.05 plumbing weight, 0 SSA ops)"},
-	{".", "route", "(a, b) -- a b", "Unpack a pair onto the stack (0.05 plumbing weight, 0 SSA ops)"},
-	{"'", "route", "x [Q] -- [x Q]", "Capture data value x onto the front of quotation [Q] (0.05 plumbing weight, 0 SSA ops)"},
+	{Name: "^", Category: "route", Effect: "x -- x x", Desc: "Duplicate top item (0.05 plumbing weight, 0 SSA ops)"},
+	{Name: "_", Category: "route", Effect: "x --", Desc: "Discard top item (0.05 plumbing weight, 0 SSA ops)"},
+	{Name: "~", Category: "route", Effect: "x y -- y x", Desc: "Swap top two items (0.05 plumbing weight, 0 SSA ops)"},
+	{Name: `\`, Category: "route", Effect: "x [Q] -- ... x", Desc: "Pop [Q] and x, run Q on stack below, push x back (0.05 plumbing weight, 0 SSA ops)"},
+	{Name: ",", Category: "route", Effect: "a b -- (a, b)", Desc: "Pack two data values into an unboxed compile-time pair (0.05 plumbing weight, 0 SSA ops)"},
+	{Name: ".", Category: "route", Effect: "(a, b) -- a b", Desc: "Unpack a pair onto the stack (0.05 plumbing weight, 0 SSA ops)"},
+	{Name: "'", Category: "route", Effect: "x [Q] -- [x Q]", Desc: "Capture data value x onto the front of quotation [Q] (0.05 plumbing weight, 0 SSA ops)"},
 
 	// Quotation Unquoting (1)
-	{"i", "comb", "[Q] -- ...", "Execute quotation [Q] (1.0 compute weight)"},
+	{Name: "i", Category: "comb", Effect: "[Q] -- ...", Desc: "Execute quotation [Q] (1.0 compute weight)"},
 
 	// Scalar Math, Comparison & Branchless Select (13)
-	{"+", "arith", "a b -- (a+b)", "Addition (i32+i32 -> i32, else f32)"},
-	{"-", "arith", "a b -- (a-b)", "Subtraction (i32-i32 -> i32, else f32)"},
-	{"*", "arith", "a b -- (a*b)", "Multiplication (i32*i32 -> i32, else f32)"},
-	{"/", "arith", "a b -- (a/b)", "Division (Euclidean i32/i32, float f32 division if either is f32)"},
-	{"%", "arith", "a b -- (a%b)", "Euclidean integer remainder"},
-	{"sin", "math", "x -- sin(x)", "Sine in radians (f32)"},
-	{"cos", "math", "x -- cos(x)", "Cosine in radians (f32)"},
-	{"exp", "math", "x -- exp(x)", "Natural exponential e^x (f32)"},
-	{"sqrt", "math", "x -- sqrt(x)", "Square root (f32, clamps tiny [-1e-7, 0] to 0)"},
-	{"=", "cmp", "a b -- bool", "Scalar equality"},
-	{"<", "cmp", "a b -- bool", "Scalar less-than"},
-	{">", "cmp", "a b -- bool", "Scalar greater-than"},
-	{"select", "mux", "bool t f -- val", "Branchless MUX: returns t if true else f (scalars or matching pairs)"},
+	{Name: "+", Category: "arith", Effect: "a b -- (a+b)", Desc: "Addition (i32+i32 -> i32, else f32)"},
+	{Name: "-", Category: "arith", Effect: "a b -- (a-b)", Desc: "Subtraction (i32-i32 -> i32, else f32)"},
+	{Name: "*", Category: "arith", Effect: "a b -- (a*b)", Desc: "Multiplication (i32*i32 -> i32, else f32)"},
+	{Name: "/", Category: "arith", Effect: "a b -- (a/b)", Desc: "Division (Euclidean i32/i32, float f32 division if either is f32)"},
+	{Name: "%", Category: "arith", Effect: "a b -- (a%b)", Desc: "Euclidean integer remainder"},
+	{Name: "sin", Category: "math", Effect: "x -- sin(x)", Desc: "Sine in radians (f32)"},
+	{Name: "cos", Category: "math", Effect: "x -- cos(x)", Desc: "Cosine in radians (f32)"},
+	{Name: "exp", Category: "math", Effect: "x -- exp(x)", Desc: "Natural exponential e^x (f32)"},
+	{Name: "sqrt", Category: "math", Effect: "x -- sqrt(x)", Desc: "Square root (f32, clamps tiny [-1e-6, 0] to 0)"},
+	{Name: "=", Category: "cmp", Effect: "a b -- bool", Desc: "Scalar equality"},
+	{Name: "<", Category: "cmp", Effect: "a b -- bool", Desc: "Scalar less-than"},
+	{Name: ">", Category: "cmp", Effect: "a b -- bool", Desc: "Scalar greater-than"},
+	{Name: "select", Category: "mux", Effect: "bool t f -- val", Desc: "Branchless MUX: returns t if true else f (scalars or matching pairs)"},
 
 	// Logic (3)
-	{"not", "logic", "b -- !b", "Boolean negation"},
-	{"and", "logic", "a b -- bool", "Boolean AND"},
-	{"or", "logic", "a b -- bool", "Boolean OR"},
+	{Name: "not", Category: "logic", Effect: "b -- !b", Desc: "Boolean negation"},
+	{Name: "and", Category: "logic", Effect: "a b -- bool", Desc: "Boolean AND"},
+	{Name: "or", Category: "logic", Effect: "a b -- bool", Desc: "Boolean OR"},
 
 	// Structured Control (2)
-	{"branch", "ctrl", "bool [T] [F] -- ...", "Structured conditional (both arms must produce identical stack shapes)"},
-	{"while", "ctrl", "state [cond] [body] -- state'", "Loop on isolated state: cond(state)->bool, body(state)->state' (same shape)"},
+	{Name: "branch", Category: "ctrl", Effect: "bool [T] [F] -- ...", Desc: "Structured conditional (both arms must produce identical stack shapes)"},
+	{Name: "while", Category: "ctrl", Effect: "state [cond] [body] -- state'", Desc: "Loop on isolated state: cond(state)->bool, body(state)->state' (same shape)"},
 
 	// Parallel Second-Order Array Combinators & Views (8)
-	{"map", "soac", "arr [Q] -- arr'", "Parallel map: runs isolated Q(elem)->elem' on each element"},
-	{"zip", "soac", "arrA arrB [Q] -- arr'", "Parallel zip: runs isolated Q(a, b)->c on matching-length arrays"},
-	{"reduce", "soac", "arr init [op] -- acc", "Reduction: folds isolated op(acc, elem)->acc (preserving acc shape)"},
-	{"rotate", "view", "arr k -- arr'", "Zero-copy cyclic 1D shift: out[i] = arr[(i + k) mod N]"},
-	{"shift3d", "view", "arr dims delta -- arr'", "Zero-copy cyclic 3D lattice shift: dims=(nx,(ny,nz)), delta=(dx,(dy,dz))"},
-	{"slice", "view", "arr start drop_end -- arr'", "Zero-copy subview: arr[start : N - drop_end]"},
-	{"at", "view", "arr idx -- elem", "O(1) indexed element read arr[idx]"},
-	{"length", "view", "arr -- n", "Array length as i32"},
+	{Name: "map", Category: "soac", Effect: "arr [Q] -- arr'", Desc: "Parallel map: runs isolated Q(elem)->elem' on each element"},
+	{Name: "zip", Category: "soac", Effect: "arrA arrB [Q] -- arr'", Desc: "Parallel zip: runs isolated Q(a, b)->c on matching-length arrays"},
+	{Name: "reduce", Category: "soac", Effect: "arr init [op] -- acc", Desc: "Reduction: folds isolated op(acc, elem)->acc (preserving acc shape)"},
+	{Name: "rotate", Category: "view", Effect: "arr k -- arr'", Desc: "Zero-copy cyclic 1D shift: out[i] = arr[(i + k) mod N]"},
+	{Name: "shift3d", Category: "view", Effect: "arr dims delta -- arr'", Desc: "Zero-copy cyclic 3D lattice shift: dims=(nx,(ny,nz)), delta=(dx,(dy,dz))"},
+	{Name: "slice", Category: "view", Effect: "arr start drop_end -- arr'", Desc: "Zero-copy subview: arr[start : N - drop_end]"},
+	{Name: "at", Category: "view", Effect: "arr idx -- elem", Desc: "O(1) indexed element read arr[idx]"},
+	{Name: "length", Category: "view", Effect: "arr -- n", Desc: "Array length as i32"},
 }
 
 // InitLamPrimitives activates LamPrimitives in pkg/ast so ParseCorpus and DAG validation use Laminate's vocabulary.
@@ -290,7 +293,7 @@ func NewVM(c *ast.Corpus) *VM {
 	}
 	return &VM{
 		Dict:     dict,
-		MaxSteps: 25_000_000,
+		MaxSteps: DefaultMaxSteps,
 	}
 }
 
@@ -663,7 +666,7 @@ func (vm *VM) execWord(name string) error {
 		}
 		xf := x.AsF32()
 		if xf < 0 {
-			if xf > -1e-6 {
+			if xf >= -1e-6 {
 				xf = 0
 			} else {
 				return fmt.Errorf("sqrt: negative argument %v", xf)
@@ -802,8 +805,8 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
-		if state.Kind == KindQuot || state.Kind == KindArray {
-			return fmt.Errorf("while: loop state must be register scalar or pair (got %s)", state.Shape.String())
+		if state.Kind == KindQuot || shapeHasArray(state.Shape) {
+			return fmt.Errorf("while: loop state must be register scalar or pair of scalars (got %s)", state.Shape.String())
 		}
 		initShape := state.Shape
 		for {
@@ -912,8 +915,8 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
-		if acc.Kind == KindQuot || acc.Kind == KindArray {
-			return fmt.Errorf("reduce: accumulator must be scalar or pair (got %s)", acc.Shape.String())
+		if acc.Kind == KindQuot {
+			return fmt.Errorf("reduce: accumulator cannot be quotation")
 		}
 		arr, err := vm.popArray("reduce")
 		if err != nil {

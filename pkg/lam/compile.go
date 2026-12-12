@@ -32,6 +32,11 @@ func FlatCount(s Shape) int {
 }
 
 // FlattenValue serializes any Laminate data Value into flat float32 ABI slots.
+//
+// Kernel Buffer ABI Note: All kernel inputs and outputs (including KindInt and KindBool)
+// cross the host/kernel buffer boundary (`in_buf` / `out_buf`) as IEEE-754 float32 slots.
+// Inside compiled kernels, KindInt executes in 32-bit signed `int` registers, but integer
+// values marshaled across the kernel boundary lose precision above 2^24 (16,777,216).
 func FlattenValue(v Value, dst *[]float32) {
 	switch v.Kind {
 	case KindFloat:
@@ -110,12 +115,13 @@ type SymArray struct {
 }
 
 type compiler struct {
-	target  Target
-	dict    map[string][]ast.Node
-	lines   []string
-	indent  int
-	nextID  int
-	depth   int
+	target    Target
+	dict      map[string][]ast.Node
+	lines     []string
+	indent    int
+	nextID    int
+	depth     int
+	usesWhile bool
 }
 
 func (c *compiler) fresh(prefix string) string {
@@ -583,8 +589,15 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		if err != nil {
 			return err
 		}
+		if (a.Kind != KindFloat && a.Kind != KindInt) || (b.Kind != KindFloat && b.Kind != KindInt) {
+			return fmt.Errorf("/: expected numeric operands, got %s and %s", a.Shape.String(), b.Shape.String())
+		}
 		if a.Kind == KindInt && b.Kind == KindInt {
 			st.push(c.letScalar(KindInt, fmt.Sprintf("euclid_div(%s, %s)", a.Expr, b.Expr)))
+			return nil
+		}
+		if c.target == TargetC {
+			st.push(c.letScalar(KindFloat, fmt.Sprintf("lam_fdiv(%s, %s)", c.asF32Expr(a), c.asF32Expr(b))))
 			return nil
 		}
 		st.push(c.letScalar(KindFloat, fmt.Sprintf("(%s / %s)", c.asF32Expr(a), c.asF32Expr(b))))
@@ -598,6 +611,9 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		if err != nil {
 			return err
 		}
+		if a.Kind != KindInt || b.Kind != KindInt {
+			return fmt.Errorf("%%: expected i32 operands, got %s and %s", a.Shape.String(), b.Shape.String())
+		}
 		st.push(c.letScalar(KindInt, fmt.Sprintf("euclid_mod(%s, %s)", a.Expr, b.Expr)))
 		return nil
 
@@ -605,6 +621,9 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		x, err := st.pop(name)
 		if err != nil {
 			return err
+		}
+		if x.Kind != KindFloat && x.Kind != KindInt {
+			return fmt.Errorf("%s: expected numeric operand, got %s", name, x.Shape.String())
 		}
 		fn := name + "f"
 		if c.target == TargetMetal {
@@ -617,13 +636,14 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		if err != nil {
 			return err
 		}
-		fn := "sqrtf"
-		maxFn := "fmaxf"
-		if c.target == TargetMetal {
-			fn = "sqrt"
-			maxFn = "max"
+		if x.Kind != KindFloat && x.Kind != KindInt {
+			return fmt.Errorf("sqrt: expected numeric operand, got %s", x.Shape.String())
 		}
-		st.push(c.letScalar(KindFloat, fmt.Sprintf("%s(%s(0.0f, %s))", fn, maxFn, c.asF32Expr(x))))
+		if c.target == TargetC {
+			st.push(c.letScalar(KindFloat, fmt.Sprintf("lam_sqrt(%s)", c.asF32Expr(x))))
+			return nil
+		}
+		st.push(c.letScalar(KindFloat, fmt.Sprintf("sqrt(max(0.0f, %s))", c.asF32Expr(x))))
 		return nil
 
 	case "=", "<", ">":
@@ -828,9 +848,13 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		if err != nil {
 			return err
 		}
-		if state.Kind == KindArray || state.Kind == KindQuot {
-			return fmt.Errorf("while: state must be scalar or pair")
+		if condQ.Kind != KindQuot || bodyQ.Kind != KindQuot {
+			return fmt.Errorf("while: expected condition and body quotations")
 		}
+		if state.Kind == KindQuot || shapeHasArray(state.Shape) {
+			return fmt.Errorf("while: state must be scalar or pair of scalars (got %s)", state.Shape.String())
+		}
+		c.usesWhile = true
 		var initLeaves []SymVal
 		flattenScalars(state, &initLeaves)
 		stateVars := make([]string, len(initLeaves))
@@ -844,9 +868,16 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		idx0 := 0
 		loopStateSym := unflattenScalars(state.Shape, stateVars, stateKinds, &idx0)
 
-		guard := c.fresh("guard")
-		c.emit("for (int %s = 0; %s < 100000; %s++) {", guard, guard, guard)
-		c.indent++
+		if c.target == TargetC {
+			c.emit("for (;;) {")
+			c.indent++
+			c.emit("if (__builtin_expect(++lam_while_steps > %d, 0)) lam_trap(\"while: step limit (%d) exceeded\");",
+				DefaultMaxSteps, DefaultMaxSteps)
+		} else {
+			guard := c.fresh("guard")
+			c.emit("for (int %s = 0; %s < %d; %s++) {", guard, guard, DefaultMaxSteps, guard)
+			c.indent++
+		}
 		cSt := &symStack{items: []SymVal{loopStateSym}}
 		if err := c.execQuot(cSt, condQ); err != nil {
 			return err
@@ -865,8 +896,14 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		}
 		var nextLeaves []SymVal
 		flattenScalars(bSt.items[0], &nextLeaves)
+		nextTemps := make([]string, len(stateVars))
+		for i := range stateVars {
+			tmp := c.fresh("next")
+			c.emit("const %s %s = %s;", c.cType(stateKinds[i]), tmp, nextLeaves[i].Expr)
+			nextTemps[i] = tmp
+		}
 		for i, sv := range stateVars {
-			c.emit("%s = %s;", sv, nextLeaves[i].Expr)
+			c.emit("%s = %s;", sv, nextTemps[i])
 		}
 		c.indent--
 		c.emit("}")
@@ -1022,9 +1059,14 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 			if len(sub.items) != 1 || !sub.items[0].Shape.Equal(acc.Shape) {
 				return fmt.Errorf("reduce: step must preserve accumulator shape %s", acc.Shape.String())
 			}
-			if err := c.writeToBuf(accBuf, "0", sub.items[0]); err != nil {
+			nextBuf := c.fresh("accnext")
+			c.emit("float %s[%d];", nextBuf, stride)
+			if err := c.writeToBuf(nextBuf, "0", sub.items[0]); err != nil {
 				return err
 			}
+			cpIdx := c.fresh("ci")
+			c.emit("for (int %s = 0; %s < %d; %s++) { %s[%s] = %s[%s]; }",
+				cpIdx, cpIdx, stride, cpIdx, accBuf, cpIdx, nextBuf, cpIdx)
 			c.indent--
 			c.emit("}")
 			st.push(c.readFromBuf(accBuf, "0", acc.Shape))
@@ -1059,8 +1101,14 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		}
 		var nextLeaves []SymVal
 		flattenScalars(sub.items[0], &nextLeaves)
+		nextTemps := make([]string, len(accVars))
+		for i := range accVars {
+			tmp := c.fresh("next")
+			c.emit("const %s %s = %s;", c.cType(accKinds[i]), tmp, nextLeaves[i].Expr)
+			nextTemps[i] = tmp
+		}
 		for i, av := range accVars {
-			c.emit("%s = %s;", av, nextLeaves[i].Expr)
+			c.emit("%s = %s;", av, nextTemps[i])
 		}
 		c.indent--
 		c.emit("}")
@@ -1222,7 +1270,13 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		if arrV.Kind != KindArray || idxV.Kind != KindInt {
 			return fmt.Errorf("at: expected (array int)")
 		}
-		el, err := arrV.Arr.ElemAt(c, idxV.Expr)
+		var checkedIdx SymVal
+		if c.target == TargetC {
+			checkedIdx = c.letScalar(KindInt, fmt.Sprintf("lam_check_at(%s, %d)", idxV.Expr, arrV.Arr.Len))
+		} else {
+			checkedIdx = c.letScalar(KindInt, fmt.Sprintf("lam_clamp_at(%s, %d)", idxV.Expr, arrV.Arr.Len))
+		}
+		el, err := arrV.Arr.ElemAt(c, checkedIdx.Expr)
 		if err != nil {
 			return err
 		}
@@ -1256,17 +1310,59 @@ type CompiledKernel struct {
 	GridThreads int // N if parallel top-level array output, else 1
 }
 
-const runtimeHelpers = `
+const cRuntimeHelpers = `
+static inline void lam_trap(const char* msg) {
+    fprintf(stderr, "lam runtime error: %s\n", msg);
+    fflush(stderr);
+    _Exit(3);
+}
 static inline int euclid_div(int a, int b) {
+    if (__builtin_expect(b == 0, 0)) lam_trap("/: integer division by zero");
+    if (__builtin_expect(a == INT32_MIN && b == -1, 0)) return INT32_MIN;
     int q = a / b;
     int r = a % b;
     if (r < 0) { if (b > 0) q--; else q++; }
     return q;
 }
 static inline int euclid_mod(int a, int b) {
+    if (__builtin_expect(b == 0, 0)) lam_trap("%: modulo by zero");
+    if (__builtin_expect(a == INT32_MIN && b == -1, 0)) return 0;
     int r = a % b;
     if (r < 0) { if (b > 0) r += b; else r -= b; }
     return r;
+}
+static inline float lam_fdiv(float a, float b) {
+    if (__builtin_expect(b == 0.0f, 0)) lam_trap("/: float division by zero");
+    return a / b;
+}
+static inline float lam_sqrt(float x) {
+    if (__builtin_expect(x < -1e-6f, 0)) lam_trap("sqrt: negative argument");
+    return sqrtf(x < 0.0f ? 0.0f : x);
+}
+static inline int lam_check_at(int idx, int len) {
+    if (__builtin_expect(idx < 0 || idx >= len, 0)) lam_trap("at: index out of bounds");
+    return idx;
+}
+`
+
+const metalRuntimeHelpers = `
+inline int euclid_div(int a, int b) {
+    if (b == 0) return 0;
+    if (a == (-2147483647 - 1) && b == -1) return -2147483647 - 1;
+    int q = a / b;
+    int r = a % b;
+    if (r < 0) { if (b > 0) q--; else q++; }
+    return q;
+}
+inline int euclid_mod(int a, int b) {
+    if (b == 0) return 0;
+    if (a == (-2147483647 - 1) && b == -1) return 0;
+    int r = a % b;
+    if (r < 0) { if (b > 0) r += b; else r -= b; }
+    return r;
+}
+inline int lam_clamp_at(int idx, int len) {
+    return idx < 0 ? 0 : (idx >= len ? len - 1 : idx);
 }
 `
 
@@ -1317,7 +1413,7 @@ func CompileEntryNamed(corpus *ast.Corpus, body []ast.Node, inShapes []Shape, ta
 	if target == TargetMetal {
 		if includePreamble {
 			sb.WriteString("#include <metal_stdlib>\nusing namespace metal;\n")
-			sb.WriteString(strings.ReplaceAll(runtimeHelpers, "static inline", "inline"))
+			sb.WriteString(metalRuntimeHelpers)
 		}
 		fmt.Fprintf(&sb, "\nkernel void %s(\n", fnName)
 		sb.WriteString("    device const float* in_buf [[buffer(0)]],\n")
@@ -1348,8 +1444,8 @@ func CompileEntryNamed(corpus *ast.Corpus, body []ast.Node, inShapes []Shape, ta
 		sb.WriteString("}\n")
 	} else {
 		if includePreamble {
-			sb.WriteString("#include <math.h>\n#include <stdbool.h>\n#include <stdint.h>\n")
-			sb.WriteString(runtimeHelpers)
+			sb.WriteString("#include <math.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n")
+			sb.WriteString(cRuntimeHelpers)
 		}
 		fmt.Fprintf(&sb, "\nvoid %s(const float* restrict in_buf, float* restrict out_buf) {\n", fnName)
 		if res.Kind == KindArray {
@@ -1357,6 +1453,7 @@ func CompileEntryNamed(corpus *ast.Corpus, body []ast.Node, inShapes []Shape, ta
 			elemStride := FlatCount(res.Arr.ElemShape)
 			comp.emit("for (int gid = 0; gid < %d; gid++) {", gridThreads)
 			comp.indent++
+			bodyStartIdx := len(comp.lines)
 			el, err := res.Arr.ElemAt(comp, "gid")
 			if err != nil {
 				return nil, err
@@ -1364,12 +1461,20 @@ func CompileEntryNamed(corpus *ast.Corpus, body []ast.Node, inShapes []Shape, ta
 			if err := comp.writeToBuf("out_buf", fmt.Sprintf("(gid * %d)", elemStride), el); err != nil {
 				return nil, err
 			}
+			if comp.usesWhile {
+				pad := strings.Repeat("    ", comp.indent)
+				comp.lines = append(comp.lines[:bodyStartIdx],
+					append([]string{pad + "lam_while_steps = 0;"}, comp.lines[bodyStartIdx:]...)...)
+			}
 			comp.indent--
 			comp.emit("}")
 		} else {
 			if err := comp.writeToBuf("out_buf", "0", res); err != nil {
 				return nil, err
 			}
+		}
+		if comp.usesWhile {
+			sb.WriteString("    int64_t lam_while_steps = 0;\n")
 		}
 		for _, line := range comp.lines {
 			sb.WriteString(line + "\n")

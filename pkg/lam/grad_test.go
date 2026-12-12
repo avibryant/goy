@@ -151,12 +151,16 @@ func TestConcatenativeReverseModeAD(t *testing.T) {
 
 	off = 0
 	qVal := UnflattenValue(quadsArrSh, baseCoords, &off)
-	gotVal, err := EvalCompiledC(kc, k1Grad.VJPBody, []Value{qVal, glVal, FloatVal(0.0), dOutVal})
-	if err != nil {
-		t.Fatalf("EvalCompiledC @k1_quad_gauss9 VJP failed: %v", err)
-	}
 	var ad12 []float32
-	FlattenValue(gotVal, &ad12)
+	if HasCCompiler() {
+		gotVal, err := EvalCompiledC(kc, k1Grad.VJPBody, []Value{qVal, glVal, FloatVal(0.0), dOutVal})
+		if err != nil {
+			t.Fatalf("EvalCompiledC @k1_quad_gauss9 VJP failed: %v", err)
+		}
+		FlattenValue(gotVal, &ad12)
+	} else {
+		ad12 = evalVMFloats(t, kc, k1Grad.VJPBody, []Value{qVal, glVal, FloatVal(0.0), dOutVal})
+	}
 	if len(ad12) != 12 {
 		t.Fatalf("expected 12 quad vertex gradients, got %d", len(ad12))
 	}
@@ -209,15 +213,17 @@ func TestShift3DAndAdjoint(t *testing.T) {
 	dOutVal := UnflattenValue(arrSh, seed, &o2)
 
 	vmOut := evalVMFloats(t, c, sol, []Value{inVal})
-	cOutVal, err := EvalCompiledC(c, sol, []Value{inVal})
-	if err != nil {
-		t.Fatalf("EvalCompiledC shift3d failed: %v", err)
-	}
-	var cOut []float32
-	FlattenValue(cOutVal, &cOut)
-	for i := 0; i < n; i++ {
-		if math.Abs(float64(vmOut[i]-cOut[i])) > 1e-6 {
-			t.Fatalf("shift3d VM vs C mismatch at %d: %v vs %v", i, vmOut[i], cOut[i])
+	if HasCCompiler() {
+		cOutVal, err := EvalCompiledC(c, sol, []Value{inVal})
+		if err != nil {
+			t.Fatalf("EvalCompiledC shift3d failed: %v", err)
+		}
+		var cOut []float32
+		FlattenValue(cOutVal, &cOut)
+		for i := 0; i < n; i++ {
+			if math.Abs(float64(vmOut[i]-cOut[i])) > 1e-6 {
+				t.Fatalf("shift3d VM vs C mismatch at %d: %v vs %v", i, vmOut[i], cOut[i])
+			}
 		}
 	}
 	if _, err := CompileEntry(c, sol, []Shape{arrSh}, TargetMetal); err != nil {
@@ -228,12 +234,16 @@ func TestShift3DAndAdjoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DifferentiateSeq shift3d: %v", err)
 	}
-	adjVal, err := EvalCompiledC(c, gr.VJPBody, []Value{inVal, dOutVal})
-	if err != nil {
-		t.Fatalf("EvalCompiledC shift3d VJP: %v", err)
-	}
 	var adj []float32
-	FlattenValue(adjVal, &adj)
+	if HasCCompiler() {
+		adjVal, err := EvalCompiledC(c, gr.VJPBody, []Value{inVal, dOutVal})
+		if err != nil {
+			t.Fatalf("EvalCompiledC shift3d VJP: %v", err)
+		}
+		FlattenValue(adjVal, &adj)
+	} else {
+		adj = evalVMFloats(t, c, gr.VJPBody, []Value{inVal, dOutVal})
+	}
 	eps := float32(1e-3)
 	for i := 0; i < n; i++ {
 		bp := append([]float32(nil), base...)
@@ -253,7 +263,76 @@ func TestShift3DAndAdjoint(t *testing.T) {
 	}
 }
 
+func TestGradUnsupportedDiagnosticsAndLengthAD(t *testing.T) {
+	InitLamPrimitives()
+
+	src := `
+@prod_red 1.0 [ * ] reduce ;
+@use_at 0 at ;
+@use_slice 0 1 slice 0.0 [ + ] reduce ;
+@use_branch true [ 1.0 ] [ 2.0 ] branch ;
+@use_while [ 1.0 < ] [ 0.5 + ] while ;
+@mean_sq ^ [ ^ * ] map 0.0 [ + ] reduce ~ length / ;
+`
+	c, err := ast.ParseCorpus(src)
+	if err != nil {
+		t.Fatalf("ParseCorpus: %v", err)
+	}
+	arr4Sh := ArrayShape(4, ScalarShape(KindFloat))
+
+	rejectCases := []struct {
+		entry   string
+		shapes  []Shape
+		wantSub string
+	}{
+		{"prod_red", []Shape{arr4Sh}, "non-additive reduce"},
+		{"use_at", []Shape{arr4Sh}, "view primitive \"at\" is not supported"},
+		{"use_slice", []Shape{arr4Sh}, "view primitive \"slice\" is not supported"},
+		{"use_branch", []Shape{ScalarShape(KindFloat)}, "control-flow primitive \"branch\" is not supported"},
+		{"use_while", []Shape{ScalarShape(KindFloat)}, "control-flow primitive \"while\" is not supported"},
+	}
+	for _, tc := range rejectCases {
+		_, err := DifferentiateSeq(c, c.SolutionMap()[tc.entry].Body, GradOptions{InShapes: tc.shapes})
+		if err == nil || !strings.Contains(err.Error(), tc.wantSub) {
+			t.Fatalf("@%s: expected error containing %q, got %v", tc.entry, tc.wantSub, err)
+		}
+		if strings.Contains(err.Error(), "unsupported primitive \"at\"") && tc.entry == "prod_red" {
+			t.Fatalf("@prod_red reported misleading \"at\" error: %v", err)
+		}
+	}
+
+	// Verify `length` inside AD (`mean(x^2) = sum(x^2) / length(x)` -> d/dx_i = 2*x_i / N = 0.5*x_i for N=4).
+	gr, err := DifferentiateSeq(c, c.SolutionMap()["mean_sq"].Body, GradOptions{InShapes: []Shape{arr4Sh}})
+	if err != nil {
+		t.Fatalf("DifferentiateSeq(@mean_sq) failed: %v", err)
+	}
+	inArr, _ := ArrayVal([]Value{FloatVal(1.0), FloatVal(-2.0), FloatVal(3.0), FloatVal(0.5)})
+	gotVM := evalVMFloats(t, c, gr.VJPBody, []Value{inArr, FloatVal(1.0)})
+	want := []float32{0.5, -1.0, 1.5, 0.25}
+	for i := range want {
+		if math.Abs(float64(gotVM[i]-want[i])) > 1e-6 {
+			t.Fatalf("mean_sq VM grad[%d] = %v, want %v", i, gotVM[i], want[i])
+		}
+	}
+	if HasCCompiler() {
+		gotCVal, err := EvalCompiledC(c, gr.VJPBody, []Value{inArr, FloatVal(1.0)})
+		if err != nil {
+			t.Fatalf("EvalCompiledC(@mean_sq VJP) failed: %v", err)
+		}
+		var gotC []float32
+		FlattenValue(gotCVal, &gotC)
+		for i := range want {
+			if math.Abs(float64(gotC[i]-want[i])) > 1e-6 {
+				t.Fatalf("mean_sq C grad[%d] = %v, want %v", i, gotC[i], want[i])
+			}
+		}
+	}
+}
+
 func TestMultiStagePipelineRunner(t *testing.T) {
+	if !HasMetalToolchain() {
+		t.Skip("skipping multi-stage C+Metal pipeline runner build: macOS Metal toolchain not available")
+	}
 	InitLamPrimitives()
 	src := `
 @stage_a
@@ -304,8 +383,7 @@ func TestMultiStagePipelineRunner(t *testing.T) {
 	outM := tmpDir + "/out_m.bin"
 	if out, err := exec.Command(tmpDir+"/pipe_metal", inBin, outM, "2").CombinedOutput(); err != nil {
 		if strings.Contains(string(out), "No Metal GPU device available") {
-			t.Log("Metal GPU device unavailable in sandbox; verified compilation + pipe_c execution")
-			return
+			t.Skip("Metal GPU device unavailable at runtime; verified compilation + pipe_c execution")
 		}
 		t.Fatalf("pipe_metal failed: %v (%s)", err, string(out))
 	}

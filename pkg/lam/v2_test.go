@@ -82,8 +82,10 @@ func TestAllSevenSigilsVMCompilerMetalAndAD(t *testing.T) {
 	if _, err := VerifyLamCorpus(c, probs, true, "vm"); err != nil {
 		t.Fatalf("VerifyLamCorpus(vm) failed: %v", err)
 	}
-	if _, err := VerifyLamCorpus(c, probs, true, "c"); err != nil {
-		t.Fatalf("VerifyLamCorpus(c) failed: %v", err)
+	if HasCCompiler() {
+		if _, err := VerifyLamCorpus(c, probs, true, "both"); err != nil {
+			t.Fatalf("VerifyLamCorpus(both) failed: %v", err)
+		}
 	}
 
 	pairSh := PairShape(ScalarShape(KindFloat), ScalarShape(KindFloat))
@@ -112,12 +114,16 @@ func TestAllSevenSigilsVMCompilerMetalAndAD(t *testing.T) {
 
 	for _, pt := range [][2]float32{{0.65, 0.9}, {0.2, 0.75}} {
 		pv, _ := PairVal(FloatVal(pt[0]), FloatVal(pt[1]))
-		cGradVal, err := EvalCompiledC(cWithVJP, gr.VJPBody, []Value{pv, FloatVal(1.0)})
-		if err != nil {
-			t.Fatalf("EvalCompiledC poly_term_vjp failed: %v", err)
-		}
 		var got []float32
-		FlattenValue(cGradVal, &got)
+		if HasCCompiler() {
+			cGradVal, err := EvalCompiledC(cWithVJP, gr.VJPBody, []Value{pv, FloatVal(1.0)})
+			if err != nil {
+				t.Fatalf("EvalCompiledC poly_term_vjp failed: %v", err)
+			}
+			FlattenValue(cGradVal, &got)
+		} else {
+			got = evalVMFloats(t, cWithVJP, gr.VJPBody, []Value{pv, FloatVal(1.0)})
+		}
 		eps := float32(1e-3)
 		for d := 0; d < 2; d++ {
 			pp, pm := pt, pt
@@ -247,7 +253,9 @@ func TestTwoTierStaticLedgerDynamicOpCostsAndCLI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read kochin.lam: %v", err)
 	}
-	if err := os.WriteFile(tmpCorpus, kochinSrc, 0644); err != nil {
+	commentBanner := "# Custom header comment that MUST survive lam grad -write\n"
+	withComment := commentBanner + string(kochinSrc)
+	if err := os.WriteFile(tmpCorpus, []byte(withComment), 0644); err != nil {
 		t.Fatalf("write kochin_copy.lam: %v", err)
 	}
 	kochinProbs := "../../lam_kochin/problems.json"
@@ -265,6 +273,21 @@ func TestTwoTierStaticLedgerDynamicOpCostsAndCLI(t *testing.T) {
 	}
 	if out, err := exec.Command(binPath, "grad", "-corpus", tmpCorpus, "-word", "hollow_transfer", "-in", "f32; f32", "-write").CombinedOutput(); err != nil {
 		t.Fatalf("lam grad -write failed: %v\n%s", err, string(out))
+	}
+	afterWriteBytes, err := os.ReadFile(tmpCorpus)
+	if err != nil {
+		t.Fatalf("read kochin_copy.lam after grad -write: %v", err)
+	}
+	afterWrite := string(afterWriteBytes)
+	if !strings.HasPrefix(afterWrite, withComment) {
+		t.Fatalf("lam grad -write overwrote existing corpus comments or reordered existing definitions")
+	}
+	if !strings.Contains(afterWrite, ": hollow_transfer_vjp ") {
+		t.Fatalf("lam grad -write did not append : hollow_transfer_vjp")
+	}
+	// Duplicate grad -write on the same target word name should error cleanly rather than clobbering.
+	if out, err := exec.Command(binPath, "grad", "-corpus", tmpCorpus, "-word", "hollow_transfer", "-in", "f32; f32", "-write").CombinedOutput(); err == nil || !strings.Contains(string(out), "already exists") {
+		t.Fatalf("expected duplicate word error on repeated lam grad -write, got err=%v out=%s", err, string(out))
 	}
 	if out, err := exec.Command(binPath, "check", "-all", "-corpus", tmpCorpus, "-problems", kochinProbs).CombinedOutput(); err != nil {
 		t.Fatalf("lam check after grad -write failed: %v\n%s", err, string(out))

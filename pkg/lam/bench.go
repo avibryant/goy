@@ -8,16 +8,154 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 
 	"laminate/pkg/ast"
 )
 
-const (
-	ClangBin = "/Library/Developer/CommandLineTools/usr/bin/clang"
-	MacOSSDK = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
+var (
+	toolchainOnce sync.Once
+	cachedCC      string
+	cachedSDK     string
+	cachedCCErr   error
+
+	metalCheckOnce sync.Once
+	cachedHasMetal bool
 )
+
+func detectToolchain() {
+	toolchainOnce.Do(func() {
+		var candidates []string
+		if envCC := strings.TrimSpace(os.Getenv("CC")); envCC != "" {
+			candidates = append(candidates, envCC)
+		}
+		if runtime.GOOS == "darwin" {
+			candidates = append(candidates,
+				"/Library/Developer/CommandLineTools/usr/bin/clang",
+				"/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang",
+			)
+		}
+		candidates = append(candidates, "clang", "cc", "gcc")
+
+		for _, cand := range candidates {
+			resolved, err := exec.LookPath(cand)
+			if err != nil {
+				continue
+			}
+			if err := exec.Command(resolved, "--version").Run(); err == nil {
+				cachedCC = resolved
+				break
+			}
+		}
+		if cachedCC == "" {
+			cachedCCErr = fmt.Errorf("no working C compiler found (set CC or install clang)")
+		}
+
+		if runtime.GOOS == "darwin" {
+			var sdkCandidates []string
+			if envSDK := strings.TrimSpace(os.Getenv("SDKROOT")); envSDK != "" {
+				sdkCandidates = append(sdkCandidates, envSDK)
+			}
+			if xcrunPath, err := exec.LookPath("xcrun"); err == nil {
+				if out, err := exec.Command(xcrunPath, "--show-sdk-path").Output(); err == nil {
+					if p := strings.TrimSpace(string(out)); p != "" {
+						sdkCandidates = append(sdkCandidates, p)
+					}
+				}
+			}
+			sdkCandidates = append(sdkCandidates,
+				"/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk",
+				"/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk",
+			)
+			for _, sdk := range sdkCandidates {
+				if info, err := os.Stat(sdk); err == nil && info.IsDir() {
+					cachedSDK = sdk
+					break
+				}
+			}
+		}
+	})
+}
+
+// ResolveCCompiler locates a working C compiler binary and optional macOS SDK sysroot.
+func ResolveCCompiler() (cc string, sdk string, err error) {
+	detectToolchain()
+	return cachedCC, cachedSDK, cachedCCErr
+}
+
+// HasCCompiler reports whether a working C compiler toolchain is available on this host.
+func HasCCompiler() bool {
+	cc, _, err := ResolveCCompiler()
+	return err == nil && cc != ""
+}
+
+// HasMetalToolchain reports whether Objective-C + Apple Metal framework compilation is available on this host.
+func HasMetalToolchain() bool {
+	if runtime.GOOS != "darwin" || !HasCCompiler() {
+		return false
+	}
+	metalCheckOnce.Do(func() {
+		tmpDir, err := os.MkdirTemp("", "lam_metal_chk_*")
+		if err != nil {
+			return
+		}
+		defer os.RemoveAll(tmpDir)
+		srcPath := filepath.Join(tmpDir, "chk.m")
+		binPath := filepath.Join(tmpDir, "chk")
+		const probeSrc = "#import <Foundation/Foundation.h>\n#import <Metal/Metal.h>\nint main(void) { return 0; }\n"
+		if err := os.WriteFile(srcPath, []byte(probeSrc), 0644); err != nil {
+			return
+		}
+		cmd, err := metalCompileCommand(binPath, srcPath)
+		if err != nil {
+			return
+		}
+		if err := cmd.Run(); err == nil {
+			cachedHasMetal = true
+		}
+	})
+	return cachedHasMetal
+}
+
+func cCompileCommand(binPath, srcPath string, fastMath bool) (*exec.Cmd, error) {
+	cc, sdk, err := ResolveCCompiler()
+	if err != nil {
+		return nil, err
+	}
+	var args []string
+	if sdk != "" {
+		args = append(args, "-isysroot", sdk)
+	}
+	args = append(args, "-O3")
+	if fastMath {
+		args = append(args, "-ffast-math")
+	}
+	args = append(args, "-o", binPath, srcPath, "-lm")
+	return exec.Command(cc, args...), nil
+}
+
+func metalCompileCommand(binPath, srcPath string) (*exec.Cmd, error) {
+	if runtime.GOOS != "darwin" {
+		return nil, fmt.Errorf("Apple Metal runner compilation requires macOS (GOOS=%s)", runtime.GOOS)
+	}
+	cc, sdk, err := ResolveCCompiler()
+	if err != nil {
+		return nil, err
+	}
+	var args []string
+	if sdk != "" {
+		args = append(args, "-isysroot", sdk)
+	}
+	args = append(args,
+		"-x", "objective-c", "-fobjc-arc", "-O3",
+		"-framework", "Foundation", "-framework", "Metal", "-framework", "QuartzCore",
+		"-o", binPath, srcPath,
+	)
+	return exec.Command(cc, args...), nil
+}
 
 type LamTestCase struct {
 	In  []any `json:"in"`
@@ -25,10 +163,10 @@ type LamTestCase struct {
 }
 
 type LamProblem struct {
-	ID          string         `json:"id"`
-	Title       string         `json:"title"`
-	Effect      string         `json:"effect"`
-	Description string         `json:"description"`
+	ID          string        `json:"id"`
+	Title       string        `json:"title"`
+	Effect      string        `json:"effect"`
+	Description string        `json:"description"`
 	Tests       []LamTestCase `json:"tests"`
 }
 
@@ -125,8 +263,17 @@ func ParseJSONValue(raw any) (Value, error) {
 	}
 }
 
-// VerifyLamCorpus verifies solved milestones using the selected backend ("vm" or "c").
+// VerifyLamCorpus verifies solved milestones using the selected backend:
+//   - "vm":   runs the reference VM and checks static C99 & Metal MSL compilability
+//   - "c":    compiles to C99 (-O3) and executes native code, plus static Metal MSL check
+//   - "both": runs both the reference VM and compiled C99 (-O3), checks each against expected outputs,
+//     and compares VM vs. compiled C outputs directly
 func VerifyLamCorpus(c *ast.Corpus, probs []LamProblem, requireAll bool, backend string) ([]LamResult, error) {
+	switch backend {
+	case "vm", "c", "both":
+	default:
+		return nil, fmt.Errorf("invalid backend %q (expected \"vm\", \"c\", or \"both\")", backend)
+	}
 	InitLamPrimitives()
 	if err := c.ValidateAndSortDAG(); err != nil {
 		return nil, err
@@ -145,6 +292,8 @@ func VerifyLamCorpus(c *ast.Corpus, probs []LamProblem, requireAll bool, backend
 
 	var results []LamResult
 	var firstErr error
+	runVM := backend == "vm" || backend == "both"
+	runC := backend == "c" || backend == "both"
 
 	for _, p := range probs {
 		sol, hasSol := solMap[p.ID]
@@ -181,10 +330,8 @@ func VerifyLamCorpus(c *ast.Corpus, probs []LamProblem, requireAll bool, backend
 				return nil, fmt.Errorf("@%s test #%d output: %w", p.ID, tIdx+1, err)
 			}
 
-			var gotVal Value
-			if backend == "c" {
-				gotVal, err = EvalCompiledC(c, sol.Body, inVals)
-			} else {
+			var vmVal, cVal Value
+			if runVM {
 				vm := NewVM(c)
 				vm.Stack = append(vm.Stack, inVals...)
 				err = vm.EvalNodes(sol.Body)
@@ -192,30 +339,65 @@ func VerifyLamCorpus(c *ast.Corpus, probs []LamProblem, requireAll bool, backend
 					if len(vm.Stack) != 1 {
 						err = fmt.Errorf("expected 1 output item on stack, got %d", len(vm.Stack))
 					} else {
-						gotVal = vm.Stack[0]
+						vmVal = vm.Stack[0]
 					}
 				}
-			}
-			if err != nil {
-				res.Error = fmt.Sprintf("test #%d (%s): %v", tIdx+1, backend, err)
-				if firstErr == nil {
-					firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
-				}
-				break
-			}
-			// Also verify static compilability to Metal MSL even during fast VM checks!
-			if backend == "vm" {
-				if _, cErr := CompileEntry(c, sol.Body, inShapes, TargetMetal); cErr != nil {
-					res.Error = fmt.Sprintf("test #%d: VM ran but Metal compiler rejected shape: %v", tIdx+1, cErr)
+				if err != nil {
+					res.Error = fmt.Sprintf("test #%d (vm): %v", tIdx+1, err)
 					if firstErr == nil {
 						firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
 					}
 					break
 				}
 			}
-			if !ValuesApproxEqual(gotVal, wantVal, 1.5e-4, 1.5e-4) {
-				res.Error = fmt.Sprintf("test #%d (%s): expected %s, got %s",
-					tIdx+1, backend, wantVal.String(), gotVal.String())
+
+			if runC {
+				cVal, err = EvalCompiledC(c, sol.Body, inVals)
+				if err != nil {
+					res.Error = fmt.Sprintf("test #%d (c): %v", tIdx+1, err)
+					if firstErr == nil {
+						firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
+					}
+					break
+				}
+			} else {
+				if _, cErr := CompileEntry(c, sol.Body, inShapes, TargetC); cErr != nil {
+					res.Error = fmt.Sprintf("test #%d: VM ran but C compiler rejected shape: %v", tIdx+1, cErr)
+					if firstErr == nil {
+						firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
+					}
+					break
+				}
+			}
+
+			// Verify static compilability to Metal MSL across all backends.
+			if _, mErr := CompileEntry(c, sol.Body, inShapes, TargetMetal); mErr != nil {
+				res.Error = fmt.Sprintf("test #%d: Metal compiler rejected shape: %v", tIdx+1, mErr)
+				if firstErr == nil {
+					firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
+				}
+				break
+			}
+
+			if runVM && !ValuesApproxEqual(vmVal, wantVal, 1.5e-4, 1.5e-4) {
+				res.Error = fmt.Sprintf("test #%d (vm): expected %s, got %s",
+					tIdx+1, wantVal.String(), vmVal.String())
+				if firstErr == nil {
+					firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
+				}
+				break
+			}
+			if runC && !ValuesApproxEqual(cVal, wantVal, 1.5e-4, 1.5e-4) {
+				res.Error = fmt.Sprintf("test #%d (c): expected %s, got %s",
+					tIdx+1, wantVal.String(), cVal.String())
+				if firstErr == nil {
+					firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
+				}
+				break
+			}
+			if runVM && runC && !ValuesApproxEqual(cVal, vmVal, 1e-5, 1e-5) {
+				res.Error = fmt.Sprintf("test #%d (vm vs c mismatch): vm=%s, c=%s",
+					tIdx+1, vmVal.String(), cVal.String())
 				if firstErr == nil {
 					firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
 				}
@@ -251,7 +433,7 @@ func readFloat32File(path string, count int) ([]float32, error) {
 	return out, nil
 }
 
-// EvalCompiledC compiles an entrypoint to C99 (-O3 -ffast-math), runs it on `inVals`, and returns the result Value.
+// EvalCompiledC compiles an entrypoint to IEEE-compliant C99 (-O3), runs it on `inVals`, and returns the result Value.
 func EvalCompiledC(c *ast.Corpus, body []ast.Node, inVals []Value) (Value, error) {
 	inShapes := make([]Shape, len(inVals))
 	var inFlat []float32
@@ -300,7 +482,10 @@ int main(int argc, char** argv) {
 	if err := os.WriteFile(cPath, []byte(driverSrc), 0644); err != nil {
 		return Value{}, err
 	}
-	cmd := exec.Command(ClangBin, "-isysroot", MacOSSDK, "-O3", "-ffast-math", "-o", binPath, cPath, "-lm")
+	cmd, err := cCompileCommand(binPath, cPath, false)
+	if err != nil {
+		return Value{}, err
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return Value{}, fmt.Errorf("clang C compile failed: %v\n%s\nSource:\n%s", err, string(out), ck.Source)
 	}
@@ -407,7 +592,10 @@ int main(int argc, char** argv) {
 	if err := os.WriteFile(cBenchPath, []byte(cBenchSrc), 0644); err != nil {
 		return nil, nil, err
 	}
-	cCmd := exec.Command(ClangBin, "-isysroot", MacOSSDK, "-O3", "-ffast-math", "-o", filepath.Join(outDir, "bench_c"), cBenchPath, "-lm")
+	cCmd, err := cCompileCommand(filepath.Join(outDir, "bench_c"), cBenchPath, true)
+	if err != nil {
+		return nil, nil, err
+	}
 	if out, err := cCmd.CombinedOutput(); err != nil {
 		return nil, nil, fmt.Errorf("compile bench_c failed: %v\n%s", err, string(out))
 	}
@@ -506,9 +694,10 @@ int main(int argc, char** argv) {
 	if err := os.WriteFile(mBenchPath, []byte(mBenchSrc), 0644); err != nil {
 		return nil, nil, err
 	}
-	mCmd := exec.Command(ClangBin, "-isysroot", MacOSSDK, "-x", "objective-c", "-fobjc-arc", "-O3",
-		"-framework", "Foundation", "-framework", "Metal", "-framework", "QuartzCore",
-		"-o", filepath.Join(outDir, "bench_metal"), mBenchPath)
+	mCmd, err := metalCompileCommand(filepath.Join(outDir, "bench_metal"), mBenchPath)
+	if err != nil {
+		return nil, nil, err
+	}
 	if out, err := mCmd.CombinedOutput(); err != nil {
 		return nil, nil, fmt.Errorf("compile bench_metal failed: %v\n%s", err, string(out))
 	}
@@ -564,7 +753,10 @@ int main(int argc, char** argv) {
 		if err := os.WriteFile(cSimPath, []byte(cSimSrc), 0644); err != nil {
 			return nil, nil, err
 		}
-		csCmd := exec.Command(ClangBin, "-isysroot", MacOSSDK, "-O3", "-ffast-math", "-o", filepath.Join(outDir, "sim_c"), cSimPath, "-lm")
+		csCmd, err := cCompileCommand(filepath.Join(outDir, "sim_c"), cSimPath, true)
+		if err != nil {
+			return nil, nil, err
+		}
 		if out, err := csCmd.CombinedOutput(); err != nil {
 			return nil, nil, fmt.Errorf("compile sim_c failed: %v\n%s", err, string(out))
 		}
@@ -668,9 +860,10 @@ int main(int argc, char** argv) {
 		if err := os.WriteFile(mSimPath, []byte(mSimSrc), 0644); err != nil {
 			return nil, nil, err
 		}
-		msCmd := exec.Command(ClangBin, "-isysroot", MacOSSDK, "-x", "objective-c", "-fobjc-arc", "-O3",
-			"-framework", "Foundation", "-framework", "Metal", "-framework", "QuartzCore",
-			"-o", filepath.Join(outDir, "sim_metal"), mSimPath)
+		msCmd, err := metalCompileCommand(filepath.Join(outDir, "sim_metal"), mSimPath)
+		if err != nil {
+			return nil, nil, err
+		}
 		if out, err := msCmd.CombinedOutput(); err != nil {
 			return nil, nil, fmt.Errorf("compile sim_metal failed: %v\n%s", err, string(out))
 		}
@@ -869,7 +1062,10 @@ int main(int argc, char** argv) {
 	if err := os.WriteFile(cPipePath, []byte(cPipeSrc), 0644); err != nil {
 		return nil, err
 	}
-	cpCmd := exec.Command(ClangBin, "-isysroot", MacOSSDK, "-O3", "-ffast-math", "-o", filepath.Join(outDir, "pipe_c"), cPipePath, "-lm")
+	cpCmd, err := cCompileCommand(filepath.Join(outDir, "pipe_c"), cPipePath, true)
+	if err != nil {
+		return nil, err
+	}
 	if out, err := cpCmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("compile pipe_c failed: %v\n%s", err, string(out))
 	}
@@ -1002,9 +1198,10 @@ int main(int argc, char** argv) {
 	if err := os.WriteFile(mPipePath, []byte(mPipeSrc), 0644); err != nil {
 		return nil, err
 	}
-	mpCmd := exec.Command(ClangBin, "-isysroot", MacOSSDK, "-x", "objective-c", "-fobjc-arc", "-O3",
-		"-framework", "Foundation", "-framework", "Metal", "-framework", "QuartzCore",
-		"-o", filepath.Join(outDir, "pipe_metal"), mPipePath)
+	mpCmd, err := metalCompileCommand(filepath.Join(outDir, "pipe_metal"), mPipePath)
+	if err != nil {
+		return nil, err
+	}
 	if out, err := mpCmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("compile pipe_metal failed: %v\n%s", err, string(out))
 	}

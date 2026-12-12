@@ -49,7 +49,7 @@ func printUsage() {
 
 Commands:
   primitives   List the 34 Laminate primitives (7 routing sigils ^ _ ~ \ , . ' + 27 compute/SOAC primitives)
-  check        Verify acyclic DAG, sigil naming, Metal tensor shapes, and run tests (-backend vm|c)
+  check        Verify acyclic DAG, sigil naming, Metal tensor shapes, and run tests (-backend vm|c|both)
   stats        Report two-tier static ledger (L_compute + L_plumbing) and dynamic op cost (-problems -> W_dyn)
   compile      Compile an entrypoint to standalone C99 (-O3) and Apple Metal (.metal + GPU runner)
   pipeline     Compile a multi-stage PDE layup schedule (e.g. VOF + Mom + Poisson + Project) into C99 & Metal runners
@@ -65,12 +65,42 @@ func loadCorpus(path string) (*ast.Corpus, error) {
 	return ast.ParseCorpus(string(data))
 }
 
-func saveCorpus(path string, c *ast.Corpus) error {
+// appendWordsToCorpusFile validates and appends newly generated dictionary words to the end of `path`
+// without reformatting or stripping comments from the existing corpus text.
+func appendWordsToCorpusFile(path string, orig *ast.Corpus, newWords []ast.WordDef) error {
 	lam.InitLamPrimitives()
-	if err := c.ValidateAndSortDAG(); err != nil {
+	dm := orig.DictMap()
+	candidate := orig.Clone()
+	for _, w := range newWords {
+		if _, exists := dm[w.Name]; exists {
+			return fmt.Errorf("word %q already exists in %s (use -name to pick a distinct word name)", w.Name, path)
+		}
+		candidate.Dict = append(candidate.Dict, w)
+	}
+	if err := candidate.ValidateAndSortDAG(); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(ast.FormatCorpus(c)), 0644)
+	origBytes, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var sb strings.Builder
+	sb.Write(origBytes)
+	if len(origBytes) > 0 && origBytes[len(origBytes)-1] != '\n' {
+		sb.WriteByte('\n')
+	}
+	for _, w := range newWords {
+		if len(w.Body) == 0 {
+			fmt.Fprintf(&sb, ": %s ;\n", w.Name)
+		} else {
+			fmt.Fprintf(&sb, ": %s %s ;\n", w.Name, ast.FormatSeq(w.Body))
+		}
+	}
+	updated := sb.String()
+	if _, err := ast.ParseCorpus(updated); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(updated), 0644)
 }
 
 func cmdPrimitives() {
@@ -87,7 +117,7 @@ func cmdCheck(args []string) error {
 	corpusPath := fs.String("corpus", "kochin.lam", "path to .lam corpus")
 	probsPath := fs.String("problems", "problems.json", "path to problems .json")
 	requireAll := fs.Bool("all", false, "require all problems solved")
-	backend := fs.String("backend", "vm", "execution backend: vm (fast + Metal shape check) or c (clang -O3)")
+	backend := fs.String("backend", "vm", "execution backend: vm (fast + C/Metal shape check), c (clang -O3), or both (compare VM vs C)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -336,27 +366,18 @@ func cmdGrad(args []string) error {
 	}
 
 	if *writeInPlace {
-		dm := c.DictMap()
-		upsert := func(nm string, body []ast.Node) {
-			if _, exists := dm[nm]; exists {
-				for i := range c.Dict {
-					if c.Dict[i].Name == nm {
-						c.Dict[i].Body = body
-					}
-				}
-			} else {
-				c.Dict = append(c.Dict, ast.WordDef{Name: nm, Body: body})
-			}
-		}
+		var newWords []ast.WordDef
 		if *split {
-			upsert(baseName+"_fwd", res.FwdBody)
-			upsert(baseName+"_bwd", res.BwdBody)
+			newWords = append(newWords,
+				ast.WordDef{Name: baseName + "_fwd", Body: res.FwdBody},
+				ast.WordDef{Name: baseName + "_bwd", Body: res.BwdBody},
+			)
 		}
-		upsert(vjpName, res.VJPBody)
-		if err := saveCorpus(*corpusPath, c); err != nil {
+		newWords = append(newWords, ast.WordDef{Name: vjpName, Body: res.VJPBody})
+		if err := appendWordsToCorpusFile(*corpusPath, c, newWords); err != nil {
 			return err
 		}
-		fmt.Printf("Wrote : %s (hasTape=%v) into %s\n", vjpName, res.HasTape, *corpusPath)
+		fmt.Printf("Appended : %s (hasTape=%v) to %s\n", vjpName, res.HasTape, *corpusPath)
 		return nil
 	}
 

@@ -364,93 +364,106 @@ int main(int argc, char** argv) {
                 pos.y = clampf(pos.y, -0.505f, 0.505f);
                 pos.z = clampf(pos.z, 0.0f, 1.22f);
 
-                uint8_t on_wall = (
-                    pos.x < 0.022f || pos.x > 3.198f ||
-                    pos.y < -0.482f || pos.y > 0.482f ||
-                    pos.z < 0.018f
-                ) ? 1 : 0;
+                uint8_t bmask = 0;
+                if (i == 0)      { bmask |= 1;  pos.x = 0.0f; }
+                if (i == nx - 2) { bmask |= 2;  pos.x = 3.22f; }
+                if (j == 0)      { bmask |= 4;  pos.y = -0.505f; }
+                if (j == ny - 2) { bmask |= 8;  pos.y =  0.505f; }
+                if (k == 0)      { bmask |= 16; pos.z = 0.0f; }
 
                 int vid = n_verts++;
                 cube_vid[CIDX(i, j, k)] = vid;
                 verts[vid] = pos;
                 v_spd[vid] = spd_acc / (float)cnt;
-                v_wall[vid] = on_wall;
+                v_wall[vid] = bmask;
             }
         }
     }
 
-    int max_tris = n_verts * 6 + 1024;
+    int max_quads = n_verts * 3 + 1024;
+    int max_tris = max_quads * 2;
+    int* quads = (int*)malloc((size_t)max_quads * 4 * sizeof(int));
+    uint8_t* q_plane = (uint8_t*)malloc((size_t)max_quads * sizeof(uint8_t));
     int* tris = (int*)malloc((size_t)max_tris * 3 * sizeof(int));
+    uint8_t* t_plane = (uint8_t*)malloc((size_t)max_tris * sizeof(uint8_t));
+    int n_quads = 0;
     int n_tris = 0;
 
-    #define EMIT_QUAD(v0, v1, v2, v3_id, flip) do { \
-        if ((v0)>=0 && (v1)>=0 && (v2)>=0 && (v3_id)>=0 && n_tris + 2 < max_tris) { \
+    #define EMIT_QUAD_PL(v0, v1, v2, v3_id, flip, pl) do { \
+        if ((v0)>=0 && (v1)>=0 && (v2)>=0 && (v3_id)>=0 && n_quads + 1 < max_quads) { \
             if (!(flip)) { \
-                tris[n_tris*3+0]=(v0); tris[n_tris*3+1]=(v1); tris[n_tris*3+2]=(v2); n_tris++; \
-                tris[n_tris*3+0]=(v0); tris[n_tris*3+1]=(v2); tris[n_tris*3+2]=(v3_id); n_tris++; \
+                quads[n_quads*4+0]=(v0); quads[n_quads*4+1]=(v1); quads[n_quads*4+2]=(v2); quads[n_quads*4+3]=(v3_id); \
+                q_plane[n_quads]=(uint8_t)(pl); n_quads++; \
+                tris[n_tris*3+0]=(v0); tris[n_tris*3+1]=(v1); tris[n_tris*3+2]=(v2); t_plane[n_tris]=(uint8_t)(pl); n_tris++; \
+                tris[n_tris*3+0]=(v0); tris[n_tris*3+1]=(v2); tris[n_tris*3+2]=(v3_id); t_plane[n_tris]=(uint8_t)(pl); n_tris++; \
             } else { \
-                tris[n_tris*3+0]=(v0); tris[n_tris*3+1]=(v2); tris[n_tris*3+2]=(v1); n_tris++; \
-                tris[n_tris*3+0]=(v0); tris[n_tris*3+1]=(v3_id); tris[n_tris*3+2]=(v2); n_tris++; \
+                quads[n_quads*4+0]=(v0); quads[n_quads*4+1]=(v3_id); quads[n_quads*4+2]=(v2); quads[n_quads*4+3]=(v1); \
+                q_plane[n_quads]=(uint8_t)(pl); n_quads++; \
+                tris[n_tris*3+0]=(v0); tris[n_tris*3+1]=(v2); tris[n_tris*3+2]=(v1); t_plane[n_tris]=(uint8_t)(pl); n_tris++; \
+                tris[n_tris*3+0]=(v0); tris[n_tris*3+1]=(v3_id); tris[n_tris*3+2]=(v2); t_plane[n_tris]=(uint8_t)(pl); n_tris++; \
             } \
         } \
     } while (0)
 
-    // X-edges
+    // X-edges: plane 1 = -X wall (i==0), plane 2 = +X wall (i==nx-2), plane 0 = interior free surface
     for (int i = 0; i < nx - 1; i++) {
+        uint8_t pl = (i == 0) ? 1 : ((i == nx - 2) ? 2 : 0);
         for (int j = 1; j < ny - 1; j++) {
             for (int k = 1; k < nz - 1; k++) {
                 int b0 = alpha[IDX(i, j, k)] >= 0.5f;
                 int b1 = alpha[IDX(i + 1, j, k)] >= 0.5f;
                 if (b0 == b1) continue;
-                EMIT_QUAD(
+                EMIT_QUAD_PL(
                     cube_vid[CIDX(i, j - 1, k - 1)],
                     cube_vid[CIDX(i, j,     k - 1)],
                     cube_vid[CIDX(i, j,     k    )],
                     cube_vid[CIDX(i, j - 1, k    )],
-                    b0 ? 0 : 1
+                    b0 ? 0 : 1, pl
                 );
             }
         }
     }
-    // Y-edges
+    // Y-edges: plane 3 = -Y front glass (j==0), plane 4 = +Y back glass (j==ny-2), plane 0 = interior
     for (int i = 1; i < nx - 1; i++) {
         for (int j = 0; j < ny - 1; j++) {
+            uint8_t pl = (j == 0) ? 3 : ((j == ny - 2) ? 4 : 0);
             for (int k = 1; k < nz - 1; k++) {
                 int b0 = alpha[IDX(i, j, k)] >= 0.5f;
                 int b1 = alpha[IDX(i, j + 1, k)] >= 0.5f;
                 if (b0 == b1) continue;
-                EMIT_QUAD(
+                EMIT_QUAD_PL(
                     cube_vid[CIDX(i - 1, j, k - 1)],
                     cube_vid[CIDX(i - 1, j, k    )],
                     cube_vid[CIDX(i,     j, k    )],
                     cube_vid[CIDX(i,     j, k - 1)],
-                    b0 ? 0 : 1
+                    b0 ? 0 : 1, pl
                 );
             }
         }
     }
-    // Z-edges
+    // Z-edges: plane 5 = -Z tank floor (k==0), plane 0 = interior free surface
     for (int i = 1; i < nx - 1; i++) {
         for (int j = 1; j < ny - 1; j++) {
             for (int k = 0; k < nz - 1; k++) {
+                uint8_t pl = (k == 0) ? 5 : 0;
                 int b0 = alpha[IDX(i, j, k)] >= 0.5f;
                 int b1 = alpha[IDX(i, j, k + 1)] >= 0.5f;
                 if (b0 == b1) continue;
-                EMIT_QUAD(
+                EMIT_QUAD_PL(
                     cube_vid[CIDX(i - 1, j - 1, k)],
                     cube_vid[CIDX(i,     j - 1, k)],
                     cube_vid[CIDX(i,     j,     k)],
                     cube_vid[CIDX(i - 1, j,     k)],
-                    b0 ? 0 : 1
+                    b0 ? 0 : 1, pl
                 );
             }
         }
     }
 
-    // 2 passes of gentle Laplacian smoothing on interior free-surface vertices (!v_wall)
+    // 3 passes of tangential Laplacian smoothing (free surface + smooth waterline sliding along locked glass planes!)
     Vec3* smooth_acc = (Vec3*)calloc((size_t)(n_verts + 1), sizeof(Vec3));
     int* smooth_deg = (int*)calloc((size_t)(n_verts + 1), sizeof(int));
-    for (int pass = 0; pass < 2; pass++) {
+    for (int pass = 0; pass < 3; pass++) {
         memset(smooth_acc, 0, (size_t)n_verts * sizeof(Vec3));
         memset(smooth_deg, 0, (size_t)n_verts * sizeof(int));
         for (int t = 0; t < n_tris; t++) {
@@ -460,33 +473,51 @@ int main(int argc, char** argv) {
             smooth_acc[c] = v3_add(smooth_acc[c], v3_add(verts[a], verts[b])); smooth_deg[c] += 2;
         }
         for (int v = 0; v < n_verts; v++) {
-            if (!v_wall[v] && smooth_deg[v] > 0) {
+            if (smooth_deg[v] > 0) {
                 Vec3 avg = v3_scale(smooth_acc[v], 1.0f / (float)smooth_deg[v]);
-                verts[v] = v3_add(v3_scale(verts[v], 0.65f), v3_scale(avg, 0.35f));
+                Vec3 p = v3_add(v3_scale(verts[v], 0.62f), v3_scale(avg, 0.38f));
+                uint8_t bm = v_wall[v];
+                if (bm & 1)  p.x = 0.0f;
+                if (bm & 2)  p.x = 3.22f;
+                if (bm & 4)  p.y = -0.505f;
+                if (bm & 8)  p.y =  0.505f;
+                if (bm & 16) p.z = 0.0f;
+                verts[v] = p;
             }
         }
     }
 
-    // Compute smooth area-weighted vertex normals
+    // Compute smooth area-weighted vertex normals strictly from free-surface (plane==0) triangles
+    // so vertical glass walls never bevel or darken the free-surface meniscus!
     Vec3* v_norm = (Vec3*)calloc((size_t)(n_verts + 1), sizeof(Vec3));
     for (int t = 0; t < n_tris; t++) {
+        if (t_plane[t] != 0) continue;
         int a = tris[t * 3 + 0], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
         Vec3 fn = v3_cross(v3_sub(verts[b], verts[a]), v3_sub(verts[c], verts[a]));
         v_norm[a] = v3_add(v_norm[a], fn);
         v_norm[b] = v3_add(v_norm[b], fn);
         v_norm[c] = v3_add(v_norm[c], fn);
     }
+    // Fallback for purely-wall vertices that touch zero plane==0 triangles
+    for (int t = 0; t < n_tris; t++) {
+        if (t_plane[t] == 0) continue;
+        int a = tris[t * 3 + 0], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
+        Vec3 fn = v3_cross(v3_sub(verts[b], verts[a]), v3_sub(verts[c], verts[a]));
+        if (v3_dot(v_norm[a], v_norm[a]) < 1e-12f) v_norm[a] = v3_add(v_norm[a], fn);
+        if (v3_dot(v_norm[b], v_norm[b]) < 1e-12f) v_norm[b] = v3_add(v_norm[b], fn);
+        if (v3_dot(v_norm[c], v_norm[c]) < 1e-12f) v_norm[c] = v3_add(v_norm[c], fn);
+    }
     for (int v = 0; v < n_verts; v++) {
         v_norm[v] = v3_norm(v_norm[v]);
     }
 
-    // Write compact quantized binary mesh for WebGL:
-    // Header: uint32 n_verts, uint32 n_tris
-    // Per vertex (8 bytes): uint16 qx, qy, qz (in [0..65535]), uint8 qspd, uint8 flags
-    // Per triangle (6 bytes): uint16 i0, i1, i2 (when n_verts <= 65535)
+    // Write compact full-resolution quantized binary quad mesh for WebGL:
+    // Header: uint32 n_verts, uint32 n_quads
+    // Per vertex: uint16 qx, qy, qz, uint8 qspd, uint8 bmask (8 bytes)
+    // Per quad:   uint16 i0, i1, i2, i3 (8 bytes, winding: (i0,i1,i2) + (i0,i2,i3)) + uint8 plane (1 byte)
     FILE* fm = fopen(mesh_path, "wb");
     if (fm) {
-        uint32_t hdr[2] = {(uint32_t)n_verts, (uint32_t)n_tris};
+        uint32_t hdr[2] = {(uint32_t)n_verts, (uint32_t)n_quads};
         fwrite(hdr, sizeof(uint32_t), 2, fm);
         for (int v = 0; v < n_verts; v++) {
             uint16_t qx = (uint16_t)(clampf(verts[v].x / 3.22f, 0.0f, 1.0f) * 65535.0f + 0.5f);
@@ -500,10 +531,11 @@ int main(int argc, char** argv) {
             fwrite(&qs, 1, 1, fm);
             fwrite(&fl, 1, 1, fm);
         }
-        for (int t = 0; t < n_tris * 3; t++) {
-            uint16_t idx16 = (uint16_t)tris[t];
+        for (int q = 0; q < n_quads * 4; q++) {
+            uint16_t idx16 = (uint16_t)quads[q];
             fwrite(&idx16, 2, 1, fm);
         }
+        fwrite(q_plane, 1, (size_t)n_quads, fm);
         fclose(fm);
     }
 
@@ -559,8 +591,9 @@ int main(int argc, char** argv) {
         // 2. Solid MARIN instrumented rectangular obstacle box [2.3955..2.5565] x [-0.2015..0.2015] x [0..0.161]
         draw_box_solid(&cam, rgb, zbuf, 2.3955f, 2.5565f, -0.2015f, 0.2015f, 0.0f, 0.161f, v3(0.92f, 0.58f, 0.15f), light_dir);
 
-        // 3. Shade all 3D water vertices (Dual-Light Phong + Sky Fresnel + High-Speed Aerated Splash Foam)
+        // 3. Shade all 3D water vertices (free-surface color in v_col, wall-contact color in v_col_w)
         Vec3* v_col = (Vec3*)malloc((size_t)(n_verts + 1) * sizeof(Vec3));
+        Vec3* v_col_w = (Vec3*)malloc((size_t)(n_verts + 1) * sizeof(Vec3));
         for (int v = 0; v < n_verts; v++) {
             Vec3 N = v_norm[v];
             Vec3 V = v3_norm(v3_sub(cam.eye, verts[v]));
@@ -579,41 +612,42 @@ int main(int argc, char** argv) {
             Vec3 deep = v3(0.05f, 0.33f, 0.66f);
             Vec3 turq = v3(0.11f, 0.72f, 0.93f);
             Vec3 base = v3_add(v3_scale(deep, 1.0f - sp), v3_scale(turq, sp));
-            // Splash foam ramps up smoothly on fast surging jets & high splash crowns (x > 1.35 m)
             float in_splash_zone = clampf((verts[v].x - 1.30f) / 0.65f, 0.0f, 1.0f);
             float foam = in_splash_zone * clampf((sp - 0.38f) * 1.15f + (hz - 0.28f) * 0.85f, 0.0f, 0.90f);
-            if (v_wall[v]) {
-                Vec3 wc = v3_scale(base, 0.55f + 0.35f * ndl1 + 0.15f * ndl2);
-                v_col[v] = v3_add(wc, v3_scale(v3(0.65f, 0.88f, 0.98f), foam * 0.30f));
-            } else {
-                Vec3 lit = v3_scale(base, diff);
-                Vec3 sky = v3(0.62f, 0.88f, 1.0f);
-                lit = v3_add(v3_scale(lit, 1.0f - 0.48f * fresnel), v3_scale(sky, 0.48f * fresnel));
-                lit = v3_add(v3_scale(lit, 1.0f - foam), v3_scale(v3(0.95f, 0.99f, 1.0f), foam));
-                lit = v3_add(lit, v3_scale(v3(1.0f, 1.0f, 1.0f), 0.62f * spec));
-                v_col[v] = lit;
-            }
+
+            Vec3 wc = v3_scale(base, 0.55f + 0.35f * ndl1 + 0.15f * ndl2);
+            v_col_w[v] = v3_add(wc, v3_scale(v3(0.65f, 0.88f, 0.98f), foam * 0.30f));
+
+            Vec3 lit = v3_scale(base, diff);
+            Vec3 sky = v3(0.62f, 0.88f, 1.0f);
+            lit = v3_add(v3_scale(lit, 1.0f - 0.48f * fresnel), v3_scale(sky, 0.48f * fresnel));
+            lit = v3_add(v3_scale(lit, 1.0f - foam), v3_scale(v3(0.95f, 0.99f, 1.0f), foam));
+            lit = v3_add(lit, v3_scale(v3(1.0f, 1.0f, 1.0f), 0.62f * spec));
+            v_col[v] = lit;
         }
 
-        // First pass: render interior free-surface triangles opaque
+        // First pass: back/floor glass walls (plane in {1, 2, 4, 5}) + interior free surface (plane == 0)
         for (int t = 0; t < n_tris; t++) {
-            int a = tris[t * 3 + 0], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
-            int all_wall = v_wall[a] && v_wall[b] && v_wall[c];
-            if (!all_wall) {
+            uint8_t pl = t_plane[t];
+            if (pl == 1 || pl == 2 || pl == 4 || pl == 5) {
+                int a = tris[t * 3 + 0], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
+                raster_tri(&cam, rgb, zbuf, verts[a], verts[b], verts[c], v_col_w[a], v_col_w[b], v_col_w[c], 0.84f);
+            }
+        }
+        for (int t = 0; t < n_tris; t++) {
+            if (t_plane[t] == 0) {
+                int a = tris[t * 3 + 0], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
                 raster_tri(&cam, rgb, zbuf, verts[a], verts[b], verts[c], v_col[a], v_col[b], v_col[c], 1.0f);
             }
         }
-        // Second pass: render glass-wall contact faces slightly translucent (0.80) so interior box/depth peeks through!
+        // Final pass: front aquarium glass wall (plane == 3, y = -0.505) translucent cutaway!
         for (int t = 0; t < n_tris; t++) {
-            int a = tris[t * 3 + 0], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
-            int all_wall = v_wall[a] && v_wall[b] && v_wall[c];
-            if (all_wall) {
-                // Skip front-glass faces? No: blending at 0.62 gives a real glass-wall aquarium look where you see BOTH the waterline on the glass AND the 3D splash & box behind it!
-                int on_front_glass = (verts[a].y < -0.48f && verts[b].y < -0.48f && verts[c].y < -0.48f);
-                float op = on_front_glass ? 0.46f : 0.82f;
-                raster_tri(&cam, rgb, zbuf, verts[a], verts[b], verts[c], v_col[a], v_col[b], v_col[c], op);
+            if (t_plane[t] == 3) {
+                int a = tris[t * 3 + 0], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
+                raster_tri(&cam, rgb, zbuf, verts[a], verts[b], verts[c], v_col_w[a], v_col_w[b], v_col_w[c], 0.44f);
             }
         }
+        free(v_col_w);
 
         // 4. Glass tank wireframe & MARIN wave-probe staffs (H4 @ x=0.582m, H2 @ x=2.228m)
         Vec3 tw[8] = {
@@ -666,7 +700,10 @@ int main(int argc, char** argv) {
     free(v_norm);
     free(smooth_deg);
     free(smooth_acc);
+    free(t_plane);
     free(tris);
+    free(q_plane);
+    free(quads);
     free(v_wall);
     free(v_spd);
     free(verts);

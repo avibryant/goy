@@ -633,9 +633,10 @@
       <strong>Laminate</strong> (<code style="color:#7dd3fc;">.lam</code>, CLI <code style="color:#7dd3fc;">./lam</code>) is an
       agent-native, point-free array language designed around a simple compiler guarantee: stack routing sigils
       (<code style="color:#7dd3fc;">^ _ ~ &#92; , . &apos;</code>), nested tuples, curried closures, and helper definitions
-      (<em>plies</em>) execute <strong>100% at compile time on an abstract symbolic stack</strong>&mdash;curing 40&ndash;90 line
-      high-level programs into flat scalar SSA registers, source-to-source reverse-mode adjoints
-      (<code style="color:#6ee7b7;">./lam grad</code>), and roofline-saturating GPU compute pipelines.
+      (<em>plies</em>) execute <strong>100% at compile time on an abstract symbolic stack</strong>&mdash;curing compact point-free
+      corpora (<code style="color:#7dd3fc;">876&ndash;2,501</code> tokens across <code style="color:#7dd3fc;">36&ndash;89</code> non-blank lines)
+      into flat scalar SSA registers, source-to-source reverse-mode adjoints
+      (<code style="color:#6ee7b7;">./lam grad</code>), and fused GPU compute pipelines.
     </p>
     <div class="stat-grid">
       <div class="stat-card">
@@ -795,6 +796,9 @@
       <code class="inline">0.3</code> unambiguously). Words containing any arithmetic, literal, or SOAC (<code class="inline">[comp]</code>)
       <strong>must</strong> contain at least one ASCII letter (e.g. <code class="inline">lerp</code>, <code class="inline">c_mul</code>).
       When reading any <code class="inline">.lam</code> file, alphanumeric tokens are <em>guaranteed</em> to be where hardware work happens.
+      Numbered <code class="inline">[plumb]</code> helpers (such as <code class="inline">~1</code> or <code class="inline">~2</code>) are corpus-local
+      wiring plies rather than global standard-library names, so syntactic token count (<code class="inline">./lam stats</code> / <code class="inline">wc -w</code>)
+      is a more faithful size measure than line count.
     </div>
 
     <div class="code-pane" style="margin: 1rem 0 1.6rem;">
@@ -837,7 +841,7 @@
           <tr>
             <td><strong>Transcendentals / SFU (4)</strong></td>
             <td><code class="inline">sin  cos  exp  sqrt</code></td>
-            <td>32-bit float intrinsics (<code class="inline">sinf</code>/<code class="inline">sin</code>, clamped non-negative <code class="inline">sqrt</code>); weighted at <code class="inline">4.0</code> dynamic hardware ops in <code class="inline">W<sub>dyn</sub></code> to reflect GPU Special Function Unit throughput.</td>
+            <td>32-bit float intrinsics (<code class="inline">sinf</code>/<code class="inline">sin</code>; <code class="inline">sqrt</code> clamps tiny negative round-off in <code class="inline">[-1e-6, 0]</code> to <code class="inline">0</code> and traps below <code class="inline">-1e-6</code> on VM &amp; C99); weighted at <code class="inline">4.0</code> dynamic hardware ops in <code class="inline">W<sub>dyn</sub></code> to reflect GPU Special Function Unit throughput.</td>
           </tr>
           <tr>
             <td><strong>Comparison, Logic &amp; MUX (7)</strong></td>
@@ -847,7 +851,7 @@
           <tr>
             <td><strong>Structured Control (3)</strong></td>
             <td><code class="inline">i  branch  while</code></td>
-            <td><code class="inline">i</code> unquotes <code class="inline">[Q]</code>; <code class="inline">bool [T] [F] branch</code> merges matching stack shapes via SSA <code class="inline">phi</code> scalars; <code class="inline">state [cond] [body] while</code> runs register-resident scalar/tuple root-finding or iterative loops inside a GPU thread.</td>
+            <td><code class="inline">i</code> unquotes <code class="inline">[Q]</code>; <code class="inline">bool [T] [F] branch</code> merges matching stack shapes via SSA <code class="inline">phi</code> scalars; <code class="inline">state [cond] [body] while</code> runs register-resident scalar/tuple loops with parallel state assignment and a <code class="inline">25,000,000</code>-iteration budget matching the VM.</td>
           </tr>
           <tr>
             <td><strong>Parallel Array SOACs (3)</strong></td>
@@ -905,7 +909,7 @@
   <text x="32" y="174" font-size="11.5" fill="#e2e8f0" font-weight="600">&bull; Parallel Array SOACs</text>
   <text x="42" y="192" font-family="JetBrains Mono, monospace" font-size="10.6" fill="#7dd3fc">map zip reduce shift3d</text>
   <text x="32" y="220" font-size="11.5" fill="#e2e8f0" font-weight="600">&bull; Acyclic Helper DAG</text>
-  <text x="42" y="238" font-size="10.8" fill="#94a3b8">36&ndash;89 SLOC per 3D solver</text>
+  <text x="42" y="238" font-size="10.8" fill="#94a3b8">876&ndash;2,501 tok (36&ndash;89 SLOC)</text>
   <rect x="30" y="256" width="210" height="28" rx="7" fill="rgba(52,211,153,0.14)" stroke="rgba(52,211,153,0.4)"/>
   <text x="135" y="274" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="#6ee7b7">0 Pointer / Index Boilerplate</text>
 
@@ -954,20 +958,20 @@
   <text x="902" y="57" font-size="11" font-weight="700" fill="#047857" letter-spacing="0.05em">4A &middot; APPLE METAL GPU</text>
   <text x="902" y="79" font-size="12" font-weight="700" fill="#064e3b">Fused .metal &amp; Pipelines</text>
   <text x="902" y="99" font-size="10.7" fill="#065f46">&bull; 8.4&ndash;25.2&times; vs Swift+MLX</text>
-  <text x="902" y="117" font-size="10.7" fill="#065f46">&bull; 763&ndash;1,512&times; 3D Mesh AD</text>
-  <text x="902" y="135" font-size="10.7" font-weight="700" fill="#047857">&bull; 1.03 GDUPS (84% roofline)</text>
+  <text x="902" y="117" font-size="10.7" fill="#065f46">&bull; 10.4&times; GPU vs C99 Rev. AD</text>
+  <text x="902" y="135" font-size="10.7" font-weight="700" fill="#047857">&bull; 60.4 MCUPS (45&ndash;84% DRAM)</text>
 
   <!-- Stage 4b: Vectorized C99 -->
   <rect x="888" y="176" width="216" height="122" rx="11" fill="#f0fdf4" stroke="#34d399" stroke-width="1.5"/>
   <text x="902" y="199" font-size="11" font-weight="700" fill="#047857" letter-spacing="0.05em">4B &middot; VECTORIZED C99 CPU</text>
-  <text x="902" y="221" font-size="12" font-weight="700" fill="#064e3b">clang -O3 -ffast-math</text>
+  <text x="902" y="221" font-size="12" font-weight="700" fill="#064e3b">clang -O3 (IEEE parity)</text>
   <text x="902" y="241" font-size="10.7" fill="#065f46">&bull; 11.7&times; 1-core GL9 vs Swift</text>
   <text x="902" y="259" font-size="10.7" fill="#065f46">&bull; 50.5k 2-DOF solves/s (1c)</text>
   <text x="902" y="277" font-size="10.7" font-weight="700" fill="#047857">&bull; ~4e-7 parity vs Metal GPU</text>
 </svg>
       <div class="diagram-caption">
         <strong>Single Source, Dual Targets:</strong> The exact same <code class="inline">.lam</code> specification lowers to
-        single-core vectorized C99 (<code class="inline">clang -O3 -ffast-math</code>, used for fast CI verification and CPU baselines)
+        single-core vectorized C99 (<code class="inline">clang -O3</code>, used for dual-backend <code class="inline">./lam check -backend both</code> IEEE parity verification and CPU baselines)
         and standalone Apple Metal compute shaders (<code class="inline">.metal</code> + Objective-C Metal runners).
       </div>
     </div>
@@ -1007,6 +1011,15 @@
         </p>
       </div>
     </div>
+
+    <div class="callout">
+      <strong><code class="inline">float32</code> Kernel Buffer ABI (<code class="inline">&plusmn;2<sup>24</sup></code> Integer Boundary Precision):</strong>
+      Compiled C99 and Apple Metal entrypoints marshal all flattened input and output buffers (<code class="inline">in_buf</code>,
+      <code class="inline">out_buf</code>) as IEEE-754 <code class="inline">float32</code>. Inside a kernel, <code class="inline">i32</code>
+      arithmetic and loop/stencil index expressions execute in full 32-bit signed integers, but integers crossing kernel buffer boundaries
+      are exact up to <strong><code class="inline">&plusmn;2<sup>24</sup></code> (<code class="inline">&plusmn;16,777,216</code>)</strong> and lose
+      low-bit precision above that range.
+    </div>
   </section>
 
   <!-- ===================================================================== -->
@@ -1016,9 +1029,9 @@
     <h2>4. Algebraic Source-to-Source Reverse-Mode AD (<code class="inline">./lam grad</code>)</h2>
     <p>
       In imperative languages (C++, Swift, Python, Fortran), reverse-mode automatic differentiation requires building a dynamic
-      execution tape or complex SSA-graph mutation pass to track variable aliasing and control flow. In a point-free concatenative
-      language, <strong>every program is already an explicit sequence of morphisms</strong> <code class="inline">f g h</code>, so
-      reverse-mode differentiation is an exact word-by-word algebraic involution:
+      execution tape or complex SSA-graph mutation pass to track variable aliasing and control flow. Across Laminate&rsquo;s
+      <strong>static-control differentiable subset</strong>, every program is an explicit sequence of point-free morphisms
+      <code class="inline">f g h</code>, so reverse-mode differentiation acts as a word-by-word algebraic involution:
     </p>
 
     <div class="table-wrap">
@@ -1120,6 +1133,21 @@
     out_buf[<span class="hl-num">0</span>] = v_8;
 }</pre>
       </div>
+    </div>
+
+    <div class="callout">
+      <strong>Differentiable Subset &amp; Explicit <code class="inline">./lam grad</code> Diagnostics:</strong>
+      <code class="inline">./lam grad</code> supports all 7 routing sigils (<code class="inline">^ _ ~ &#92; , . &apos;</code>),
+      quotation application (<code class="inline">i</code>), scalar arithmetic &amp; SFU intrinsics
+      (<code class="inline">+ - * / sin cos exp sqrt</code>), comparisons/logic &amp; branchless <code class="inline">select</code>,
+      parallel <code class="inline">map</code> and <code class="inline">zip</code>, <strong>additive</strong> <code class="inline">reduce</code>
+      (where the accumulator update is additive, e.g. <code class="inline">acc + f(elem)</code> over scalars, tuples, or fixed arrays),
+      and static views/queries (<code class="inline">rotate</code>, <code class="inline">shift3d</code>, <code class="inline">length</code>).
+      Data-dependent indexing/slicing (<code class="inline">at</code>, <code class="inline">slice</code>), divergent control flow
+      (<code class="inline">branch</code>, <code class="inline">while</code>), integer modulo (<code class="inline">%</code>), and
+      <strong>non-additive</strong> <code class="inline">reduce</code> (such as <code class="inline">1.0 [ * ] reduce</code>) are rejected
+      with explicit diagnostics. Passing <code class="inline">-write</code> appends synthesized words to the end of the corpus file
+      without reformatting existing definitions or comments.
     </div>
   </section>
 
@@ -1230,9 +1258,9 @@
         </thead>
         <tbody>
           <tr>
-            <td><strong>1. DAG, Naming &amp; Shape Gate</strong></td>
-            <td><code class="inline">./lam check -all</code></td>
-            <td>Verifies acyclic dictionary DAG, enforces <code class="inline">[plumb]</code>/<code class="inline">[comp]</code> naming, type-checks static Metal GPU tensor shapes, and runs float test fixtures in <strong>&lt; 5 ms</strong> (plus <code class="inline">-backend c</code> for compiled <code class="inline">clang -O3</code> parity).</td>
+            <td><strong>1. Dual-Backend DAG, Shape &amp; Parity Gate</strong></td>
+            <td><code class="inline">./lam check -all -backend both</code></td>
+            <td>Verifies acyclic dictionary DAG, enforces <code class="inline">[plumb]</code>/<code class="inline">[comp]</code> naming, type-checks static C99 &amp; Metal GPU tensor shapes, runs both the VM (&lt; 5 ms) and compiled <code class="inline">clang -O3</code> C99 against test fixtures, and checks VM vs. C99 parity directly.</td>
           </tr>
           <tr class="highlight-row">
             <td><strong>2. Static + Dynamic Op Profile</strong></td>
@@ -1241,8 +1269,8 @@
           </tr>
           <tr>
             <td><strong>3. Source-to-Source Reverse AD</strong></td>
-            <td><code class="inline">./lam grad -word ...</code></td>
-            <td>Defunctionalizes higher-order quotations and appends exact reverse-mode <code class="inline">_vjp</code> (or <code class="inline">_fwd</code>/<code class="inline">_bwd</code>) words directly into the <code class="inline">.lam</code> corpus.</td>
+            <td><code class="inline">./lam grad -word ... [-write]</code></td>
+            <td>Defunctionalizes higher-order quotations on the differentiable subset and non-destructively appends reverse-mode <code class="inline">_vjp</code> (or <code class="inline">_fwd</code>/<code class="inline">_bwd</code>) words to the <code class="inline">.lam</code> corpus.</td>
           </tr>
           <tr>
             <td><strong>4. Native C99 &amp; Metal Emission</strong></td>
@@ -1317,10 +1345,10 @@
             <span class="lang-tag">Deterministic CLI &middot; ./lam check &amp; ./lam stats -problems</span>
             <span class="meta-tag amber">W_dyn immediately exposes 8.0 wasted SFU ops/vertex</span>
           </div>
-          <pre class="code-body"><span class="hl-entry">$ ./lam check -corpus draft.lam -problems problems.json -all</span>
-<span class="hl-def">  PASS  @w1_heel_pts              2/2 tests  [vm]</span>
-<span class="hl-def">  PASS  @w2_wave_energy           2/2 tests  [vm]</span>
-<span class="hl-def">  PASS  @w3_wake_field            1/1 tests  [vm]</span>
+          <pre class="code-body"><span class="hl-entry">$ ./lam check -corpus draft.lam -problems problems.json -all -backend both</span>
+<span class="hl-def">  PASS  @w1_heel_pts              2/2 tests  [both]</span>
+<span class="hl-def">  PASS  @w2_wave_energy           2/2 tests  [both]</span>
+<span class="hl-def">  PASS  @w3_wake_field            1/1 tests  [both]</span>
 
 <span class="hl-prim">Summary: 3/3 passed</span>
 
@@ -1379,10 +1407,10 @@
             <span class="lang-tag">Deterministic CLI &middot; Lower W_dyn &rarr; 1.87&times; C99 / 1.77&times; Metal</span>
             <span class="meta-tag emerald">0 intermediate buffers &middot; 2.46 ms Metal GPU</span>
           </div>
-          <pre class="code-body"><span class="hl-entry">$ ./lam check -corpus corpus.lam -problems problems.json -all</span>
-<span class="hl-def">  PASS  @w1_heel_pts              2/2 tests  [vm]</span>
-<span class="hl-def">  PASS  @w2_wave_energy           2/2 tests  [vm]</span>
-<span class="hl-def">  PASS  @w3_wake_field            1/1 tests  [vm]</span>
+          <pre class="code-body"><span class="hl-entry">$ ./lam check -corpus corpus.lam -problems problems.json -all -backend both</span>
+<span class="hl-def">  PASS  @w1_heel_pts              2/2 tests  [both]</span>
+<span class="hl-def">  PASS  @w2_wave_energy           2/2 tests  [both]</span>
+<span class="hl-def">  PASS  @w3_wake_field            1/1 tests  [both]</span>
 
 <span class="hl-entry">$ ./lam stats -corpus corpus.lam -problems problems.json</span>
 === Laminate Static &amp; Dynamic Cost Ledger ===
@@ -1484,8 +1512,8 @@
 <span class="hl-cmt"># 1. Inspect the 34 primitives (7 routing sigils + 27 compute/SOAC primitives)</span>
 <span class="hl-entry">$ ./lam primitives</span>
 
-<span class="hl-cmt"># 2. Validate acyclic DAG, [plumb]/[comp] naming, GPU shapes, and float tests (&lt; 5 ms in VM, or -backend c)</span>
-<span class="hl-entry">$ ./lam check -corpus lam_kochin/kochin.lam -problems lam_kochin/problems.json -all</span>
+<span class="hl-cmt"># 2. Validate acyclic DAG, [plumb]/[comp] naming, GPU shapes, and VM + compiled-C99 parity (-backend both)</span>
+<span class="hl-entry">$ ./lam check -corpus lam_kochin/kochin.lam -problems lam_kochin/problems.json -all -backend both</span>
 
 <span class="hl-cmt"># 3. Profile two-tier static cost (L_compute + L_plumbing) and dynamic hardware ops/item (W_dyn)</span>
 <span class="hl-entry">$ ./lam stats -corpus lam_kochin/kochin.lam -problems lam_kochin/problems.json</span>
@@ -1502,14 +1530,16 @@
     <div class="doc-bridge">
       <div>
         <div class="eyebrow" style="margin-bottom:0.55rem;">Continue to Part II &middot; Real 3D GPU Physics &amp; Benchmarks</div>
-        <h3>How Far Can 36&ndash;89 Lines of Laminate Scale?</h3>
+        <h3>How Far Do Compact Point-Free Laminate Corpora Scale on 3D Physics?</h3>
         <p>
-          In <strong>Part II</strong>, we push this 34-primitive compiler from simple boat buoyancy all the way to million-cell
-          two-phase breaking waves and turbulent hydrofoils&mdash;starting with a <strong>plain-English layman&rsquo;s guide to CFD</strong>
-          and a clear scorecard of <strong>wall-clock speed</strong> (up to <code style="color:#6ee7b7;">25&times;</code> faster than
-          Swift+MLX, <code style="color:#6ee7b7;">1,512&times;</code> faster 3D reverse-mode AD, and <code style="color:#fcd34d;">84%</code>
-          of Apple M1 hardware roofline) and <strong>verified physical accuracy</strong> (sub-cell <code style="color:#6ee7b7;">0.64</code>-cell
-          water interfaces and real MARIN wave-tank sensor agreement).
+          In <strong>Part II</strong>, we push this 34-primitive compiler across six 3D physics corpora
+          (<code style="color:#7dd3fc;">876&ndash;2,501</code> tokens / <code style="color:#7dd3fc;">36&ndash;89</code> non-blank lines for primal solvers)&mdash;starting
+          with a <strong>plain-English layman&rsquo;s guide to CFD</strong> and a transparent scorecard of <strong>wall-clock speed</strong>
+          (<code style="color:#6ee7b7;">8.4&times;&ndash;25.2&times;</code> faster than external <code style="color:#7dd3fc;">Chine</code> Swift+MLX,
+          <code style="color:#6ee7b7;">10.1 ms</code> single-pass GPU reverse AD vs. <code style="color:#7dd3fc;">1,024</code>-pass CPU forward AD, and
+          <code style="color:#fcd34d;">45%&ndash;84%</code> of M1 DRAM bandwidth across <code style="color:#fcd34d;">0.22M&ndash;1.11M</code>-cell grids)
+          and <strong>physical accuracy &amp; trade-offs</strong> (<code style="color:#6ee7b7;">0.64</code>-cell VOF interfaces, Martin &amp; Moyce surge
+          kinematics, and MARIN <code style="color:#7dd3fc;">H2</code>/<code style="color:#7dd3fc;">H4</code>/<code style="color:#7dd3fc;">P1</code> sensor comparisons).
         </p>
       </div>
       <a class="cta-btn" href="cfd.html">Explore Part II: 3D CFD Experiments &rarr;</a>

@@ -76,8 +76,6 @@ with open(os.path.join(IF_DIR, "marin_highres_results.json")) as f:
     if_marin_raw = json.load(f)
 with open(os.path.join(IF_DIR, "ventilation_1m_results.json")) as f:
     if_vent1m_raw = json.load(f)
-with open(os.path.join(IF_DIR, "dambreak_3d_anim.json")) as f:
-    db3d_anim_raw = json.load(f)
 
 with open(os.path.join(VOF_DIR, "vof3d.lam")) as f:
     vof3d_lam_src = f.read().strip()
@@ -684,10 +682,10 @@ WORKED_DRAFT_LAM = """# Draft: Three 2D wave/geometry kernels written independen
       [ . ] \\ ^ cos [ sin * ] \\ ~ [ * ] \\ - +
     ] ' reduce ] ' map ;"""
 
-WORKED_DRAFT_CLI = """$ ./lam check -corpus draft.lam -problems problems.json -all
-  PASS  @w1_heel_pts              2/2 tests  [vm]
-  PASS  @w2_wave_energy           2/2 tests  [vm]
-  PASS  @w3_wake_field            1/1 tests  [vm]
+WORKED_DRAFT_CLI = """$ ./lam check -corpus draft.lam -problems problems.json -all -backend both
+  PASS  @w1_heel_pts              2/2 tests  [both]
+  PASS  @w2_wave_energy           2/2 tests  [both]
+  PASS  @w3_wake_field            1/1 tests  [both]
 
 Summary: 3/3 passed
 
@@ -731,10 +729,10 @@ WORKED_OPT_LAM = """# Hoisted & Factored Corpus: SO(2) hull rotation == U(1) com
     [ [ . ] \\ pmul2 + cis c_mul . _ + ] ' reduce
   ] ' map ;"""
 
-WORKED_OPT_CLI = """$ ./lam check -corpus corpus.lam -problems problems.json -all
-  PASS  @w1_heel_pts              2/2 tests  [vm]
-  PASS  @w2_wave_energy           2/2 tests  [vm]
-  PASS  @w3_wake_field            1/1 tests  [vm]
+WORKED_OPT_CLI = """$ ./lam check -corpus corpus.lam -problems problems.json -all -backend both
+  PASS  @w1_heel_pts              2/2 tests  [both]
+  PASS  @w2_wave_energy           2/2 tests  [both]
+  PASS  @w3_wake_field            1/1 tests  [both]
 
 $ ./lam stats -corpus corpus.lam -problems problems.json
 === Laminate Static & Dynamic Cost Ledger ===
@@ -827,7 +825,7 @@ SVG_COMPILER_ARCH = """<svg class="diagram-svg" viewBox="0 0 1120 330" role="img
   <text x="32" y="174" font-size="11.5" fill="#e2e8f0" font-weight="600">&bull; Parallel Array SOACs</text>
   <text x="42" y="192" font-family="JetBrains Mono, monospace" font-size="10.6" fill="#7dd3fc">map zip reduce shift3d</text>
   <text x="32" y="220" font-size="11.5" fill="#e2e8f0" font-weight="600">&bull; Acyclic Helper DAG</text>
-  <text x="42" y="238" font-size="10.8" fill="#94a3b8">36&ndash;89 SLOC per 3D solver</text>
+  <text x="42" y="238" font-size="10.8" fill="#94a3b8">876&ndash;2,501 tok (36&ndash;89 SLOC)</text>
   <rect x="30" y="256" width="210" height="28" rx="7" fill="rgba(52,211,153,0.14)" stroke="rgba(52,211,153,0.4)"/>
   <text x="135" y="274" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="#6ee7b7">0 Pointer / Index Boilerplate</text>
 
@@ -876,13 +874,13 @@ SVG_COMPILER_ARCH = """<svg class="diagram-svg" viewBox="0 0 1120 330" role="img
   <text x="902" y="57" font-size="11" font-weight="700" fill="#047857" letter-spacing="0.05em">4A &middot; APPLE METAL GPU</text>
   <text x="902" y="79" font-size="12" font-weight="700" fill="#064e3b">Fused .metal &amp; Pipelines</text>
   <text x="902" y="99" font-size="10.7" fill="#065f46">&bull; 8.4&ndash;25.2&times; vs Swift+MLX</text>
-  <text x="902" y="117" font-size="10.7" fill="#065f46">&bull; 763&ndash;1,512&times; 3D Mesh AD</text>
-  <text x="902" y="135" font-size="10.7" font-weight="700" fill="#047857">&bull; 1.03 GDUPS (84% roofline)</text>
+  <text x="902" y="117" font-size="10.7" fill="#065f46">&bull; 10.4&times; GPU vs C99 Rev. AD</text>
+  <text x="902" y="135" font-size="10.7" font-weight="700" fill="#047857">&bull; 60.4 MCUPS (45&ndash;84% DRAM)</text>
 
   <!-- Stage 4b: Vectorized C99 -->
   <rect x="888" y="176" width="216" height="122" rx="11" fill="#f0fdf4" stroke="#34d399" stroke-width="1.5"/>
   <text x="902" y="199" font-size="11" font-weight="700" fill="#047857" letter-spacing="0.05em">4B &middot; VECTORIZED C99 CPU</text>
-  <text x="902" y="221" font-size="12" font-weight="700" fill="#064e3b">clang -O3 -ffast-math</text>
+  <text x="902" y="221" font-size="12" font-weight="700" fill="#064e3b">clang -O3 (IEEE parity)</text>
   <text x="902" y="241" font-size="10.7" fill="#065f46">&bull; 11.7&times; 1-core GL9 vs Swift</text>
   <text x="902" y="259" font-size="10.7" fill="#065f46">&bull; 50.5k 2-DOF solves/s (1c)</text>
   <text x="902" y="277" font-size="10.7" font-weight="700" fill="#047857">&bull; ~4e-7 parity vs Metal GPU</text>
@@ -1512,9 +1510,10 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
   <section id="wake-viz">
     <h2>3. Real Apple M1 Metal Output: 3D Hydrofoil-Craft Kelvin Wake &amp; Kochin Spectrum</h2>
     <p>
-      To test Laminate against production numerical code, we benchmarked it head-to-head against <strong>Chine</strong>&rsquo;s
-      Swift, GCD, and <code class="inline">MLXFast.metalKernel</code> hydrodynamics engine on the exact same 3D hydrofoil-assisted
-      boat mesh cruising at <strong>V = 7.5 m/s</strong> (14.6 knots, length Froude number <em>Fr</em> = 0.847):
+      To test Laminate against production numerical code, we benchmarked it head-to-head against the external <strong>Chine</strong>
+      Swift, GCD, and <code class="inline">MLXFast.metalKernel</code> hydrodynamics codebase (measured on the same M1 machine; <code class="inline">Chine</code>
+      itself is an external reference project not bundled in this repository, while <code class="inline">lam_kochin/chine_fixture.json</code> captures the shared
+      3D craft fixture) cruising at <strong>V = 7.5 m/s</strong> (14.6 knots, length Froude number <em>Fr</em> = 0.847):
       <strong>256 curved 3D quadrilateral body panels</strong> (160 demihull panels with 10 stern-transom hollow panels +
       96 submerged cambered main &amp; aft lifting-hydrofoil panels = <strong>2,304 Gauss&ndash;Legendre 3D surface nodes</strong>)
       and <strong>32 trailing-edge horseshoe wake segments</strong>, integrated across <strong>1,024 wave modes</strong>
@@ -1566,7 +1565,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       In <code class="inline">Chine</code>, accelerating body panels on Metal required maintaining two separate implementations
       of the physics: 608 lines of 64-bit Swift/GCD in <code class="inline">Kochin.swift</code> plus 230 lines of MLX host tensor
       packing and an embedded Metal C++ kernel string in <code class="inline">MetalPanelKernels.swift</code>. In
-      <code class="inline">Laminate</code>, a <strong>single 51-line <code class="inline">.lam</code> file</strong> compiles to both C99
+      <code class="inline">Laminate</code>, a <strong>single 51-line (1,029-token) <code class="inline">.lam</code> file</strong> compiles to both C99
       and Apple Metal. For complete fairness on GPU dispatch overhead, we report <strong>both</strong> Laminate&rsquo;s unbatched synchronous
       host-to-GPU round-trip time (<code class="inline">[cb commit]; [cb waitUntilCompleted];</code> + buffer readback inside the loop,
       matching MLX&rsquo;s synchronous <code class="inline">eval(outs)</code>) and pipelined command-buffer GPU kernel time on the same
@@ -1658,7 +1657,9 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       <strong>32-Bit GPU Numerical Accuracy:</strong> Across all 1,024 complex wave modes and 4,096 free-surface elevation points,
       Laminate&rsquo;s compiled Metal shaders agree with the 64-bit reference oracle to <strong>1.18&times;10<sup>&minus;6</sup></strong>
       relative spectrum error, <strong>4.89&times;10<sup>&minus;9</sup> m</strong> RMS free-surface elevation error, and
-      <strong>40.192662 N vs. 40.192648 N</strong> Havelock wave-making resistance (<strong>3.49&times;10<sup>&minus;7</sup></strong> relative error).
+      <strong>40.192662 N vs. 40.192648 N</strong> Havelock wave-making resistance against external <code class="inline">Chine</code> <code class="inline">f64</code>
+      (<strong>3.49&times;10<sup>&minus;7</sup></strong> relative difference; standalone Python <code class="inline">f64</code> in <code class="inline">lam_ad</code> gives 40.192671 N,
+      6.38&times;10<sup>&minus;7</sup> vs. <code class="inline">@ad1</code>&rsquo;s 40.192645 N).
     </div>
   </section>
 
@@ -1828,19 +1829,20 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
   <!-- SECTION 6: COMPLETE 51-LINE KOCHIN.LAM SOURCE                        -->
   <!-- ===================================================================== -->
   <section id="full-source">
-    <h2>6. Complete 51-Line <code class="inline">kochin.lam</code> Hydrodynamics Engine</h2>
+    <h2>6. Complete 51-Line (<code class="inline">1,029</code>-Token) <code class="inline">kochin.lam</code> Hydrodynamics Engine</h2>
     <p>
-      Below is the entire Laminate source file implementing all five 3D hydrodynamics kernels
+      Below is the complete Laminate source file implementing all five 3D hydrodynamics kernels
       (<code class="inline">@k1_quad_gauss9</code>, <code class="inline">@k2_hollow_and_segment</code>,
       <code class="inline">@k3_kochin_spectrum</code>, <code class="inline">@k4_wave_resistance</code>, and
       <code class="inline">@k5_kelvin_wake</code>). Because acyclic helper words carry zero runtime call overhead,
-      domain combinators for 3D vectors, complex phasors, and parallel tuple reductions keep the entire multi-kernel
-      solver readable on a single screen.
+      domain combinators for 3D vectors, complex phasors, and parallel tuple reductions factor into 46 zero-cost plies
+      (<code class="inline">1,029</code> syntactic tokens / <code class="inline">1,011</code> AST lexemes across 51 dense point-free lines,
+      inlining to 5,058 base primitives).
     </p>
     <div class="code-pane">
       <div class="code-head">
         <span class="lang-tag">lam_kochin/kochin.lam &mdash; Full Single-Source Hydrodynamics Specification (46 Words + 5 Entrypoints)</span>
-        <span class="meta-tag emerald">51 SLOC &middot; Compiles to C99 &amp; Apple Metal</span>
+        <span class="meta-tag emerald">51 SLOC &middot; 1,029 Tokens &middot; Compiles to C99 &amp; Apple Metal</span>
       </div>
       <pre class="code-body">{hl_lam(kochin_lam_src)}</pre>
     </div>
@@ -1852,8 +1854,9 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
   <section id="adjoint-opt">
     <h2>7. Algebraic Reverse-Mode Differentiation (<code class="inline">./lam grad</code>) &amp; 3D Wave-Cancellation Hull Optimization</h2>
     <p>
-      Because concatenative programs have no named variables or mutable aliasing, <strong>Reverse-Mode Automatic Differentiation
-      is an algebraic involution on the language itself</strong>: composition reverses <code class="inline">(f g)&dagger; = g&dagger; f&dagger;</code>,
+      Because concatenative programs have no named variables or mutable aliasing, across Laminate&rsquo;s <strong>static-control
+      differentiable subset</strong>, <strong>Reverse-Mode Automatic Differentiation
+      acts as a word-by-word algebraic involution</strong>: composition reverses <code class="inline">(f g)&dagger; = g&dagger; f&dagger;</code>,
       fan-out becomes addition <code class="inline">^&dagger; = +</code>, addition becomes
       fan-out <code class="inline">+&dagger; = ^</code>, discarding becomes zero
       <code class="inline">_&dagger; = 0</code>, <code class="inline">~&dagger; = ~</code>,
@@ -1875,12 +1878,13 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
     </div>
 
     <div class="card" style="margin-bottom:1.25rem; overflow-x:auto;">
-      <div class="viz-title" style="margin-bottom:0.65rem;">Head-to-Head 3D Mesh Gradient Benchmark: <code class="inline">Chine</code> Forward-Mode <code class="inline">Dual3</code> vs. <code class="inline">Laminate</code> Reverse-Mode Metal GPU (256 Curved Panels = 3,072 3D Vertex Coordinates, ~1,024 Modes)</div>
+      <div class="viz-title" style="margin-bottom:0.35rem;">Head-to-Head 3D Mesh Gradient Benchmark: External <code class="inline">Chine</code> Forward-Mode <code class="inline">Dual3</code> vs. <code class="inline">Laminate</code> Reverse-Mode Metal GPU (256 Curved Panels = 3,072 3D Vertex Coordinates, ~1,024 Modes)</div>
+      <div style="font-size:0.8rem; color:var(--ink-subtle); margin-bottom:0.65rem;">Note: The 763&times;&ndash;1,512&times; full-mesh speedup combines the <strong>O(1) vs. O(N<sub>DOF</sub>) algorithmic advantage</strong> of 1 reverse-mode pass over 1,024 3-lane forward-mode <code class="inline">Dual3</code> passes (73.3&times;&ndash;145.1&times; even on 1-core C99 at 105.29 ms) with a <strong>10.4&times; M1 Metal GPU speedup</strong> (10.104 ms).</div>
       <table class="bench-table">
         <thead>
           <tr>
             <th>Gradient Workload / Metric</th>
-            <th>Chine <code class="inline">KochinAD.swift</code> (<code class="inline">Dual3</code>)</th>
+            <th>External Chine <code class="inline">KochinAD.swift</code> (<code class="inline">Dual3</code>)</th>
             <th>Laminate <code class="inline">kochin_ad.lam</code> (Reverse AD)</th>
             <th>Speedup / Advantage</th>
           </tr>
@@ -1895,8 +1899,8 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
           <tr>
             <td><strong>Combined Primal + AD Source</strong></td>
             <td>2,913 SLOC (~24,000 tokens)</td>
-            <td><strong>156 lines</strong> (auto-generated <code class="inline">.lam</code>)</td>
-            <td><span class="badge-win">Single-file source</span></td>
+            <td><strong>155 SLOC (2,986 tokens)</strong> (auto-generated <code class="inline">.lam</code>)</td>
+            <td><span class="badge-win">~8.0&times; fewer tokens</span></td>
           </tr>
           <tr>
             <td><strong>3 Global Shape DOFs</strong> (1 <code class="inline">Dual3</code> pass, 8-core GCD)</td>
@@ -1913,14 +1917,14 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
           <tr>
             <td><strong>All 3,072 3D Vertex Partials</strong> (8-core sparse <code class="inline">panelIsMoving</code>)</td>
             <td>7,712.9 ms (1,024 <code class="inline">Dual3</code> passes)</td>
-            <td><strong>10.104 ms</strong> (1-core C99: 105.29 ms)</td>
-            <td><span class="badge-win">763&times; faster GPU</span></td>
+            <td><strong>10.104 ms GPU</strong> (1-core C99: 105.29 ms, 10.4&times;)</td>
+            <td><span class="badge-win">763&times; combined (73.3&times; 1c C99)</span></td>
           </tr>
           <tr>
             <td><strong>All 3,072 3D Vertex Partials</strong> (8-core dense tangent basis)</td>
             <td>15,277.5 ms (1,024 <code class="inline">Dual3</code> passes)</td>
-            <td><strong>10.104 ms</strong> (max FD64 err: 2.55&times;10<sup>&minus;7</sup>)</td>
-            <td><span class="badge-win">1,512&times; faster GPU</span></td>
+            <td><strong>10.104 ms GPU</strong> (FD64 err on 9 samples: 2.55&times;10<sup>&minus;7</sup>; C/GPU all 3,072: 9.54&times;10<sup>&minus;7</sup>)</td>
+            <td><span class="badge-win">1,512&times; combined (145&times; 1c C99)</span></td>
           </tr>
         </tbody>
       </table>
@@ -1963,7 +1967,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
     <div class="tab-bar" data-tab-group="ad" style="margin-top:1.25rem;">
       <button class="tab-btn active" onclick="switchTab('ad', 'compare', this)">Chine Forward Dual3 vs. Laminate Auto-Adjoint</button>
       <button class="tab-btn" onclick="switchTab('ad', 'metal', this)">Compiled GPU Adjoint: generated_ad2_vertex_grad.metal (976 lines)</button>
-      <button class="tab-btn" onclick="switchTab('ad', 'full', this)">Full 156-Line kochin_ad.lam</button>
+      <button class="tab-btn" onclick="switchTab('ad', 'full', this)">Full 155-SLOC (2,986-Token) kochin_ad.lam</button>
     </div>
 
     <div class="tab-panel active" data-tab-panel="ad:compare">
@@ -1999,7 +2003,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       <div class="code-pane" style="margin-bottom:1.5rem;">
         <div class="code-head">
           <span class="lang-tag">lam_ad/kochin_ad.lam &mdash; Complete Primal + Auto-Differentiated Adjoint Corpus</span>
-          <span class="meta-tag emerald">156 SLOC &middot; Max 2.55&times;10&#8315;&#8311; error vs. f64 finite differences</span>
+          <span class="meta-tag emerald">155 SLOC &middot; 2,986 Tokens &middot; 2.55&times;10&#8315;&#8311; vs. f64 FD (9 samples) &middot; 9.54&times;10&#8315;&#8311; C/GPU (all 3,072)</span>
         </div>
         <pre class="code-body" style="max-height:440px; overflow-y:auto;">{hl_lam(kochin_ad_src)}</pre>
       </div>
@@ -2010,7 +2014,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
   <!-- SECTION 8: 3D GPU LBM D3Q19 + SPALART-ALLMARAS URANS (Re = 10^6)      -->
   <!-- ===================================================================== -->
   <section id="urans-3d">
-    <h2>8. 3D GPU Lattice&ndash;Boltzmann D3Q19 + Spalart&ndash;Allmaras Unsteady RANS (<em>Re</em> = 10<sup>6</sup>, 321.7 MLUPS in 64 Lines)</h2>
+    <h2>8. 3D GPU Lattice&ndash;Boltzmann D3Q19 + Spalart&ndash;Allmaras Unsteady RANS (<em>Re</em> = 10<sup>6</sup>, 321.7 MLUPS in 63 SLOC / 1,448 Tokens)</h2>
     <p>
       To scale Laminate from boundary-integral potential flow into <strong>3D viscous turbulent CFD</strong>, we added one
       stencil primitive&mdash;<code class="inline">shift3d</code> (a zero-copy 3D cyclic pull-array view with lazy single-component
@@ -2024,8 +2028,8 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       no-slip bounce-back, 2nd-order Hermite ghost-mode regularization (<code class="inline">&Pi;<sup>neq</sup></code>), and 3D
       6-neighbor Spalart&ndash;Allmaras upwind/diffusion PDE stencils all share the exact same 3-tuple combinators</strong>
       (<code class="inline">tuple3_map</code>, <code class="inline">tuple3_zip</code>, <code class="inline">split_mass_mom3</code>).
-      The entire 3D turbulent CFD solver fits in <strong>64 lines</strong> and sustains <strong>321.71 MLUPS</strong>
-      (<strong>54.05 GB/s = 79.2% of the Apple M1&rsquo;s theoretical DRAM bandwidth roofline</strong>) across a
+      The entire 3D turbulent CFD solver fits in <strong>63 non-blank lines (1,448 syntactic tokens)</strong> and sustains <strong>321.71 MLUPS</strong>
+      (<strong>54.05 GB/s = 79.2% of the Apple M1&rsquo;s 68.25 GB/s DRAM bandwidth</strong>) across a
       <strong>96 &times; 48 &times; 48 = 221,184-cell</strong> (4.42M DOFs/step) 3D pitched NACA-4415 cambered hydrofoil
       (&alpha; = 14&deg;) + vertical surface-piercing NACA-0012 T-strut at <strong><em>Re</em> = 1.0 &times; 10<sup>6</sup></strong>.
     </p>
@@ -2043,7 +2047,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
         </thead>
         <tbody>
           <tr>
-            <td><strong>Laminate Single-Core C99 (<code class="inline">clang -O3 -ffast-math</code>)</strong></td>
+            <td><strong>Laminate Single-Core C99 (<code class="inline">clang -O3</code>)</strong></td>
             <td>11.4254 ms</td>
             <td>19.36 MLUPS</td>
             <td>3.25 GB/s (1.00&times; baseline)</td>
@@ -2098,7 +2102,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
     </div>
 
     <div class="tab-bar" data-tab-group="urans" style="margin-top:1.25rem;">
-      <button class="tab-btn active" onclick="switchTab('urans', 'lam', this)">Complete 64-Line urans.lam Solver</button>
+      <button class="tab-btn active" onclick="switchTab('urans', 'lam', this)">Complete 63-SLOC (1,448-Token) urans.lam Solver</button>
       <button class="tab-btn" onclick="switchTab('urans', 'metal', this)">Compiled GPU Shader: generated_u4_urans.metal (792 Lines, Zero Spills)</button>
     </div>
 
@@ -2106,7 +2110,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       <div class="code-pane">
         <div class="code-head">
           <span class="lang-tag">lam_urans/urans.lam &mdash; Complete 3D D3Q19 Regularized LBM + Spalart&ndash;Allmaras URANS Solver</span>
-          <span class="meta-tag emerald">64 SLOC &middot; 79.2% M1 DRAM Roofline</span>
+          <span class="meta-tag emerald">63 SLOC &middot; 1,448 Tokens &middot; 79.2% M1 DRAM Bandwidth</span>
         </div>
         <pre class="code-body">{hl_lam(urans_lam_src)}</pre>
       </div>
@@ -2127,7 +2131,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
   <!-- SECTION 9: 3D TWO-PHASE FREE-SURFACE INTERFOAM (833:1 VOF + P_RGH)    -->
   <!-- ===================================================================== -->
   <section id="interfoam-3d">
-    <h2>9. 3D Two-Phase Free-Surface <code class="inline">interFoam</code> (833:1 Air&ndash;Water MULES VOF + Balanced-Force <code class="inline">p_rgh</code> + SA-URANS in 89 Lines)</h2>
+    <h2>9. 3D Two-Phase Free-Surface <code class="inline">interFoam</code> (833:1 Air&ndash;Water MULES VOF + Balanced-Force <code class="inline">p_rgh</code> + SA-URANS in 89 SLOC / 2,501 Tokens)</h2>
     <p>
       Sustaining an <strong>833:1 water-to-air density jump</strong> (&rho;<sub>w</sub> = 1,000 kg/m&sup3;, &rho;<sub>a</sub> = 1.2 kg/m&sup3;)
       across a violently overturning gravitational free surface requires OpenFOAM&rsquo;s finite-volume
@@ -2139,14 +2143,14 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       Spalart&ndash;Allmaras</strong> turbulence.
     </p>
     <div class="callout emerald">
-      <strong>Multi-Kernel GPU PIMPLE Layup Pipeline (<code class="inline">./lam pipeline</code>) in 89 Lines:</strong>
-      All six <code class="inline">interFoam</code> stages (<code class="inline">@if1_vof_mules_step</code> &times;2 subcycles,
+      <strong>Multi-Kernel GPU PIMPLE Layup Pipeline (<code class="inline">./lam pipeline</code>) in 89 SLOC (2,501 Tokens):</strong>
+      All six <code class="inline">interFoam</code> stages (<code class="inline">@if1a_cicsam_limiters</code> / <code class="inline">@if1b_cicsam_advance</code> &times;2 subcycles,
       <code class="inline">@if2_mom_sa_predict</code>, <code class="inline">@if3_prgh_rhs_init</code>,
-      <code class="inline">@if4_prgh_poisson</code> &times;12 Heavy-Ball sweeps, <code class="inline">@if5_vel_correct</code>, and
+      <code class="inline">@if4_prgh_poisson</code> &times;12&ndash;20 Heavy-Ball sweeps, <code class="inline">@if5_vel_correct</code>, and
       <code class="inline">@if6_two_phase_forces</code>) operate over a shared unboxed 10-float cell tuple using reusable 3D 6-neighbor
       finite-volume combinators (<code class="inline">map_nbr6</code>, <code class="inline">upwind_mux</code>,
-      <code class="inline">map3_with_sum6</code>, <code class="inline">dp_bf_lr</code>)&mdash;compiling into a 17-dispatch-per-step
-      device-resident Metal pipeline sustaining <strong>1.03 GDUPS</strong> and <strong>84.1% of Apple M1 DRAM bandwidth roofline</strong>.
+      <code class="inline">map3_with_sum6</code>, <code class="inline">dp_bf_lr</code>)&mdash;compiling into a device-resident Metal pipeline sustaining
+      <strong>60.43 MCUPS (1.03 GDUPS across 17 dispatches/step)</strong> at 102k cells and <strong>44.8%&ndash;84.1% of Apple M1 DRAM bandwidth</strong> across 0.22M&ndash;1.11M-cell grids.
     </div>
 
 {DB3D_PLAYER_HTML}
@@ -2166,26 +2170,26 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
           <tr>
             <td><strong>3D Dam-Break + Column Obstacle</strong> (80&times;32&times;40 = 102,400 cells) &middot; 1-Core C99 <code class="inline">-O3</code></td>
             <td>52.0697 ms</td>
-            <td>33.43 MDUPS (1.97 MCUPS)</td>
-            <td>20-step (340 disp.) VOF &alpha; parity vs. GPU: <strong>4.17&times;10<sup>&minus;7</sup></strong></td>
+            <td>1.97 MCUPS (33.43 MDUPS)</td>
+            <td>20-step (340 disp.) C/GPU parity: <strong>4.17&times;10<sup>&minus;7</sup></strong> (<code class="inline">&alpha;</code>) / <strong>0.0094</strong> (all 10 fields)</td>
           </tr>
           <tr>
             <td><strong>3D Dam-Break + Column Obstacle</strong> &middot; <strong>Apple M1 Metal GPU</strong> (480 steps = 8,160 disp. in 0.81 s)</td>
             <td><strong>1.6944 ms</strong></td>
-            <td><strong>1,027.39 MDUPS (1.03 GDUPS)</strong></td>
-            <td><span class="badge-win">30.73&times; CPU &middot; &Delta;V/V<sub>0</sub> = &minus;1.18&times;10<sup>&minus;5</sup> &middot; Matches Martin &amp; Moyce</span></td>
+            <td><strong>60.43 MCUPS (1,027.39 MDUPS)</strong></td>
+            <td><span class="badge-win">30.73&times; CPU &middot; 82.2 GB/s logical BW (SLC-assisted) &middot; &Delta;V/V<sub>0</sub> = &minus;1.18&times;10<sup>&minus;5</sup> &middot; Matches Martin &amp; Moyce</span></td>
           </tr>
           <tr>
             <td><strong>3D Free-Surface Cambered Hydrofoil + Piercing T-Strut</strong> (96&times;48&times;48 = 221,184 cells) &middot; 1-Core C99</td>
             <td>99.5978 ms</td>
-            <td>37.75 MDUPS (2.22 MCUPS)</td>
-            <td>15-step (255 disp.) VOF &alpha; parity vs. GPU: <strong>4.77&times;10<sup>&minus;6</sup></strong></td>
+            <td>2.22 MCUPS (37.75 MDUPS)</td>
+            <td>15-step (255 disp.) C/GPU parity: <strong>4.77&times;10<sup>&minus;6</sup></strong> (<code class="inline">&alpha;</code>) / <strong>0.0151</strong> (all 10 fields)</td>
           </tr>
           <tr>
-            <td><strong>3D Free-Surface Hydrofoil + T-Strut</strong> &middot; <strong>Apple M1 Metal GPU</strong> (320 steps = 1.20B cell-updates in 1.68 s)</td>
+            <td><strong>3D Free-Surface Hydrofoil + T-Strut</strong> &middot; <strong>Apple M1 Metal GPU</strong> (320 steps = 5,440 disp. in 1.68 s)</td>
             <td><strong>5.2437 ms</strong></td>
-            <td><strong>717.08 MDUPS (42.18 MCUPS)</strong></td>
-            <td><span class="badge-win">18.99&times; CPU &middot; 57.4 GB/s (84.1% M1 DRAM roofline) &middot; C<sub>L</sub> = 0.907</span></td>
+            <td><strong>42.18 MCUPS (717.08 MDUPS)</strong></td>
+            <td><span class="badge-win">18.99&times; CPU &middot; 57.4 GB/s (84.1% M1 DRAM) &middot; C<sub>L</sub> = 0.907</span></td>
           </tr>
         </tbody>
       </table>
@@ -2229,7 +2233,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
     </div>
 
     <div class="tab-bar" data-tab-group="interfoam" style="margin-top:1.25rem;">
-      <button class="tab-btn active" onclick="switchTab('interfoam', 'lam', this)">Complete 89-SLOC Laminate interfoam.lam</button>
+      <button class="tab-btn active" onclick="switchTab('interfoam', 'lam', this)">Complete 89-SLOC (2,501-Token) Laminate interfoam.lam</button>
       <button class="tab-btn" onclick="switchTab('interfoam', 'metal', this)">Compiled 6-Stage GPU Shader: generated_interfoam_pipeline.metal ({len(if_metal_lines):,} Lines)</button>
     </div>
 
@@ -2237,7 +2241,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       <div class="code-pane">
         <div class="code-head">
           <span class="lang-tag">lam_interfoam/interfoam.lam &mdash; Laminate 2-Pass Zalesak-MULES + 3D CICSAM + p_rgh + SA-URANS</span>
-          <span class="meta-tag emerald">89 SLOC &middot; L_static 789.30 &middot; W_dyn &minus;39.7% &middot; 1.03 GDUPS</span>
+          <span class="meta-tag emerald">89 SLOC &middot; 2,501 Tokens &middot; L_static 789.30 &middot; W_dyn &minus;39.7% &middot; 60.4 MCUPS</span>
         </div>
         <pre class="code-body" style="max-height:460px; overflow-y:auto;">{hl_lam(interfoam_lam_src)}</pre>
       </div>
@@ -2263,9 +2267,9 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       Coarse single-pass algebraic VOF limiters clamp per-face fluxes by a conservative <code class="inline">1/6</code> cell-drainage
       ceiling and compute 1D axis-aligned interface normals, clipping advective velocities whenever a single face exceeds
       <code class="inline">CFL &gt; 1/6</code> and staircasing oblique 3D interfaces. To push Laminate&rsquo;s free-surface numerics to
-      research-grade resolution, we authored a standalone <strong>36-SLOC Laminate 5-scheme 3D VOF engine</strong>
+      research-grade resolution, we authored a standalone <strong>36-SLOC (1,122-token) Laminate 5-scheme 3D VOF engine</strong>
       (<code class="inline">lam_vof/vof3d.lam</code>, <code class="inline">L_static = 336.10</code>) and upgraded
-      <code class="inline">lam_interfoam/interfoam.lam</code> (<strong>89 SLOC</strong>, <strong>zero extra memory</strong> by
+      <code class="inline">lam_interfoam/interfoam.lam</code> (<strong>89 SLOC / 2,501 tokens</strong>, <strong>zero extra memory</strong> by
       reusing <code class="inline">(p_prev, rhs)</code> in the 10-float cell tuple during VOF sub-cycles) with three refinements:
     </p>
     <ul>
@@ -2273,7 +2277,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
         <code class="inline">a_low = &alpha; &minus; div(f_upw)</code> and exact cell inflow/outflow allowances
         <code class="inline">(R+, R&minus;)</code>; Pass 2 applies symmetric face limiters
         <code class="inline">&lambda;_f = min(R&minus;_donor, R+_acceptor)</code>, permitting full 3D Courant numbers with
-        <strong>zero velocity clipping</strong>, machine-precision telescoping mass conservation, and strict
+        <strong>zero VOF flux-limiter clipping</strong>, machine-precision telescoping mass conservation, and strict
         <code class="inline">&alpha; &isin; [0, 1]</code>.</li>
       <li><strong>Laminate <code class="inline">W_dyn</code>-Derived Zero-Division / Zero-<code class="inline">sqrt</code> 3D CICSAM Law:</strong>
         Guided by <code class="inline">./lam stats -problems</code>, multiplying Ubbink &amp; Issa&rsquo;s (1999)
@@ -2393,9 +2397,23 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       </div>
     </div>
 
-    <h3>B. 573,440-Cell MARIN / Kleefsman (2005) 3D Dam-Break Sensor Validation &amp; 1,105,920-Cell Hydrofoil Wave-Breaking / T-Strut Ventilation</h3>
+    <h3>B. 573,440-Cell MARIN / Kleefsman (2005) 3D Dam-Break Sensor Comparison &amp; 1,105,920-Cell Hydrofoil Wave-Breaking / T-Strut Ventilation</h3>
+    <div class="callout">
+      <strong>MARIN 3D Dam-Break Findings (573,440 Cells, 2,000 Steps = 54,000 GPU Dispatches, 16.05 MCUPS / 433.2 MDUPS, 34.7 GB/s = 50.8% M1 DRAM):</strong>
+      Water volume is conserved to <code class="inline">&Delta;V/V<sub>0</sub> = &minus;0.054%</code> (10-step C99/Metal parity:
+      <code class="inline">8.34&times;10<sup>&minus;7</sup></code> on <code class="inline">&alpha;</code>, <code class="inline">1.0 Pa</code> across all 10 fields).
+      Upstream wave probe <strong><code class="inline">H2</code></strong> (<code class="inline">x = 2.228 m</code>) matches experimental surge arrival timing closely
+      (<code class="inline">t = 0.425 s</code>; <code class="inline">0.153 m</code> sim vs. <code class="inline">0.165 m</code> exp at <code class="inline">0.875 s</code>;
+      <code class="inline">0.200 m</code> vs. <code class="inline">0.270 m</code> reflected peak). Because <code class="inline">interfoam.lam</code> uses a fixed
+      20 Heavy-Ball Jacobi <code class="inline">p_rgh</code> sweeps/step without multigrid and clamps each corrected velocity component to
+      <code class="inline">&plusmn;7.5 m/s</code> in <code class="inline">@if5_vel_correct</code> (active at <code class="inline">u<sub>max</sub> = 12.99 m/s</code>
+      during post-impact splash), front-face box pressure <strong><code class="inline">P1</code></strong> overshoots the digitized Kleefsman et al. (2005) reference
+      (<strong>8.485 kPa</strong> simulated peak &amp; <code class="inline">4.61 &rarr; 3.25 kPa</code> plateau vs. <strong>4.45 kPa</strong> digitized peak &amp;
+      <code class="inline">2.3 &rarr; 1.4 kPa</code> plateau) and reservoir probe <strong><code class="inline">H4</code></strong> drains more slowly
+      (<code class="inline">0.335 m</code> sim vs. <code class="inline">0.185 m</code> exp at <code class="inline">0.80 s</code>).
+    </div>
     <div class="card" style="margin-bottom:1.25rem; overflow-x:auto;">
-      <div class="viz-title" style="margin-bottom:0.65rem;">1,105,920-Cell (192&times;72&times;80 = 11.06M Floats, &Delta;x = 2.0 cm) 3D Free-Surface Hydrofoil Wave-Breaking &amp; 7&deg;-Yawed Piercing T-Strut Air-Ventilation Ablation (480 Steps = 11.15B Cell Updates/Case, 382.1 MDUPS on Apple M1)</div>
+      <div class="viz-title" style="margin-bottom:0.65rem;">1,105,920-Cell (192&times;72&times;80 = 11.06M Floats, &Delta;x = 2.0 cm) 3D Free-Surface Hydrofoil Wave-Breaking &amp; 7&deg;-Yawed Piercing T-Strut Air-Ventilation Ablation (480 Steps &times; 21 Disp = 11.15B Dispatches/Case, 18.20 MCUPS / 382.1 MDUPS, 30.6 GB/s = 44.8% M1 DRAM)</div>
       <table class="bench-table">
         <thead>
           <tr>
@@ -2488,7 +2506,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
     </div>
 
     <div class="tab-bar" data-tab-group="vof3d" style="margin-top:1.25rem;">
-      <button class="tab-btn active" onclick="switchTab('vof3d', 'lam', this)">Complete 36-SLOC Laminate vof3d.lam (5-Scheme 3D VOF Engine)</button>
+      <button class="tab-btn active" onclick="switchTab('vof3d', 'lam', this)">Complete 36-SLOC (1,122-Token) Laminate vof3d.lam</button>
       <button class="tab-btn" onclick="switchTab('vof3d', 'metal', this)">Compiled 2-Pass Zalesak-MULES + 3D CICSAM Shader Excerpt ({len(vof_metal_lines):,} Lines)</button>
     </div>
 
@@ -2496,7 +2514,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       <div class="code-pane">
         <div class="code-head">
           <span class="lang-tag">lam_vof/vof3d.lam &mdash; Laminate 2-Pass Zalesak-MULES + 3D Iso-Weller + 3D CICSAM</span>
-          <span class="meta-tag emerald">36 SLOC &middot; L_static 336.10 &middot; 4.32% Rel. L1 on 128&sup3; (2.10M Cells)</span>
+          <span class="meta-tag emerald">36 SLOC &middot; 1,122 Tokens &middot; L_static 336.10 &middot; 4.32% Rel. L1 on 128&sup3; (2.10M Cells)</span>
         </div>
         <pre class="code-body" style="max-height:420px; overflow-y:auto;">{hl_lam(vof3d_lam_src)}</pre>
       </div>
@@ -2518,7 +2536,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
   <div class="doc-bridge">
     <div>
       <div class="eyebrow" style="margin-bottom:0.55rem;">Back to Part I &middot; Language &amp; Symbolic Compiler</div>
-      <h3>How Do 36&ndash;89 Lines Compile Into These Zero-Spill Metal Kernels?</h3>
+      <h3>How Do Compact Point-Free Corpora (876&ndash;2,501 Tokens) Compile Into Zero-Spill Metal Kernels?</h3>
       <p>
         Explore <strong>Part I</strong> for a ground-up tour of Laminate&rsquo;s 7 zero-SSA routing sigils,
         <code style="color:#7dd3fc;">SymVal</code> compile-time tuple unboxing, algebraic source-to-source reverse-mode AD
@@ -2538,6 +2556,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
   </div>
 </footer>
 
+<script src="dambreak_3d_meshes.js"></script>
 <script>
 // Tab switcher for code showcases
 function switchTab(group, name, btn) {{
@@ -3888,7 +3907,6 @@ renderVofLeveque();
 renderVofMarin();
 renderVofVent1M();
 
-const DB3D_ANIM = {json.dumps(db3d_anim_raw, separators=(",", ":"))};
 {DB3D_PLAYER_JS}
 </script>
 </body>

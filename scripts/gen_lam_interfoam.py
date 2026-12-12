@@ -539,7 +539,7 @@ def oracle_if5_vel_correct(grid, dims, cfg):
             gp_p = bp * ((cp[7] - p_rgh) - gzf_p * (rho_p - rho_c)) / dx
             gp_m = bm * ((p_rgh - cm[7]) - gzf_m * (rho_c - rho_m)) / dx
             wt = max(1.0, op_p + op_m)
-            vc = clamp_py((vel_s[ax] - dt * (gp_p + gp_m) / wt) * fl, -7.5, 7.5)
+            vc = clamp_py((vel_s[ax] - dt * (gp_p + gp_m) / wt) * fl, -15.0, 15.0)
             v_sp = (1.0 - sp) * vc + sp * targets[ax] * fl
             vel_new.append(fl * v_sp + atm * cz_m_vel[ax])
 

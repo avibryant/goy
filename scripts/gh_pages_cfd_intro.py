@@ -133,34 +133,34 @@ CFD_HERO_AND_INTRO_HTML = """
 <header class="hero">
   <div class="container">
     <div class="eyebrow">Part II &middot; 3D Naval Hydrodynamics &amp; Computational Fluid Dynamics on a Single Apple M1 Laptop</div>
-    <h1>Simulating Boats, Underwater Wings &amp; Violently Breaking Waves in 36&ndash;89 Lines of Laminate</h1>
+    <h1>Simulating Boats, Underwater Wings &amp; Breaking Waves in Compact Point-Free Laminate (876&ndash;2,501 Tokens)</h1>
     <p class="lead">
-      How far can a tiny 34-primitive array language go in real physical engineering? We stress-tested
+      How far can a 34-primitive array language go in real physical engineering? We stress-tested
       <strong>Laminate</strong> (<code style="color:#7dd3fc;">.lam</code>) across four progressively harder tiers of 3D marine fluid
       physics&mdash;from boat buoyancy and wave-cancelling hydrofoil optimization to million-cell turbulent air&ndash;water wave
-      breaking&mdash;benchmarking both <strong>wall-clock speed</strong> and <strong>laboratory-verified physical accuracy</strong> on a
+      breaking&mdash;benchmarking both <strong>wall-clock speed</strong> and <strong>physical accuracy &amp; numerical trade-offs</strong> on a
       single fanless 2020 Apple M1 laptop.
     </p>
     <div class="stat-grid">
       <div class="stat-card">
         <div class="val">1.80 ms</div>
         <div class="lbl">Full 3D Boat Wave &amp; Wake Solve</div>
-        <div class="sub"><strong>8.4&times;&ndash;25.2&times; faster</strong> than Swift + Apple MLX GPU (769 SLOC &rarr; 51 SLOC); <strong>3.5&times;10<sup>&minus;7</sup></strong> wave-drag accuracy</div>
+        <div class="sub"><strong>8.4&times;&ndash;25.2&times; faster</strong> than external Chine Swift + MLX GPU (6,332 &rarr; 1,029 tokens); <strong>3.5&times;10<sup>&minus;7</sup></strong> wave-drag parity</div>
       </div>
       <div class="stat-card">
         <div class="val emerald">10.1 ms</div>
         <div class="lbl">All 3,072 3D Mesh Gradients</div>
-        <div class="sub"><strong>763&times;&ndash;1,512&times; faster</strong> than 8-core CPU forward AD (15.3 s &rarr; 10.1 ms); cuts hull wave drag <strong>&minus;28.4%</strong></div>
+        <div class="sub"><strong>10.4&times; faster</strong> than 1-core C99 reverse AD (105.3 ms) &amp; <strong>763&times;&ndash;1,512&times;</strong> vs. 1,024-pass CPU forward AD; cuts wave drag <strong>&minus;28.4%</strong></div>
       </div>
       <div class="stat-card">
-        <div class="val amber">79%&ndash;84%</div>
-        <div class="lbl">Of M1 Physical Memory Roofline</div>
-        <div class="sub">Sustains <strong>54.1&ndash;57.4 GB/s</strong> out of 68.25 GB/s M1 hardware limit (up to <strong>1.03 billion</strong> 3D cell updates/s)</div>
+        <div class="val amber">45%&ndash;84%</div>
+        <div class="lbl">Of M1 DRAM Bandwidth (0.22&ndash;1.11M Cells)</div>
+        <div class="sub">Sustains <strong>30.6&ndash;57.4 GB/s</strong> of 68.25 GB/s M1 DRAM (and <strong>60.4 MCUPS</strong> = 1.03B sub-kernel dispatches/s at 102k)</div>
       </div>
       <div class="stat-card">
         <div class="val emerald">0.64 Cells</div>
         <div class="lbl">Water&ndash;Air Surface Sharpness</div>
-        <div class="sub"><strong>19.7&times; more accurate</strong> than upwind on 2.1M-cell 3D swirl; matches <strong>MARIN lab wave &amp; pressure gauges</strong></div>
+        <div class="sub"><strong>19.7&times; more accurate</strong> than upwind on 2.1M-cell 3D swirl; matches <strong>Martin &amp; Moyce</strong> &amp; MARIN <strong>H2</strong> surge arrival</div>
       </div>
     </div>
   </div>
@@ -211,7 +211,7 @@ CFD_HERO_AND_INTRO_HTML = """
           No fluid motion is needed yet&mdash;just exact 3D underwater volume and center-of-buoyancy integration coupled to a
           nested root-finder that balances weight and pitching torque at thousands of angles.
         </p>
-        <span class="rung-meta">hydrostatics.lam &middot; 46 SLOC</span>
+        <span class="rung-meta">hydrostatics.lam &middot; 46 SLOC (876 tokens)</span>
       </div>
 
       <div class="rung-card r2">
@@ -221,10 +221,9 @@ CFD_HERO_AND_INTRO_HTML = """
           Even if water had <em>zero</em> friction, a moving hull loses energy because it continuously radiates a V-shaped pattern
           of surface waves (Lord Kelvin&rsquo;s famous <strong>19.47&deg; wake wedge</strong>). Placing an underwater wing beneath
           the hull lets its wave trough cancel the hull&rsquo;s wave crest&mdash;like <strong>noise-cancelling headphones for ocean waves</strong>.
-          Running the solver in reverse (<code class="inline">./lam grad</code>) tells us how shifting all 3,072 3D mesh coordinates
-          reduces wave drag.
+          Running the solver in reverse (<code class="inline">./lam grad</code>) computes all 3,072 3D mesh sensitivities in a single pass.
         </p>
-        <span class="rung-meta">kochin.lam (51 SLOC) + kochin_ad.lam</span>
+        <span class="rung-meta">kochin.lam (51 SLOC / 1,029 tok) + kochin_ad.lam (2,986 tok)</span>
       </div>
 
       <div class="rung-card r3">
@@ -237,7 +236,7 @@ CFD_HERO_AND_INTRO_HTML = """
           (via 19-direction <strong>Lattice&ndash;Boltzmann</strong> packets) plus an evolving turbulent &ldquo;eddy viscosity&rdquo; field
           (<strong>Spalart&ndash;Allmaras</strong>).
         </p>
-        <span class="rung-meta">urans.lam &middot; 63 SLOC</span>
+        <span class="rung-meta">urans.lam &middot; 63 SLOC (1,448 tokens)</span>
       </div>
 
       <div class="rung-card r4">
@@ -246,10 +245,10 @@ CFD_HERO_AND_INTRO_HTML = """
         <p>
           The hardest regime in marine CFD (modeled on OpenFOAM&rsquo;s industry-standard <strong><code class="inline">interFoam</code></strong>):
           simulating <strong>water and air together in one 3D tank</strong> when a wall of water collapses onto cargo (<em>dam break</em>),
-          a shallow hydrofoil throws up a <strong>43&deg; breaking wave</strong>, or atmospheric air gets sucked down a yawed strut
-          onto the wing (<em>ventilation</em>, suddenly dropping lift by 46%).
+          when shallow submergence (<em>h/C</em>: 0.75 &rarr; 0.28) throws up a <strong>42.8&deg; breaking wave</strong> and
+          <strong>reduces wing lift by 45.8%</strong>, or when air gets sucked down a yawed strut (<em>ventilation</em>, forming a 90&ndash;130 mm air pocket).
         </p>
-        <span class="rung-meta">vof3d.lam (36 SLOC) + interfoam.lam (89 SLOC)</span>
+        <span class="rung-meta">vof3d.lam (36 SLOC / 1,122 tok) + interfoam.lam (89 SLOC / 2,501 tok)</span>
       </div>
     </div>
 
@@ -279,18 +278,18 @@ CFD_HERO_AND_INTRO_HTML = """
       <div class="decoder-box">
         <h3>&#9889; How to Read the Speed Numbers</h3>
         <ul>
-          <li><strong>Wall-Clock Time (Milliseconds &amp; Seconds):</strong> Evaluating a 3D boat&rsquo;s wave drag and 4,096-point wake takes <strong>1.80 ms</strong> (555 designs/sec). Differentiating wrt all 3,072 3D mesh coordinates takes <strong>10.1 ms</strong> (vs. 15.3 seconds on 8 CPU cores). A 480-step 3D dam-break tank finishes in <strong>0.81 seconds</strong>&mdash;faster than the real 0.72-second physical splash! Even a <strong>1.11-million-cell</strong> (11.1M floats) 3D breaking-wave &amp; ventilation simulation completes 9,120 GPU sweeps in <strong>~29 seconds</strong>.</li>
-          <li><strong>Hardware Roofline Efficiency (79%&ndash;84%):</strong> 3D grid CFD is limited not by math ops, but by how fast bytes travel between RAM and GPU cores. The base M1&rsquo;s physical wire limit is <strong>68.25 GB/s</strong>; Laminate&rsquo;s generated shaders sustain <strong>54.1&ndash;57.4 GB/s (79.2%&ndash;84.1% of the silicon ceiling)</strong>.</li>
-          <li><strong>MLUPS / MDUPS / GDUPS Decoded:</strong> 1 MLUPS or MDUPS = <em>1 million 3D grid-cell kernel updates per second</em>. At <strong>1.03 GDUPS</strong> (1,027 MDUPS), the M1 GPU updates over <strong>one billion 10-variable two-phase fluid cells per second</strong> (<strong>17&times;&ndash;35&times; faster</strong> than single-core <code class="inline">-O3</code> C99).</li>
+          <li><strong>Wall-Clock Time &amp; Algorithmic AD Gain:</strong> Evaluating a 3D boat&rsquo;s wave drag and 4,096-point wake takes <strong>1.80 ms</strong> (555 designs/sec, 8.4&times;&ndash;10.6&times; faster than the external <code class="inline">Chine</code> Swift+MLX codebase, which is not bundled in this repo). Differentiating wrt all 3,072 3D mesh coordinates takes <strong>10.1 ms</strong> on M1 GPU vs. <strong>105.3 ms</strong> on 1-core C99 (<strong>10.4&times; GPU speedup</strong>) and 7.71&ndash;15.28 s in <code class="inline">Chine</code>&rsquo;s 8-core forward-mode <code class="inline">Dual3</code> (which needs 1,024 forward passes vs. 1 reverse pass). A 480-step 102k-cell dam-break finishes in <strong>0.81 s</strong>, and a <strong>1.11-million-cell</strong> breaking-wave run completes 10,080 GPU dispatches in <strong>~29 s</strong>.</li>
+          <li><strong>Effective Logical Buffer Bandwidth Across Scales (45%&ndash;84% DRAM):</strong> Out of the base M1&rsquo;s <strong>68.25 GB/s</strong> DRAM bandwidth, DRAM-resident 3D grids sustain <strong>54.1&ndash;57.4 GB/s (79.2%&ndash;84.1%)</strong> at 221k cells, <strong>34.7 GB/s (50.8%)</strong> at 573k cells, and <strong>30.6 GB/s (44.8%)</strong> at 1.11M cells (while the small 102k-cell 4.1 MB dam-break buffers stay partially resident in System Level Cache, reaching <strong>82.2 GB/s</strong> logical traffic).</li>
+          <li><strong>MCUPS (Physical Steps/s) vs. MDUPS / GDUPS (Kernel Dispatches/s):</strong> 1 MDUPS = <em>1M sub-kernel cell dispatches/sec</em>, whereas 1 MCUPS = <em>1M complete multi-stage physical cell time-steps/sec</em>. On the 17-dispatch/step 102k dam-break, <strong>1.03 GDUPS</strong> (1,027 MDUPS) equals <strong>60.43 MCUPS</strong> (30.7&times; single-core <code class="inline">-O3</code> C99).</li>
         </ul>
       </div>
 
       <div class="decoder-box">
-        <h3>&#127919; How We Know the Physics Quality Is Real</h3>
+        <h3>&#127919; Physics Quality, Oracles &amp; Honest Trade-Offs</h3>
         <ul>
-          <li><strong>Real Laboratory Wave-Tank Sensors:</strong> Two-phase dam-break runs are validated directly against published physical experiments&mdash;<strong>Martin &amp; Moyce (1952)</strong> surge-front tracking and <strong>MARIN / Kleefsman et al. (2005)</strong> wave-height gauges (<code class="inline">H4</code>, <code class="inline">H2</code>) plus a front-face slamming pressure sensor (<code class="inline">P1</code>: <strong>8.16 kPa</strong> simulated vs. <strong>8.4 kPa</strong> lab peak, within 3%).</li>
-          <li><strong>Sub-Cell Interface Sharpness (0.64&ndash;0.66 Cells):</strong> On the 2.10M-cell (128&sup3;) 3D LeVeque swirling-sphere torture test&mdash;which stretches a sphere into a paper-thin 3D spiral sheet and reverses flow back&mdash;naive upwind blurs the surface across <strong>16.3 cells (85.0% shape error)</strong>, whereas Laminate&rsquo;s 3D CICSAM recovers the sphere at <strong>0.64-cell thickness (4.32% error, 19.7&times; more accurate)</strong>.</li>
-          <li><strong>Strict Conservation &amp; Double-Precision Parity:</strong> Water volume is conserved to <strong>0.0002%&ndash;0.054%</strong> across up to 54,000 GPU dispatches (30.97B cell updates); 32-bit GPU wave drag matches 64-bit double precision to <strong>3.5&times;10<sup>&minus;7</sup></strong> (40.19266 N vs. 40.19265 N); and 3,072 AD gradients match 64-bit finite differences to <strong>2.6&times;10<sup>&minus;7</sup></strong>.</li>
+          <li><strong>Wave-Tank Gauges (Agreements &amp; Fixed-Jacobi Limits):</strong> Dam-break runs match <strong>Martin &amp; Moyce (1952)</strong> surge-front kinematics and <strong>MARIN / Kleefsman et al. (2005)</strong> probe <code class="inline">H2</code> wave-front arrival (<strong>t = 0.425 s</strong>, 0.153 m vs. 0.165 m at 0.875 s). With 20 fixed Heavy-Ball Jacobi <code class="inline">p_rgh</code> sweeps/step and an active <code class="inline">&plusmn;7.5 m/s</code> per-axis velocity clamp (12.99 m/s peak), simulated box sensor <code class="inline">P1</code> overshoots the digitized reference curve (<strong>8.49 kPa</strong> peak vs. <strong>4.45 kPa</strong> digitized) and reservoir <code class="inline">H4</code> drains more slowly (0.335 m vs. 0.185 m at 0.80 s).</li>
+          <li><strong>Sub-Cell Interface Sharpness (0.64&ndash;0.66 Cells):</strong> On the 2.10M-cell (128&sup3;) 3D LeVeque swirling-sphere test, naive upwind blurs the surface across <strong>16.3 cells (85.0% shape error)</strong>, whereas Laminate&rsquo;s 3D CICSAM recovers the sphere at <strong>0.64-cell thickness (4.32% error, 19.7&times; more accurate)</strong>.</li>
+          <li><strong>Conservation, Oracles &amp; All-Fields CPU/GPU Parity:</strong> Water volume is conserved to <strong>0.0002%&ndash;0.054%</strong> across up to 54,000 dispatches; wave drag matches <code class="inline">Chine</code> <code class="inline">f64</code> (40.192648 N) to <strong>3.5&times;10<sup>&minus;7</sup></strong> and Python <code class="inline">f64</code> (40.192671 N) to <strong>6.4&times;10<sup>&minus;7</sup></strong>; <strong>9 sampled AD partials</strong> match 64-bit central FD to <strong>2.55&times;10<sup>&minus;7</sup></strong> (all 3,072 match C99 vs. Metal to <strong>9.54&times;10<sup>&minus;7</sup></strong>); and multi-step 3D C99/Metal parity is <strong>4.17&times;10<sup>&minus;7</sup></strong> (all fields, URANS) and <strong>4.17&times;10<sup>&minus;7</sup>&ndash;8.34&times;10<sup>&minus;7</sup></strong> on VOF <code class="inline">&alpha;</code> (<strong>0.0094&ndash;1.0 Pa</strong> across unnormalized pressure fields).</li>
         </ul>
       </div>
     </div>
@@ -300,54 +299,54 @@ CFD_HERO_AND_INTRO_HTML = """
         <thead>
           <tr>
             <th>Experiment &amp; Physical Regime</th>
-            <th class="num">Laminate Code</th>
+            <th class="num">Laminate Source</th>
             <th>Problem Scale</th>
-            <th>Apple M1 Speed &amp; Efficiency</th>
-            <th>Physics Quality &amp; Verification Proof</th>
+            <th>Apple M1 Speed &amp; Bandwidth</th>
+            <th>Physics Quality &amp; Trade-Offs</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td><strong>1. 2-DOF Boat Hydrostatics</strong><br><span style="font-size:0.78rem;color:var(--ink-subtle);">Archimedes sinkage + pitch balance</span></td>
-            <td class="num"><strong>46 SLOC</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">hydrostatics.lam</span></td>
+            <td class="num"><strong>46 SLOC</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">876 tok &middot; hydrostatics.lam</span></td>
             <td>4,096 heel/displacement states &times; nested Pegasus root-finder</td>
             <td><strong>1.25 ms</strong> batch (<strong>3.28M 2-DOF solves/s</strong> GPU; 65&times; 1-core C99)</td>
             <td><span class="badge badge-fast">1.15&times;10&#8315;&#8310; max err</span> vs. analytical wall-sided barge &amp; 64-bit polygon oracle</td>
           </tr>
           <tr>
             <td><strong>2. 3D Boat Wave Drag &amp; Kelvin Wake</strong><br><span style="font-size:0.78rem;color:var(--ink-subtle);">Curved panels + lifting foils (<a href="#wake-viz">Sec. 3&ndash;6</a>)</span></td>
-            <td class="num"><strong>51 SLOC</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">kochin.lam</span></td>
+            <td class="num"><strong>51 SLOC</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">1,029 tok &middot; kochin.lam</span></td>
             <td>256 curved 3D panels (2,304 GL nodes) + 32 wakes &times; 1,024 modes &times; 4,096 wake pts</td>
-            <td><strong>1.80 ms</strong> total GPU (<strong>8.4&times;&ndash;10.6&times;</strong> vs. Chine Swift+MLX; <strong>25.2&times;</strong> wake at 6.89B phasors/s)</td>
-            <td><span class="badge badge-fast">3.49&times;10&#8315;&#8311; R_W err</span> (40.1927 N vs. f64); crisp 19.47&deg; Kelvin cusp &amp; transverse/diverging waves</td>
+            <td><strong>1.80 ms</strong> total GPU (<strong>8.4&times;&ndash;10.6&times;</strong> vs. external Chine Swift+MLX; <strong>25.2&times;</strong> wake at 6.89B phasors/s)</td>
+            <td><span class="badge badge-fast">3.49&times;10&#8315;&#8311; R_W diff</span> (40.192662 vs. Chine f64 40.192648 N); crisp 19.47&deg; Kelvin cusp</td>
           </tr>
           <tr class="highlight-row">
             <td><strong>3. Reverse-Mode 3D Hull Optimization</strong><br><span style="font-size:0.78rem;color:var(--ink-subtle);">Exact mesh sensitivities (<a href="#adjoint-opt">Sec. 7</a>)</span></td>
-            <td class="num"><strong>0 manual AD</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">155 SLOC gen.</span></td>
+            <td class="num"><strong>0 manual AD</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">155 SLOC / 2,986 tok</span></td>
             <td>All <strong>3,072</strong> 3D quad vertex partial derivatives &times; 1,024 wave modes</td>
-            <td><strong>10.10 ms</strong> GPU (<strong>763&times;&ndash;1,512&times; faster</strong> than Chine&rsquo;s 7.7&ndash;15.3 s 8-core Swift <code class="inline">Dual3</code>)</td>
-            <td><span class="badge badge-fast">2.55&times;10&#8315;&#8311; vs. f64 FD</span>; L-BFGS cuts wave drag <strong>&minus;28.35%</strong> at exact volume (&Delta;&nabla; = 6.7&times;10&#8315;&sup1;&#8310; m&sup3;)</td>
+            <td><strong>10.10 ms</strong> GPU (<strong>10.4&times;</strong> 1-core C99 at 105.3 ms; <strong>763&times;&ndash;1,512&times;</strong> vs. 1,024-pass CPU forward <code class="inline">Dual3</code>)</td>
+            <td><span class="badge badge-fast">2.55&times;10&#8315;&#8311; vs. f64 FD</span> (9 sampled DOFs; 9.54&times;10&#8315;&#8311; C/GPU all 3,072); cuts wave drag <strong>&minus;28.35%</strong></td>
           </tr>
           <tr>
             <td><strong>4. 3D Turbulent Hydrofoil URANS</strong><br><span style="font-size:0.78rem;color:var(--ink-subtle);">D3Q19 LBM + Spalart&ndash;Allmaras (<a href="#urans-3d">Sec. 8</a>)</span></td>
-            <td class="num"><strong>63 SLOC</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">urans.lam</span></td>
+            <td class="num"><strong>63 SLOC</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">1,448 tok &middot; urans.lam</span></td>
             <td>221,184 3D cells (4.42M DOFs/step), &alpha;=14&deg; NACA-4415 foil + T-strut, <em>Re</em>=10&#8310;</td>
-            <td><strong>0.69 ms/step</strong> (1,800 steps in <strong>1.24 s</strong> = <strong>321.7 MLUPS</strong>; <strong>79.2% M1 DRAM roofline</strong>)</td>
-            <td><span class="badge badge-fast">4.17&times;10&#8315;&#8311; C99/GPU parity</span>; mass drift &lt; 0.03%; resolves suction stall &amp; twin wingtip vortices</td>
+            <td><strong>0.69 ms/step</strong> (1,800 steps in <strong>1.24 s</strong> = <strong>321.7 MLUPS</strong>; <strong>54.1 GB/s = 79.2% M1 DRAM</strong>)</td>
+            <td><span class="badge badge-fast">4.17&times;10&#8315;&#8311; C99/GPU parity</span> (all 4.42M floats); mass drift &lt; 0.03%; suction stall &amp; wingtip vortices</td>
           </tr>
           <tr>
             <td><strong>5. 3D Sharp VOF Interface Benchmark</strong><br><span style="font-size:0.78rem;color:var(--ink-subtle);">2-Pass Zalesak-MULES + CICSAM (<a href="#vof-highres">Sec. 10A</a>)</span></td>
-            <td class="num"><strong>36 SLOC</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">vof3d.lam</span></td>
-            <td>64&sup3; &rarr; 96&sup3; &rarr; <strong>128&sup3; = 2,097,152 cells</strong> (up to 8.05B cell updates/run)</td>
-            <td><strong>235.1 MDUPS</strong> at 128&sup3; (<strong>34.6&times;</strong> 1-core C99; 0 bytes per-thread stack spill)</td>
+            <td class="num"><strong>36 SLOC</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">1,122 tok &middot; vof3d.lam</span></td>
+            <td>64&sup3; &rarr; 96&sup3; &rarr; <strong>128&sup3; = 2,097,152 cells</strong> (up to 8.05B dispatches/run)</td>
+            <td><strong>235.1 MDUPS</strong> (117.6 MCUPS/sub-step) at 128&sup3; (<strong>34.6&times;</strong> 1-core C99; 0 B stack spill)</td>
             <td><span class="badge badge-fast">4.32% L1 shape err</span> (<strong>19.7&times; &lt; Upwind</strong>); <strong>0.64-cell</strong> thickness; &Delta;V/V&#8320; = &minus;1.9&times;10&#8315;&#8310;</td>
           </tr>
           <tr class="highlight-row">
             <td><strong>6. 3D Two-Phase 833:1 <code class="inline">interFoam</code></strong><br><span style="font-size:0.78rem;color:var(--ink-subtle);">Dam-break (<a href="#dambreak-3d">3D player</a>), MARIN &amp; <a href="#openfoam-comparison">vs. OpenFOAM</a></span></td>
-            <td class="num"><strong>89 SLOC</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">interfoam.lam</span></td>
-            <td>102k &rarr; 221k &rarr; <strong>573k MARIN</strong> (31.0B updates) &rarr; <strong>1.11M-cell</strong> foil breaking/ventilation</td>
-            <td><strong>1.03 GDUPS</strong> dam-break (0.81 s, 30.7&times; CPU); <strong>84.1% M1 roofline</strong> towing; <strong>382&ndash;433 MDUPS</strong> at 0.57&ndash;1.11M cells</td>
-            <td><span class="badge badge-fast">Matches Martin&ndash;Moyce &amp; MARIN H4/H2/P1</span> (8.16 vs. 8.4 kPa); <strong>0.66-cell</strong> 42.8&deg; breaking wave</td>
+            <td class="num"><strong>89 SLOC</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">2,501 tok &middot; interfoam.lam</span></td>
+            <td>102k &rarr; 221k &rarr; <strong>573k MARIN</strong> (31.0B dispatches) &rarr; <strong>1.11M-cell</strong> foil breaking/ventilation</td>
+            <td><strong>60.4 MCUPS</strong> (1.03 GDUPS, 0.81 s) at 102k; <strong>30.6&ndash;57.4 GB/s (45%&ndash;84% DRAM)</strong> &amp; <strong>16.1&ndash;42.2 MCUPS</strong> at 0.22&ndash;1.11M</td>
+            <td><span class="badge badge-fast">Martin&ndash;Moyce &amp; MARIN H2 arrival</span> (P1 8.49 vs. 4.45 kPa digitized, slower H4); <strong>0.66-cell</strong> 42.8&deg; wave &amp; &minus;45.8% shallow-<em>h/C</em> lift drop</td>
           </tr>
         </tbody>
       </table>
@@ -359,9 +358,9 @@ DB3D_PLAYER_HTML = """
     <div id="dambreak-3d" class="card" style="margin-bottom:1.4rem; border:1.5px solid #bae6fd;">
       <div class="viz-header">
         <div>
-          <div class="viz-title">Interactive 3D MARIN Dam-Break Free-Surface Reconstruction (<code class="inline">interfoam.lam</code>, 89 SLOC &middot; 206,080 3D Cells &middot; 19.34 s M1 GPU)</div>
+          <div class="viz-title">Interactive 3D MARIN Dam-Break Free-Surface Reconstruction (<code class="inline">interfoam.lam</code>, 89 SLOC &middot; Full 112&times;40&times;46 = 206,080-Cell Mesh &middot; 19.34 s M1 GPU)</div>
           <div style="font-size:0.79rem; color:var(--ink-muted); margin-top:0.15rem;">
-            51 volumetric 3D Surface-Nets (&alpha; = 0.50) meshes across 1,600 physical steps (40,000 GPU kernel dispatches, t = 0.00&ndash;1.44 s). Drag to orbit in 3D, scroll to zoom, or switch to the 2&times;2-SSAA ray-shaded GIF.
+            51 full-resolution volumetric 3D Surface-Nets (&alpha; = 0.50, &Delta;x = 2.93 cm, ~24k tris/frame) meshes across 1,600 physical steps (t = 0.00&ndash;1.44 s). Drag to orbit 360&deg; in Retina WebGL, scroll to zoom, or toggle the 2&times;2-SSAA GIF.
           </div>
         </div>
         <div class="tab-bar" data-tab-group="db3dmode" style="margin-bottom:0;">
@@ -576,14 +575,35 @@ OPENFOAM_SECTION_HTML = """
 
 DB3D_PLAYER_JS = r"""
 // =========================================================================
-// Interactive 3D Orbitable WebGL (+ 2D Canvas Fallback) MARIN Dam-Break Player
+// Full-Resolution (112x40x46 = 206,080-Cell) Retina WebGL 3D MARIN Player
 // =========================================================================
 (function initDambreak3DPlayer() {
   const canvas = document.getElementById('dambreak-3d-canvas');
-  if (!canvas || typeof DB3D_ANIM === 'undefined' || !DB3D_ANIM.frames || !DB3D_ANIM.frames.length) return;
+  const animData = (typeof window !== 'undefined' && window.DB3D_ANIM) ? window.DB3D_ANIM : ((typeof DB3D_ANIM !== 'undefined') ? DB3D_ANIM : null);
+  if (!canvas || !animData || !animData.frames || !animData.frames.length) return;
 
-  const frames = DB3D_ANIM.frames;
+  const frames = animData.frames;
   const decodedCache = new Array(frames.length);
+  const frameOffsets = new Array(frames.length);
+  let decompressedStream = null;
+
+  // 5 aquarium glass / floor planes: 1=-X, 2=+X, 3=-Y (front), 4=+Y (back), 5=-Z (floor)
+  const PLANE_OUTWARD = [
+    [0, 0, 1],
+    [-1, 0, 0],
+    [ 1, 0, 0],
+    [ 0,-1, 0],
+    [ 0, 1, 0],
+    [ 0, 0,-1]
+  ];
+  const PLANE_PT = [
+    [1.61,  0.000, 0.30],
+    [0.00,  0.000, 0.30],
+    [3.22,  0.000, 0.30],
+    [1.61, -0.505, 0.30],
+    [1.61,  0.505, 0.30],
+    [1.61,  0.000, 0.00]
+  ];
 
   function decodeB64Bytes(b64) {
     if (typeof atob === 'function') {
@@ -598,91 +618,149 @@ DB3D_PLAYER_JS = r"""
     return new Uint8Array(0);
   }
 
+  function indexStream(u8) {
+    decompressedStream = u8;
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let ptr = 0;
+    for (let k = 0; k < frames.length; k++) {
+      frameOffsets[k] = ptr;
+      const nv = dv.getUint32(ptr, true);
+      const nq = dv.getUint32(ptr + 4, true);
+      ptr += 8 + nv * 7 + nq * 9;
+    }
+  }
+
   function decodeFrame(idx) {
     if (decodedCache[idx]) return decodedCache[idx];
-    const f = frames[idx];
-    const bytes = decodeB64Bytes(f.b64);
-    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const nv = dv.getUint32(0, true);
-    const nt = dv.getUint32(4, true);
+    if (!decompressedStream) return null;
+
+    const u8 = decompressedStream;
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let ptr = frameOffsets[idx];
+    const nv = dv.getUint32(ptr, true);
+    const nq = dv.getUint32(ptr + 4, true);
+    ptr += 8;
 
     const pos = new Float32Array(nv * 3);
     const spd = new Float32Array(nv);
-    const wall = new Uint8Array(nv);
     const nrm = new Float32Array(nv * 3);
 
-    let off = 8;
+    let acc = 0;
     for (let v = 0; v < nv; v++) {
-      pos[v * 3 + 0] = (dv.getUint16(off, true) / 65535.0) * 3.22;
-      pos[v * 3 + 1] = (dv.getUint16(off + 2, true) / 65535.0) * 1.02 - 0.51;
-      pos[v * 3 + 2] = (dv.getUint16(off + 4, true) / 65535.0) * 1.25;
-      spd[v] = (dv.getUint8(off + 6) / 255.0) * 6.0;
-      wall[v] = dv.getUint8(off + 7);
-      off += 8;
+      acc = (acc + dv.getUint16(ptr + v * 2, true)) & 0xFFFF;
+      pos[v * 3] = (acc / 65535.0) * 3.22;
     }
+    ptr += nv * 2;
 
-    const freeList = [];
-    const wallList = [];
-    for (let t = 0; t < nt; t++) {
-      const a = dv.getUint16(off, true);
-      const b = dv.getUint16(off + 2, true);
-      const c = dv.getUint16(off + 4, true);
-      off += 6;
+    acc = 0;
+    for (let v = 0; v < nv; v++) {
+      acc = (acc + dv.getUint16(ptr + v * 2, true)) & 0xFFFF;
+      pos[v * 3 + 1] = (acc / 65535.0) * 1.02 - 0.51;
+    }
+    ptr += nv * 2;
 
-      const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
-      const ux = pos[b * 3] - ax, uy = pos[b * 3 + 1] - ay, uz = pos[b * 3 + 2] - az;
-      const vx = pos[c * 3] - ax, vy = pos[c * 3 + 1] - ay, vz = pos[c * 3 + 2] - az;
-      const nx = uy * vz - uz * vy;
-      const ny = uz * vx - ux * vz;
-      const nz = ux * vy - uy * vx;
-      nrm[a * 3] += nx; nrm[a * 3 + 1] += ny; nrm[a * 3 + 2] += nz;
-      nrm[b * 3] += nx; nrm[b * 3 + 1] += ny; nrm[b * 3 + 2] += nz;
-      nrm[c * 3] += nx; nrm[c * 3 + 1] += ny; nrm[c * 3 + 2] += nz;
+    acc = 0;
+    for (let v = 0; v < nv; v++) {
+      acc = (acc + dv.getUint16(ptr + v * 2, true)) & 0xFFFF;
+      pos[v * 3 + 2] = (acc / 65535.0) * 1.25;
+    }
+    ptr += nv * 2;
 
-      if (wall[a] && wall[b] && wall[c]) {
-        wallList.push(a, b, c);
-      } else {
-        freeList.push(a, b, c);
+    acc = 0;
+    for (let v = 0; v < nv; v++) {
+      acc = (acc + u8[ptr + v]) & 0xFF;
+      spd[v] = (acc / 255.0) * 6.0;
+    }
+    ptr += nv;
+
+    const qCols = [new Uint16Array(nq), new Uint16Array(nq), new Uint16Array(nq), new Uint16Array(nq)];
+    for (let c = 0; c < 4; c++) {
+      acc = 0;
+      const dst = qCols[c];
+      for (let q = 0; q < nq; q++) {
+        acc = (acc + dv.getUint16(ptr + q * 2, true)) & 0xFFFF;
+        dst[q] = acc;
+      }
+      ptr += nq * 2;
+    }
+    const qPlane = u8.subarray(ptr, ptr + nq);
+
+    const pCounts = [0, 0, 0, 0, 0, 0];
+    for (let q = 0; q < nq; q++) pCounts[qPlane[q]] += 6;
+    const planeIdx = pCounts.map(cnt => new Uint16Array(cnt));
+    const pWrite = [0, 0, 0, 0, 0, 0];
+
+    const q0 = qCols[0], q1 = qCols[1], q2 = qCols[2], q3 = qCols[3];
+    for (let q = 0; q < nq; q++) {
+      const pl = qPlane[q];
+      const i0 = q0[q], i1 = q1[q], i2 = q2[q], i3 = q3[q];
+      const dst = planeIdx[pl];
+      let w = pWrite[pl];
+      dst[w]     = i0; dst[w + 1] = i1; dst[w + 2] = i2;
+      dst[w + 3] = i0; dst[w + 4] = i2; dst[w + 5] = i3;
+      pWrite[pl] = w + 6;
+
+      if (pl === 0) {
+        const ax = pos[i0 * 3], ay = pos[i0 * 3 + 1], az = pos[i0 * 3 + 2];
+        const b1x = pos[i1 * 3] - ax, b1y = pos[i1 * 3 + 1] - ay, b1z = pos[i1 * 3 + 2] - az;
+        const b2x = pos[i2 * 3] - ax, b2y = pos[i2 * 3 + 1] - ay, b2z = pos[i2 * 3 + 2] - az;
+        const b3x = pos[i3 * 3] - ax, b3y = pos[i3 * 3 + 1] - ay, b3z = pos[i3 * 3 + 2] - az;
+
+        const n1x = b1y * b2z - b1z * b2y, n1y = b1z * b2x - b1x * b2z, n1z = b1x * b2y - b1y * b2x;
+        const n2x = b2y * b3z - b2z * b3y, n2y = b2z * b3x - b2x * b3z, n2z = b2x * b3y - b2y * b3x;
+
+        nrm[i0 * 3] += n1x + n2x; nrm[i0 * 3 + 1] += n1y + n2y; nrm[i0 * 3 + 2] += n1z + n2z;
+        nrm[i1 * 3] += n1x;       nrm[i1 * 3 + 1] += n1y;       nrm[i1 * 3 + 2] += n1z;
+        nrm[i2 * 3] += n1x + n2x; nrm[i2 * 3 + 1] += n1y + n2y; nrm[i2 * 3 + 2] += n1z + n2z;
+        nrm[i3 * 3] += n2x;       nrm[i3 * 3 + 1] += n2y;       nrm[i3 * 3 + 2] += n2z;
       }
     }
 
     for (let v = 0; v < nv; v++) {
       const nx = nrm[v * 3], ny = nrm[v * 3 + 1], nz = nrm[v * 3 + 2];
-      const len = Math.hypot(nx, ny, nz) || 1.0;
-      nrm[v * 3] = nx / len;
-      nrm[v * 3 + 1] = ny / len;
-      nrm[v * 3 + 2] = nz / len;
+      const len = Math.hypot(nx, ny, nz);
+      if (len > 1e-9) {
+        nrm[v * 3] = nx / len; nrm[v * 3 + 1] = ny / len; nrm[v * 3 + 2] = nz / len;
+      } else {
+        nrm[v * 3] = 0.0; nrm[v * 3 + 1] = 0.0; nrm[v * 3 + 2] = 1.0;
+      }
     }
 
-    // Interleaved [x, y, z, nx, ny, nz, spd, wall] = 8 floats/vertex for WebGL
-    const vboData = new Float32Array(nv * 8);
+    const vboData = new Float32Array(nv * 7);
     for (let v = 0; v < nv; v++) {
-      vboData[v * 8 + 0] = pos[v * 3 + 0];
-      vboData[v * 8 + 1] = pos[v * 3 + 1];
-      vboData[v * 8 + 2] = pos[v * 3 + 2];
-      vboData[v * 8 + 3] = nrm[v * 3 + 0];
-      vboData[v * 8 + 4] = nrm[v * 3 + 1];
-      vboData[v * 8 + 5] = nrm[v * 3 + 2];
-      vboData[v * 8 + 6] = spd[v];
-      vboData[v * 8 + 7] = wall[v] ? 1.0 : 0.0;
+      vboData[v * 7 + 0] = pos[v * 3 + 0];
+      vboData[v * 7 + 1] = pos[v * 3 + 1];
+      vboData[v * 7 + 2] = pos[v * 3 + 2];
+      vboData[v * 7 + 3] = nrm[v * 3 + 0];
+      vboData[v * 7 + 4] = nrm[v * 3 + 1];
+      vboData[v * 7 + 5] = nrm[v * 3 + 2];
+      vboData[v * 7 + 6] = spd[v];
     }
 
-    const mesh = {
-      nv, nt, pos, nrm, spd, wall, vboData,
-      freeIdx: new Uint16Array(freeList),
-      wallIdx: new Uint16Array(wallList)
-    };
+    const mesh = { nv, nq, nt: nq * 2, pos, nrm, spd, vboData, planeIdx };
     decodedCache[idx] = mesh;
     return mesh;
   }
 
-  // Camera state
-  let camAz = -54.0, camEl = 22.0, camDist = 3.55;
+  let camAz = -55.3, camEl = 18.7, camDist = 3.75;
   let camTarget = [1.62, 0.0, 0.28];
   let curFrame = 18;
   let playing = true;
   let speedMult = 1.0;
   let lastTick = 0;
+
+  function syncCanvasDPR() {
+    const dpr = Math.min(2.0, (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1.0);
+    const rect = canvas.getBoundingClientRect();
+    const cssW = (rect && rect.width > 120) ? rect.width : 960;
+    const cssH = Math.round(cssW * (460.0 / 960.0));
+    const wantW = Math.round(cssW * dpr);
+    const wantH = Math.round(cssH * dpr);
+    if (canvas.width !== wantW || canvas.height !== wantH) {
+      canvas.width = wantW;
+      canvas.height = wantH;
+    }
+  }
 
   function computeCamera(W, H) {
     const az = camAz * Math.PI / 180.0;
@@ -695,11 +773,9 @@ DB3D_PLAYER_JS = r"""
     let fx = camTarget[0] - eye[0], fy = camTarget[1] - eye[1], fz = camTarget[2] - eye[2];
     const fl = Math.hypot(fx, fy, fz) || 1.0;
     fx /= fl; fy /= fl; fz /= fl;
-    // right = normalize(cross(fwd, [0,0,1])) = normalize([fy, -fx, 0])
     let rx = fy, ry = -fx, rz = 0.0;
     const rl = Math.hypot(rx, ry) || 1.0;
     rx /= rl; ry /= rl;
-    // up = cross(right, fwd)
     const ux = ry * fz - rz * fy;
     const uy = rz * fx - rx * fz;
     const uz = rx * fy - ry * fx;
@@ -714,89 +790,136 @@ DB3D_PLAYER_JS = r"""
 
     const tx = -(rx * eye[0] + ry * eye[1] + rz * eye[2]);
     const ty = -(ux * eye[0] + uy * eye[1] + uz * eye[2]);
-    const tz = (fx * eye[0] + fy * eye[1] + fz * eye[2]); // since view_z = -dot(p - eye, fwd)
+    const tz = (fx * eye[0] + fy * eye[1] + fz * eye[2]);
 
-    // Column-major 4x4 MVP matrix
     const mvp = new Float32Array([
-      rx * sx, uy * sy * 0 + ux * sy, -fx * a, fx,
-      ry * sx, uy * sy,               -fy * a, fy,
-      rz * sx, uz * sy,               -fz * a, fz,
-      tx * sx, ty * sy,                tz * a + b, -tz
+      rx * sx, ux * sy, -fx * a, fx,
+      ry * sx, uy * sy, -fy * a, fy,
+      rz * sx, uz * sy, -fz * a, fz,
+      tx * sx, ty * sy,  tz * a + b, -tz
     ]);
     return { eye, right: [rx, ry, rz], up: [ux, uy, uz], fwd: [fx, fy, fz], f, aspect, mvp };
   }
 
-  // Try initializing hardware WebGL renderer
+  function pushRod3D(out, p0, p1, rad, r, g, b, a) {
+    let dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+    const dl = Math.hypot(dx, dy, dz);
+    if (dl < 1e-6) return;
+    dx /= dl; dy /= dl; dz /= dl;
+    let ux, uy, uz;
+    if (Math.abs(dz) < 0.85) {
+      ux = -dy; uy = dx; uz = 0.0;
+    } else {
+      ux = 1.0; uy = 0.0; uz = 0.0;
+    }
+    const ul = Math.hypot(ux, uy, uz) || 1.0;
+    ux = (ux / ul) * rad; uy = (uy / ul) * rad; uz = (uz / ul) * rad;
+    let vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
+    const vl = Math.hypot(vx, vy, vz) || 1.0;
+    vx = (vx / vl) * rad; vy = (vy / vl) * rad; vz = (vz / vl) * rad;
+
+    const offs = [
+      [ ux + vx,  uy + vy,  uz + vz],
+      [-ux + vx, -uy + vy, -uz + vz],
+      [-ux - vx, -uy - vy, -uz - vz],
+      [ ux - vx,  uy - vy,  uz - vz]
+    ];
+    for (let s = 0; s < 4; s++) {
+      const o0 = offs[s], o1 = offs[(s + 1) & 3];
+      const sh = (s === 0 || s === 3) ? 1.06 : 0.86;
+      const cr = Math.min(1, r * sh), cg = Math.min(1, g * sh), cb = Math.min(1, b * sh);
+      const a0 = [p0[0] + o0[0], p0[1] + o0[1], p0[2] + o0[2]];
+      const a1 = [p0[0] + o1[0], p0[1] + o1[1], p0[2] + o1[2]];
+      const b1 = [p1[0] + o1[0], p1[1] + o1[1], p1[2] + o1[2]];
+      const b0 = [p1[0] + o0[0], p1[1] + o0[1], p1[2] + o0[2]];
+      [a0, a1, b1, a0, b1, b0].forEach(pt => out.push(pt[0], pt[1], pt[2], cr, cg, cb, a));
+    }
+  }
+
   let gl = null;
   try {
-    gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+    gl = canvas.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: false });
   } catch (e) { gl = null; }
 
-  let glProgWater = null, glProgSolid = null;
-  let glBufVbo = null, glBufIboFree = null, glBufIboWall = null;
-  let glBufBox = null, glBufLines = null, glBufFloor = null;
-  let nLineVerts = 0, nBoxVerts = 0;
+  let glProgWater = null, glProgSolid = null, glProgBg = null;
+  let glBufVbo = null, glBufIboPlanes = null;
+  let glBufBg = null, glBufOpaqueScene = null, glBufGlassFrame = null;
+  let nOpaqueSceneVerts = 0, nGlassFrameVerts = 0;
 
   if (gl) {
+    const vsBg = `
+      attribute vec2 a_uv;
+      attribute vec3 a_col;
+      varying vec3 v_col;
+      void main() {
+        v_col = a_col;
+        gl_Position = vec4(a_uv, 0.999, 1.0);
+      }
+    `;
+    const fsBg = `
+      precision mediump float;
+      varying vec3 v_col;
+      void main() { gl_FragColor = vec4(v_col, 1.0); }
+    `;
     const vsWater = `
       attribute vec3 a_pos;
       attribute vec3 a_nrm;
       attribute float a_spd;
-      attribute float a_wall;
       uniform mat4 u_mvp;
       varying vec3 v_pos;
       varying vec3 v_nrm;
       varying float v_spd;
-      varying float v_wall;
       void main() {
         v_pos = a_pos;
         v_nrm = a_nrm;
         v_spd = a_spd;
-        v_wall = a_wall;
         gl_Position = u_mvp * vec4(a_pos, 1.0);
       }
     `;
     const fsWater = `
-      precision mediump float;
+      precision highp float;
       varying vec3 v_pos;
       varying vec3 v_nrm;
       varying float v_spd;
-      varying float v_wall;
       uniform vec3 u_eye;
+      uniform vec3 u_wall_nrm;
+      uniform float u_wall_mode;
       uniform float u_alpha_scale;
       void main() {
         vec3 V = normalize(u_eye - v_pos);
-        vec3 N = normalize(v_nrm);
-        if (dot(N, V) < 0.0) N = -N;
         vec3 L1 = normalize(vec3(-0.42, -0.56, 0.72));
         vec3 L2 = normalize(vec3( 0.68, -0.35, 0.64));
-        float ndl1 = max(0.0, dot(N, L1));
-        float ndl2 = max(0.0, dot(N, L2));
-        float fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.6);
-        float spec = pow(max(0.0, dot(N, normalize(L1 + V))), 38.0)
-                   + 0.45 * pow(max(0.0, dot(N, normalize(L2 + V))), 24.0);
 
         float sp = clamp(v_spd / 4.2, 0.0, 1.0);
         float hz = clamp(v_pos.z / 0.80, 0.0, 1.0);
-        vec3 deep = vec3(0.05, 0.34, 0.67);
-        vec3 turq = vec3(0.12, 0.73, 0.94);
+        vec3 deep = vec3(0.05, 0.33, 0.66);
+        vec3 turq = vec3(0.11, 0.72, 0.93);
         vec3 base = mix(deep, turq, sp);
         float zone = clamp((v_pos.x - 1.30) / 0.65, 0.0, 1.0);
-        float foam = zone * clamp((sp - 0.36) * 1.15 + (hz - 0.28) * 0.85, 0.0, 0.90);
+        float foam = zone * clamp((sp - 0.38) * 1.15 + (hz - 0.28) * 0.85, 0.0, 0.90);
 
         vec3 col;
-        float outA = u_alpha_scale;
-        if (v_wall > 0.5 && u_alpha_scale < 0.99) {
-          col = base * (0.55 + 0.35 * ndl1 + 0.15 * ndl2) + vec3(0.65, 0.88, 0.98) * (foam * 0.28);
-          if (v_pos.y < -0.47) outA = 0.44;
+        if (u_wall_mode > 0.5) {
+          vec3 Nw = normalize(u_wall_nrm);
+          if (dot(Nw, V) < 0.0) Nw = -Nw;
+          float w1 = max(0.0, dot(Nw, L1));
+          float w2 = max(0.0, dot(Nw, L2));
+          col = base * (0.55 + 0.35 * w1 + 0.15 * w2) + vec3(0.65, 0.88, 0.98) * (foam * 0.30);
         } else {
+          vec3 N = normalize(v_nrm);
+          if (!gl_FrontFacing) N = -N;
+          float ndl1 = max(0.0, dot(N, L1));
+          float ndl2 = max(0.0, dot(N, L2));
+          float fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.6);
+          float spec = pow(max(0.0, dot(N, normalize(L1 + V))), 38.0)
+                     + 0.45 * pow(max(0.0, dot(N, normalize(L2 + V))), 26.0);
           float diff = 0.42 + 0.52 * ndl1 + 0.30 * ndl2;
           col = base * diff;
-          col = mix(col, vec3(0.64, 0.89, 1.0), 0.48 * fres);
+          col = mix(col, vec3(0.62, 0.88, 1.0), 0.48 * fres);
           col = mix(col, vec3(0.95, 0.99, 1.0), foam);
           col += vec3(0.62 * spec);
         }
-        gl_FragColor = vec4(clamp(col, 0.0, 1.0), outA);
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), u_alpha_scale);
       }
     `;
     const vsSolid = `
@@ -825,102 +948,125 @@ DB3D_PLAYER_JS = r"""
       return gl.getProgramParameter(p, gl.LINK_STATUS) ? p : null;
     }
 
+    glProgBg = compileProg(vsBg, fsBg);
     glProgWater = compileProg(vsWater, fsWater);
     glProgSolid = compileProg(vsSolid, fsSolid);
-    if (!glProgWater || !glProgSolid) {
+    if (!glProgBg || !glProgWater || !glProgSolid) {
       gl = null;
     } else {
       glBufVbo = gl.createBuffer();
-      glBufIboFree = gl.createBuffer();
-      glBufIboWall = gl.createBuffer();
+      glBufIboPlanes = [0, 1, 2, 3, 4, 5].map(() => gl.createBuffer());
 
-      // Floor quad
-      const fc = [0.085, 0.125, 0.195, 1.0];
-      const floorData = new Float32Array([
-        0.0, -0.505, -0.003, ...fc,  3.22, -0.505, -0.003, ...fc,  3.22, 0.505, -0.003, ...fc,
-        0.0, -0.505, -0.003, ...fc,  3.22,  0.505, -0.003, ...fc,  0.0,  0.505, -0.003, ...fc
+      const topC = [8/255, 14/255, 28/255], botC = [18/255, 32/255, 56/255];
+      const bgVerts = new Float32Array([
+        -1, -1, ...botC,   1, -1, ...botC,   1,  1, ...topC,
+        -1, -1, ...botC,   1,  1, ...topC,  -1,  1, ...topC
       ]);
-      glBufFloor = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, glBufFloor);
-      gl.bufferData(gl.ARRAY_BUFFER, floorData, gl.STATIC_DRAW);
+      glBufBg = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, glBufBg);
+      gl.bufferData(gl.ARRAY_BUFFER, bgVerts, gl.STATIC_DRAW);
 
-      // Solid golden MARIN obstacle box [2.3955..2.5565] x [-0.2015..0.2015] x [0..0.161]
+      const opaqueVerts = [];
+      const fc = [0.085, 0.125, 0.195, 1.0];
+      [
+        [0.0, -0.505, -0.003], [3.22, -0.505, -0.003], [3.22,  0.505, -0.003],
+        [0.0, -0.505, -0.003], [3.22,  0.505, -0.003], [0.0,   0.505, -0.003]
+      ].forEach(p => opaqueVerts.push(p[0], p[1], p[2], ...fc));
+
+      for (let gx = 0; gx <= 8; gx++) {
+        const xm = gx * 0.4025;
+        pushRod3D(opaqueVerts, [xm, -0.505, -0.001], [xm, 0.505, -0.001], 0.0022, 0.25, 0.33, 0.44, 1.0);
+      }
+      for (let gy = -2; gy <= 2; gy++) {
+        const ym = gy * 0.25;
+        pushRod3D(opaqueVerts, [0.0, ym, -0.001], [3.22, ym, -0.001], 0.0022, 0.25, 0.33, 0.44, 1.0);
+      }
+
       const bx0 = 2.3955, bx1 = 2.5565, by0 = -0.2015, by1 = 0.2015, bz0 = 0.0, bz1 = 0.161;
       const bc = [
         [bx0,by0,bz0],[bx1,by0,bz0],[bx1,by1,bz0],[bx0,by1,bz0],
         [bx0,by0,bz1],[bx1,by0,bz1],[bx1,by1,bz1],[bx0,by1,bz1]
       ];
+      const L1 = [-0.42 / 0.999, -0.56 / 0.999, 0.72 / 0.999];
       const bFaces = [
-        { idx:[4,5,6,7], shade:1.00 }, { idx:[0,4,7,3], shade:0.92 },
-        { idx:[1,2,6,5], shade:0.55 }, { idx:[0,1,5,4], shade:0.84 },
-        { idx:[3,7,6,2], shade:0.62 }
+        { idx:[4,5,6,7], n:[ 0, 0, 1] },
+        { idx:[0,4,7,3], n:[-1, 0, 0] },
+        { idx:[1,2,6,5], n:[ 1, 0, 0] },
+        { idx:[0,1,5,4], n:[ 0,-1, 0] },
+        { idx:[3,7,6,2], n:[ 0, 1, 0] }
       ];
-      const boxVerts = [];
       bFaces.forEach(f => {
-        const cr = 0.93 * f.shade, cg = 0.59 * f.shade, cb = 0.15 * f.shade;
+        const ndl = Math.max(0.0, f.n[0] * L1[0] + f.n[1] * L1[1] + f.n[2] * L1[2]);
+        const sh = 0.38 + 0.62 * ndl;
+        const cr = 0.92 * sh, cg = 0.58 * sh, cb = 0.15 * sh;
         const q = f.idx;
         [[q[0],q[1],q[2]], [q[0],q[2],q[3]]].forEach(tri => {
-          tri.forEach(vi => boxVerts.push(bc[vi][0], bc[vi][1], bc[vi][2], cr, cg, cb, 1.0));
+          tri.forEach(vi => opaqueVerts.push(bc[vi][0], bc[vi][1], bc[vi][2], cr, cg, cb, 1.0));
         });
       });
-      nBoxVerts = boxVerts.length / 7;
-      glBufBox = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, glBufBox);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(boxVerts), gl.STATIC_DRAW);
+      [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(e => {
+        pushRod3D(opaqueVerts, bc[e[0]], bc[e[1]], 0.0028, 1.0, 0.85, 0.42, 1.0);
+      });
 
-      // Tank wireframe + floor grid + H4 / H2 staffs + golden box outline
-      const lines = [];
-      function addLine(p0, p1, r, g, b, a) {
-        lines.push(p0[0], p0[1], p0[2], r, g, b, a, p1[0], p1[1], p1[2], r, g, b, a);
-      }
-      for (let gx = 0; gx <= 8; gx++) {
-        const xm = gx * 0.4025;
-        addLine([xm, -0.505, 0.0], [xm, 0.505, 0.0], 0.28, 0.36, 0.48, 0.45);
-      }
-      for (let gy = -2; gy <= 2; gy++) {
-        const ym = gy * 0.25;
-        addLine([0.0, ym, 0.0], [3.22, ym, 0.0], 0.28, 0.36, 0.48, 0.45);
-      }
+      pushRod3D(opaqueVerts, [0.582, 0.0, 0.0], [0.582, 0.0, 0.95], 0.0046, 0.22, 0.74, 0.97, 1.0);
+      pushRod3D(opaqueVerts, [2.228, 0.0, 0.0], [2.228, 0.0, 0.95], 0.0046, 0.20, 0.83, 0.60, 1.0);
+
+      nOpaqueSceneVerts = opaqueVerts.length / 7;
+      glBufOpaqueScene = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, glBufOpaqueScene);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(opaqueVerts), gl.STATIC_DRAW);
+
+      const glassVerts = [];
       const tw = [
         [0,-0.505,0],[3.22,-0.505,0],[3.22,0.505,0],[0,0.505,0],
         [0,-0.505,1],[3.22,-0.505,1],[3.22,0.505,1],[0,0.505,1]
       ];
       [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(e => {
-        addLine(tw[e[0]], tw[e[1]], 0.62, 0.70, 0.82, 0.58);
-        addLine(bc[e[0]], bc[e[1]], 1.0, 0.84, 0.38, 0.90);
+        pushRod3D(glassVerts, tw[e[0]], tw[e[1]], 0.0034, 0.64, 0.72, 0.84, 0.62);
       });
-      // Wave probes H4 (cyan) & H2 (emerald)
-      addLine([0.582, 0.0, 0.0], [0.582, 0.0, 0.95], 0.22, 0.74, 0.97, 0.90);
-      addLine([2.228, 0.0, 0.0], [2.228, 0.0, 0.95], 0.20, 0.83, 0.60, 0.90);
-
-      nLineVerts = lines.length / 7;
-      glBufLines = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, glBufLines);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.STATIC_DRAW);
+      nGlassFrameVerts = glassVerts.length / 7;
+      glBufGlassFrame = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, glBufGlassFrame);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(glassVerts), gl.STATIC_DRAW);
     }
   }
 
   const tagEl = document.getElementById('db3d-renderer-tag');
   if (tagEl) {
-    tagEl.textContent = (gl ? 'WebGL Hardware 3D' : 'Canvas 3D Projection') + ' · Drag to orbit · Scroll wheel to zoom';
+    tagEl.textContent = (gl ? 'Retina WebGL Full-Res 3D (206k Cells)' : 'Canvas 3D Projection') + ' · Drag to orbit · Scroll wheel to zoom';
   }
 
   function renderFrame() {
     const fMeta = frames[curFrame];
     const mesh = decodeFrame(curFrame);
+    if (!mesh) return;
+
+    syncCanvasDPR();
     const W = canvas.width, H = canvas.height;
     const cam = computeCamera(W, H);
 
     if (gl) {
       gl.viewport(0, 0, W, H);
-      gl.clearColor(0.038, 0.062, 0.118, 1.0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.enable(gl.DEPTH_TEST);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.CULL_FACE);
-      gl.depthMask(true);
-      gl.disable(gl.BLEND);
 
-      // 1. Floor + Golden MARIN Box
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.disable(gl.BLEND);
+      gl.useProgram(glProgBg);
+      const aUvBg = gl.getAttribLocation(glProgBg, 'a_uv');
+      const aColBg = gl.getAttribLocation(glProgBg, 'a_col');
+      gl.bindBuffer(gl.ARRAY_BUFFER, glBufBg);
+      gl.enableVertexAttribArray(aUvBg);
+      gl.enableVertexAttribArray(aColBg);
+      gl.vertexAttribPointer(aUvBg, 2, gl.FLOAT, false, 20, 0);
+      gl.vertexAttribPointer(aColBg, 3, gl.FLOAT, false, 20, 8);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.disableVertexAttribArray(aUvBg);
+      gl.disableVertexAttribArray(aColBg);
+
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
       gl.useProgram(glProgSolid);
       const uMvpS = gl.getUniformLocation(glProgSolid, 'u_mvp');
       const aPosS = gl.getAttribLocation(glProgSolid, 'a_pos');
@@ -928,21 +1074,34 @@ DB3D_PLAYER_JS = r"""
       gl.uniformMatrix4fv(uMvpS, false, cam.mvp);
       gl.enableVertexAttribArray(aPosS);
       gl.enableVertexAttribArray(aColS);
-
-      gl.bindBuffer(gl.ARRAY_BUFFER, glBufFloor);
+      gl.bindBuffer(gl.ARRAY_BUFFER, glBufOpaqueScene);
       gl.vertexAttribPointer(aPosS, 3, gl.FLOAT, false, 28, 0);
       gl.vertexAttribPointer(aColS, 4, gl.FLOAT, false, 28, 12);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.drawArrays(gl.TRIANGLES, 0, nOpaqueSceneVerts);
+      gl.disableVertexAttribArray(aPosS);
+      gl.disableVertexAttribArray(aColS);
 
-      gl.bindBuffer(gl.ARRAY_BUFFER, glBufBox);
-      gl.vertexAttribPointer(aPosS, 3, gl.FLOAT, false, 28, 0);
-      gl.vertexAttribPointer(aColS, 4, gl.FLOAT, false, 28, 12);
-      gl.drawArrays(gl.TRIANGLES, 0, nBoxVerts);
+      const backPlanes = [];
+      const frontPlanes = [];
+      for (let p = 1; p <= 5; p++) {
+        if (mesh.planeIdx[p].length === 0) continue;
+        const n = PLANE_OUTWARD[p], pt = PLANE_PT[p];
+        const vx = cam.eye[0] - pt[0], vy = cam.eye[1] - pt[1], vz = cam.eye[2] - pt[2];
+        const facing = vx * n[0] + vy * n[1] + vz * n[2];
+        const dist2 = vx * vx + vy * vy + vz * vz;
+        if (facing > 0.0) {
+          frontPlanes.push({ p, dist2 });
+        } else {
+          backPlanes.push({ p, dist2 });
+        }
+      }
+      frontPlanes.sort((a, b) => b.dist2 - a.dist2);
 
-      // 2. Opaque Interior Free-Surface Water Mesh
       gl.useProgram(glProgWater);
       const uMvpW = gl.getUniformLocation(glProgWater, 'u_mvp');
       const uEyeW = gl.getUniformLocation(glProgWater, 'u_eye');
+      const uWNrm = gl.getUniformLocation(glProgWater, 'u_wall_nrm');
+      const uWMod = gl.getUniformLocation(glProgWater, 'u_wall_mode');
       const uAlpW = gl.getUniformLocation(glProgWater, 'u_alpha_scale');
       gl.uniformMatrix4fv(uMvpW, false, cam.mvp);
       gl.uniform3fv(uEyeW, new Float32Array(cam.eye));
@@ -950,54 +1109,69 @@ DB3D_PLAYER_JS = r"""
       const aPosW = gl.getAttribLocation(glProgWater, 'a_pos');
       const aNrmW = gl.getAttribLocation(glProgWater, 'a_nrm');
       const aSpdW = gl.getAttribLocation(glProgWater, 'a_spd');
-      const aWalW = gl.getAttribLocation(glProgWater, 'a_wall');
       gl.enableVertexAttribArray(aPosW);
       gl.enableVertexAttribArray(aNrmW);
       gl.enableVertexAttribArray(aSpdW);
-      gl.enableVertexAttribArray(aWalW);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, glBufVbo);
       gl.bufferData(gl.ARRAY_BUFFER, mesh.vboData, gl.DYNAMIC_DRAW);
-      gl.vertexAttribPointer(aPosW, 3, gl.FLOAT, false, 32, 0);
-      gl.vertexAttribPointer(aNrmW, 3, gl.FLOAT, false, 32, 12);
-      gl.vertexAttribPointer(aSpdW, 1, gl.FLOAT, false, 32, 24);
-      gl.vertexAttribPointer(aWalW, 1, gl.FLOAT, false, 32, 28);
+      gl.vertexAttribPointer(aPosW, 3, gl.FLOAT, false, 28, 0);
+      gl.vertexAttribPointer(aNrmW, 3, gl.FLOAT, false, 28, 12);
+      gl.vertexAttribPointer(aSpdW, 1, gl.FLOAT, false, 28, 24);
 
-      if (mesh.freeIdx.length > 0) {
-        gl.uniform1f(uAlpW, 1.0);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glBufIboFree);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.freeIdx, gl.DYNAMIC_DRAW);
-        gl.drawElements(gl.TRIANGLES, mesh.freeIdx.length, gl.UNSIGNED_SHORT, 0);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(true);
+      gl.uniform1f(uWMod, 1.0);
+      gl.uniform1f(uAlpW, 0.85);
+      for (let i = 0; i < backPlanes.length; i++) {
+        const p = backPlanes[i].p;
+        gl.uniform3fv(uWNrm, new Float32Array(PLANE_OUTWARD[p]));
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glBufIboPlanes[p]);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.planeIdx[p], gl.DYNAMIC_DRAW);
+        gl.drawElements(gl.TRIANGLES, mesh.planeIdx[p].length, gl.UNSIGNED_SHORT, 0);
       }
 
-      // 3. Translucent Glass-Wall Contact Water + Wireframe & Probes
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      if (mesh.planeIdx[0].length > 0) {
+        gl.uniform1f(uWMod, 0.0);
+        gl.uniform1f(uAlpW, 1.0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glBufIboPlanes[0]);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.planeIdx[0], gl.DYNAMIC_DRAW);
+        gl.drawElements(gl.TRIANGLES, mesh.planeIdx[0].length, gl.UNSIGNED_SHORT, 0);
+      }
+
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
-
-      if (mesh.wallIdx.length > 0) {
-        gl.uniform1f(uAlpW, 0.74);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glBufIboWall);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.wallIdx, gl.DYNAMIC_DRAW);
-        gl.drawElements(gl.TRIANGLES, mesh.wallIdx.length, gl.UNSIGNED_SHORT, 0);
+      gl.uniform1f(uWMod, 1.0);
+      gl.uniform1f(uAlpW, 0.42);
+      for (let i = 0; i < frontPlanes.length; i++) {
+        const p = frontPlanes[i].p;
+        gl.uniform3fv(uWNrm, new Float32Array(PLANE_OUTWARD[p]));
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glBufIboPlanes[p]);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.planeIdx[p], gl.DYNAMIC_DRAW);
+        gl.drawElements(gl.TRIANGLES, mesh.planeIdx[p].length, gl.UNSIGNED_SHORT, 0);
       }
 
+      gl.disableVertexAttribArray(aPosW);
       gl.disableVertexAttribArray(aNrmW);
       gl.disableVertexAttribArray(aSpdW);
-      gl.disableVertexAttribArray(aWalW);
 
       gl.useProgram(glProgSolid);
       gl.enableVertexAttribArray(aPosS);
       gl.enableVertexAttribArray(aColS);
-      gl.bindBuffer(gl.ARRAY_BUFFER, glBufLines);
+      gl.bindBuffer(gl.ARRAY_BUFFER, glBufGlassFrame);
       gl.vertexAttribPointer(aPosS, 3, gl.FLOAT, false, 28, 0);
       gl.vertexAttribPointer(aColS, 4, gl.FLOAT, false, 28, 12);
-      gl.drawArrays(gl.LINES, 0, nLineVerts);
+      gl.drawArrays(gl.TRIANGLES, 0, nGlassFrameVerts);
+      gl.disableVertexAttribArray(aPosS);
+      gl.disableVertexAttribArray(aColS);
 
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     } else {
-      // Graceful 2D Canvas 3D-Projected Painter's Fallback
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.fillStyle = '#0a101e';
@@ -1018,9 +1192,10 @@ DB3D_PLAYER_JS = r"""
         for (let v = 0; v < mesh.nv; v++) {
           pVerts[v] = projPt(mesh.pos[v * 3], mesh.pos[v * 3 + 1], mesh.pos[v * 3 + 2]);
         }
+        const freeIdx = mesh.planeIdx[0];
         const drawList = [];
-        for (let i = 0; i < mesh.freeIdx.length; i += 3) {
-          const a = mesh.freeIdx[i], b = mesh.freeIdx[i + 1], c = mesh.freeIdx[i + 2];
+        for (let i = 0; i < freeIdx.length; i += 3) {
+          const a = freeIdx[i], b = freeIdx[i + 1], c = freeIdx[i + 2];
           const pa = pVerts[a], pb = pVerts[b], pc = pVerts[c];
           if (!pa || !pb || !pc) continue;
           const sp = Math.min(1, (mesh.spd[a] + mesh.spd[b] + mesh.spd[c]) / 12.6);
@@ -1044,7 +1219,6 @@ DB3D_PLAYER_JS = r"""
       }
     }
 
-    // Update synchronized telemetry strip
     const slider = document.getElementById('db3d-slider');
     if (slider) slider.value = String(curFrame);
     const tStr = fMeta.t.toFixed(2) + ' s';
@@ -1062,7 +1236,6 @@ DB3D_PLAYER_JS = r"""
     if (mTris) mTris.textContent = mesh.nt.toLocaleString() + ' tris';
   }
 
-  // Controls
   const playBtn = document.getElementById('db3d-play-btn');
   const slider = document.getElementById('db3d-slider');
   const presetSel = document.getElementById('db3d-cam-preset');
@@ -1093,7 +1266,7 @@ DB3D_PLAYER_JS = r"""
   if (presetSel) {
     presetSel.addEventListener('change', () => {
       const v = presetSel.value;
-      if (v === 'iso')  { camAz = -54.0; camEl = 22.0; camDist = 3.55; camTarget = [1.62, 0.0, 0.28]; }
+      if (v === 'iso')  { camAz = -55.3; camEl = 18.7; camDist = 3.75; camTarget = [1.62, 0.0, 0.28]; }
       if (v === 'box')  { camAz = -42.0; camEl = 19.0; camDist = 2.05; camTarget = [2.35, 0.0, 0.24]; }
       if (v === 'top')  { camAz = -88.0; camEl = 58.0; camDist = 3.35; camTarget = [1.68, 0.0, 0.22]; }
       if (v === 'side') { camAz = -90.0; camEl =  5.0; camDist = 3.50; camTarget = [1.61, 0.0, 0.30]; }
@@ -1106,7 +1279,6 @@ DB3D_PLAYER_JS = r"""
     });
   }
 
-  // Interactive 3D drag orbit + wheel zoom
   let dragging = false, lastX = 0, lastY = 0;
   canvas.addEventListener('mousedown', e => {
     dragging = true; lastX = e.clientX; lastY = e.clientY;
@@ -1128,11 +1300,12 @@ DB3D_PLAYER_JS = r"""
     camDist = Math.max(1.35, Math.min(6.5, camDist * (e.deltaY > 0 ? 1.08 : 0.92)));
     renderFrame();
   }, { passive: false });
-
-  renderFrame();
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('resize', () => { if (decompressedStream) renderFrame(); });
+  }
 
   function tick(now) {
-    if (!playing) return;
+    if (!playing || !decompressedStream) return;
     const intervalMs = 55.0 / speedMult;
     if (now - lastTick >= intervalMs) {
       curFrame = (curFrame + 1) % frames.length;
@@ -1143,9 +1316,26 @@ DB3D_PLAYER_JS = r"""
       requestAnimationFrame(tick);
     }
   }
-  if (typeof requestAnimationFrame === 'function') {
-    lastTick = (typeof performance !== 'undefined') ? performance.now() : 0;
-    requestAnimationFrame(tick);
+
+  function startPlayback() {
+    renderFrame();
+    if (typeof requestAnimationFrame === 'function') {
+      lastTick = (typeof performance !== 'undefined') ? performance.now() : 0;
+      requestAnimationFrame(tick);
+    }
+  }
+
+  const compBytes = decodeB64Bytes(animData.zlib_b64);
+  if (typeof animData._preinflated !== 'undefined') {
+    indexStream(animData._preinflated);
+    startPlayback();
+  } else if (typeof DecompressionStream === 'function' && typeof Response === 'function' && typeof Blob === 'function') {
+    new Response(new Blob([compBytes]).stream().pipeThrough(new DecompressionStream('deflate')))
+      .arrayBuffer()
+      .then(ab => {
+        indexStream(new Uint8Array(ab));
+        startPlayback();
+      });
   }
 })();
 """

@@ -37,7 +37,7 @@ func IsRoutingSigil(sym string) bool {
 	return false
 }
 
-// IsSigilChar returns true iff b is in the routing sigil alphabet S = { '^', '_', '~', '\', ',', '.', '\'' }.
+// IsSigilChar returns true iff b is in the routing sigil alphabet S = { '^', '_', '~', '\', ',', '.', '\” }.
 func IsSigilChar(b byte) bool {
 	switch b {
 	case '^', '_', '~', '\\', ',', '.', '\'':
@@ -196,13 +196,13 @@ type CorpusLedger struct {
 	EntryUnitsByID  map[string]int
 }
 
-func (l CorpusLedger) DictUnits() int      { return l.DictCompUnits + l.DictPlumbUnits }
-func (l CorpusLedger) EntryUnits() int     { return l.EntryCompUnits + l.EntryPlumbUnits }
-func (l CorpusLedger) LDict() float64      { return UnitsToScore(l.DictUnits()) }
-func (l CorpusLedger) LEntry() float64     { return UnitsToScore(l.EntryUnits()) }
-func (l CorpusLedger) LCompute() float64   { return UnitsToScore(l.ComputeUnits) }
-func (l CorpusLedger) LPlumbing() float64  { return UnitsToScore(l.PlumbingUnits) }
-func (l CorpusLedger) LStatic() float64    { return UnitsToScore(l.StaticUnits) }
+func (l CorpusLedger) DictUnits() int     { return l.DictCompUnits + l.DictPlumbUnits }
+func (l CorpusLedger) EntryUnits() int    { return l.EntryCompUnits + l.EntryPlumbUnits }
+func (l CorpusLedger) LDict() float64     { return UnitsToScore(l.DictUnits()) }
+func (l CorpusLedger) LEntry() float64    { return UnitsToScore(l.EntryUnits()) }
+func (l CorpusLedger) LCompute() float64  { return UnitsToScore(l.ComputeUnits) }
+func (l CorpusLedger) LPlumbing() float64 { return UnitsToScore(l.PlumbingUnits) }
+func (l CorpusLedger) LStatic() float64   { return UnitsToScore(l.StaticUnits) }
 
 // ComputeLedger computes the exact two-tier static cost ledger of c.
 func (c *Corpus) ComputeLedger() CorpusLedger {
