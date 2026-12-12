@@ -160,7 +160,7 @@ CFD_HERO_AND_INTRO_HTML = """
       <div class="stat-card">
         <div class="val emerald">0.64 Cells</div>
         <div class="lbl">Water&ndash;Air Surface Sharpness</div>
-        <div class="sub"><strong>19.7&times; more accurate</strong> than upwind on 2.1M-cell 3D swirl; matches <strong>Martin &amp; Moyce</strong> &amp; MARIN <strong>H2</strong> surge arrival</div>
+        <div class="sub"><strong>19.7&times; more accurate</strong> than upwind on 2.1M-cell 3D swirl; matches <strong>Martin &amp; Moyce</strong> &amp; <strong>SPHERIC/MARIN</strong> (<code style="color:#6ee7b7;">H4</code> 4.9 mm &amp; <code style="color:#6ee7b7;">H2</code> 12.2 mm RMSE)</div>
       </div>
     </div>
   </div>
@@ -279,7 +279,7 @@ CFD_HERO_AND_INTRO_HTML = """
         <h3>&#9889; How to Read the Speed Numbers</h3>
         <ul>
           <li><strong>Wall-Clock Time &amp; Algorithmic AD Gain:</strong> Evaluating a 3D boat&rsquo;s wave drag and 4,096-point wake takes <strong>1.80 ms</strong> (555 designs/sec, 8.4&times;&ndash;10.6&times; faster than the external <code class="inline">Chine</code> Swift+MLX codebase, which is not bundled in this repo). Differentiating wrt all 3,072 3D mesh coordinates takes <strong>10.1 ms</strong> on M1 GPU vs. <strong>105.3 ms</strong> on 1-core C99 (<strong>10.4&times; GPU speedup</strong>) and 7.71&ndash;15.28 s in <code class="inline">Chine</code>&rsquo;s 8-core forward-mode <code class="inline">Dual3</code> (which needs 1,024 forward passes vs. 1 reverse pass). A 480-step 102k-cell dam-break finishes in <strong>0.81 s</strong>, and a <strong>1.11-million-cell</strong> breaking-wave run completes 10,080 GPU dispatches in <strong>~29 s</strong>.</li>
-          <li><strong>Effective Logical Buffer Bandwidth Across Scales (45%&ndash;84% DRAM):</strong> Out of the base M1&rsquo;s <strong>68.25 GB/s</strong> DRAM bandwidth, DRAM-resident 3D grids sustain <strong>54.1&ndash;57.4 GB/s (79.2%&ndash;84.1%)</strong> at 221k cells, <strong>34.7 GB/s (50.8%)</strong> at 573k cells, and <strong>30.6 GB/s (44.8%)</strong> at 1.11M cells (while the small 102k-cell 4.1 MB dam-break buffers stay partially resident in System Level Cache, reaching <strong>82.2 GB/s</strong> logical traffic).</li>
+          <li><strong>Effective Logical Buffer Bandwidth Across Scales (45%&ndash;84% DRAM):</strong> Out of the base M1&rsquo;s <strong>68.25 GB/s</strong> DRAM bandwidth, DRAM-resident 3D grids sustain <strong>54.1&ndash;57.4 GB/s (79.2%&ndash;84.1%)</strong> at 221k cells, <strong>33.4 GB/s (48.9%)</strong> at 573k cells, and <strong>30.6 GB/s (44.8%)</strong> at 1.11M cells (while the small 102k-cell 4.1 MB dam-break buffers stay partially resident in System Level Cache, reaching <strong>82.2 GB/s</strong> logical traffic).</li>
           <li><strong>MCUPS (Physical Steps/s) vs. MDUPS / GDUPS (Kernel Dispatches/s):</strong> 1 MDUPS = <em>1M sub-kernel cell dispatches/sec</em>, whereas 1 MCUPS = <em>1M complete multi-stage physical cell time-steps/sec</em>. On the 17-dispatch/step 102k dam-break, <strong>1.03 GDUPS</strong> (1,027 MDUPS) equals <strong>60.43 MCUPS</strong> (30.7&times; single-core <code class="inline">-O3</code> C99).</li>
         </ul>
       </div>
@@ -287,9 +287,10 @@ CFD_HERO_AND_INTRO_HTML = """
       <div class="decoder-box">
         <h3>&#127919; Physics Quality, Oracles &amp; Honest Trade-Offs</h3>
         <ul>
-          <li><strong>Wave-Tank Gauges (Agreements &amp; Fixed-Jacobi Limits):</strong> Dam-break runs match <strong>Martin &amp; Moyce (1952)</strong> surge-front kinematics and <strong>MARIN / Kleefsman et al. (2005)</strong> probe <code class="inline">H2</code> wave-front arrival (<strong>t = 0.425 s</strong>, 0.153 m vs. 0.165 m at 0.875 s). With 20 fixed Heavy-Ball Jacobi <code class="inline">p_rgh</code> sweeps/step and an active <code class="inline">&plusmn;7.5 m/s</code> per-axis velocity clamp (12.99 m/s peak), simulated box sensor <code class="inline">P1</code> overshoots the digitized reference curve (<strong>8.49 kPa</strong> peak vs. <strong>4.45 kPa</strong> digitized) and reservoir <code class="inline">H4</code> drains more slowly (0.335 m vs. 0.185 m at 0.80 s).</li>
+          <li><strong>Wave-Tank Gauges (Official SPHERIC Test 2 / MARIN &amp; Fixed-Jacobi Limits):</strong> Dam-break runs match <strong>Martin &amp; Moyce (1952)</strong> surge-front kinematics and the official 1,000 Hz <strong>SPHERIC Test 2 / MARIN</strong> dataset (Kleefsman et al., 2005): reservoir drawdown <code class="inline">H4</code> has <strong>4.9 mm RMSE</strong> (0.335 vs. 0.332 m at 0.80 s) and upstream probe <code class="inline">H2</code> has <strong>12.2 mm RMSE</strong> (surge arrival at <strong>t = 0.425 s</strong>; 0.153 vs. 0.162 m at 0.875 s). On box front-face sensor <code class="inline">P1</code> (z = 0.021 m), simulated slamming peaks at <strong>9.21 kPa</strong> at <strong>t = 0.475 s</strong> vs. the MARIN <strong>9.76 kPa</strong> 25 ms-averaged peak (<strong>11.24 kPa</strong> raw 1 kHz spike) at <strong>t = 0.415 s</strong> (~60 ms arrival lag), tracking the post-impact plateau (5.17 &rarr; 4.14 &rarr; 3.36 kPa vs. 4.82 &rarr; 3.61 &rarr; 3.00 kPa; <strong>0.58 kPa RMSE</strong>) with 20 fixed Heavy-Ball Jacobi <code class="inline">p_rgh</code> sweeps/step and a <code class="inline">&plusmn;7.5 m/s</code> per-axis air-phase CFL clamp (12.99 m/s peak).</li>
           <li><strong>Sub-Cell Interface Sharpness (0.64&ndash;0.66 Cells):</strong> On the 2.10M-cell (128&sup3;) 3D LeVeque swirling-sphere test, naive upwind blurs the surface across <strong>16.3 cells (85.0% shape error)</strong>, whereas Laminate&rsquo;s 3D CICSAM recovers the sphere at <strong>0.64-cell thickness (4.32% error, 19.7&times; more accurate)</strong>.</li>
-          <li><strong>Conservation, Oracles &amp; All-Fields CPU/GPU Parity:</strong> Water volume is conserved to <strong>0.0002%&ndash;0.054%</strong> across up to 54,000 dispatches; wave drag matches <code class="inline">Chine</code> <code class="inline">f64</code> (40.192648 N) to <strong>3.5&times;10<sup>&minus;7</sup></strong> and Python <code class="inline">f64</code> (40.192671 N) to <strong>6.4&times;10<sup>&minus;7</sup></strong>; <strong>9 sampled AD partials</strong> match 64-bit central FD to <strong>2.55&times;10<sup>&minus;7</sup></strong> (all 3,072 match C99 vs. Metal to <strong>9.54&times;10<sup>&minus;7</sup></strong>); and multi-step 3D C99/Metal parity is <strong>4.17&times;10<sup>&minus;7</sup></strong> (all fields, URANS) and <strong>4.17&times;10<sup>&minus;7</sup>&ndash;8.34&times;10<sup>&minus;7</sup></strong> on VOF <code class="inline">&alpha;</code> (<strong>0.0094&ndash;1.0 Pa</strong> across unnormalized pressure fields).</li>
+          <li><strong>Conservation, Oracles &amp; All-Fields CPU/GPU Parity:</strong> Water volume is conserved to <strong>0.0002%&ndash;0.023%</strong> across up to 54,000 dispatches; wave drag matches <code class="inline">Chine</code> <code class="inline">f64</code> (40.192648 N) to <strong>3.5&times;10<sup>&minus;7</sup></strong> and Python <code class="inline">f64</code> (40.192671 N) to <strong>6.4&times;10<sup>&minus;7</sup></strong>; <strong>9 sampled AD partials</strong> match 64-bit central FD to <strong>2.55&times;10<sup>&minus;7</sup></strong> (all 3,072 match C99 vs. Metal to <strong>9.54&times;10<sup>&minus;7</sup></strong>); and multi-step 3D C99/Metal parity is <strong>4.17&times;10<sup>&minus;7</sup></strong> (all fields, URANS) and <strong>4.17&times;10<sup>&minus;7</sup>&ndash;4.77&times;10<sup>&minus;6</sup></strong> on VOF <code class="inline">&alpha;</code> (<strong>5.96&times;10<sup>&minus;7</sup></strong> on 573k MARIN; <strong>0.0094&ndash;1.0 Pa</strong> across unnormalized pressure fields).</li>
+          <li><strong>Non-Trapping Metal GPU Runtime Semantics (<code class="inline">-backend all</code>):</strong> While valid numerical runs agree to <code class="inline">10<sup>&minus;7</sup>..10<sup>&minus;5</sup></code> (verified on live GPU hardware via <code class="inline">./lam check -backend all</code>), GPU compute shaders cannot abort mid-dispatch&mdash;so on invalid inputs where the VM and C99 trap, <code class="inline">TargetMetal</code> clamps out-of-bounds <code class="inline">at</code> indices to <code class="inline">[0, len&minus;1]</code>, returns <code class="inline">0</code> for integer <code class="inline">/ 0</code> and <code class="inline">% 0</code> (IEEE <code class="inline">&plusmn;Inf</code>/<code class="inline">NaN</code> for float <code class="inline">/ 0.0</code>), clamps <code class="inline">sqrt(x)</code> to <code class="inline">0</code> for <code class="inline">x &lt; 0</code>, and stops <code class="inline">while</code> loops silently at the 25,000,000-step guard.</li>
         </ul>
       </div>
     </div>
@@ -345,8 +346,8 @@ CFD_HERO_AND_INTRO_HTML = """
             <td><strong>6. 3D Two-Phase 833:1 <code class="inline">interFoam</code></strong><br><span style="font-size:0.78rem;color:var(--ink-subtle);">Dam-break (<a href="#dambreak-3d">3D player</a>), MARIN &amp; <a href="#openfoam-comparison">vs. OpenFOAM</a></span></td>
             <td class="num"><strong>89 SLOC</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">2,501 tok &middot; interfoam.lam</span></td>
             <td>102k &rarr; 221k &rarr; <strong>573k MARIN</strong> (31.0B dispatches) &rarr; <strong>1.11M-cell</strong> foil breaking/ventilation</td>
-            <td><strong>60.4 MCUPS</strong> (1.03 GDUPS, 0.81 s) at 102k; <strong>30.6&ndash;57.4 GB/s (45%&ndash;84% DRAM)</strong> &amp; <strong>16.1&ndash;42.2 MCUPS</strong> at 0.22&ndash;1.11M</td>
-            <td><span class="badge badge-fast">Martin&ndash;Moyce &amp; MARIN H2 arrival</span> (P1 8.49 vs. 4.45 kPa digitized, slower H4); <strong>0.66-cell</strong> 42.8&deg; wave &amp; &minus;45.8% shallow-<em>h/C</em> lift drop</td>
+            <td><strong>60.4 MCUPS</strong> (1.03 GDUPS, 0.81 s) at 102k; <strong>30.6&ndash;57.4 GB/s (45%&ndash;84% DRAM)</strong> &amp; <strong>15.5&ndash;42.2 MCUPS</strong> at 0.22&ndash;1.11M</td>
+            <td><span class="badge badge-fast">Martin&ndash;Moyce &amp; SPHERIC/MARIN</span> (H4 <strong>4.9 mm</strong> &amp; H2 <strong>12.2 mm</strong> RMSE, P1 <strong>9.21</strong> vs. <strong>9.76 kPa</strong> 25 ms-avg); <strong>0.66-cell</strong> 42.8&deg; wave &amp; &minus;45.8% shallow-<em>h/C</em> lift drop</td>
           </tr>
         </tbody>
       </table>
@@ -433,49 +434,45 @@ OPENFOAM_SECTION_HTML = """
     </p>
 
     <div class="card" style="margin-bottom:1.35rem;">
-      <div class="viz-title" style="margin-bottom:0.3rem;">Physical Two-Phase Time-Step Throughput (MCUPS = Million Full 3D Cell Time-Steps / Sec)</div>
-      <div style="font-size:0.8rem; color:var(--ink-subtle); margin-bottom:0.95rem;">Higher is faster &middot; Comparing fanless 2020 Apple M1 laptop (68.25 GB/s, ~15 W) against laptop &amp; datacenter OpenFOAM runs</div>
+      <div class="viz-title" style="margin-bottom:0.3rem;">Measured Apple M1 Physical Two-Phase Time-Step Throughput (MCUPS = Million Full 3D Cell Time-Steps / Sec)</div>
+      <div style="font-size:0.8rem; color:var(--ink-subtle); margin-bottom:0.95rem;">Higher is faster &middot; Direct measurements of <code class="inline">interfoam.lam</code> on a fanless 2020 Apple M1 laptop (8-core GPU vs. single-core <code class="inline">clang -O3</code> C99, 68.25 GB/s unified memory)</div>
       <div class="bar-group">
         <div class="bar-row">
           <div class="bar-label">Laminate &middot; M1 Laptop GPU (102k Dam-Break)</div>
           <div class="bar-track"><div class="bar-fill lam-gpu" style="width:100%;"></div></div>
-          <div class="bar-val">60.4 MCUPS</div>
+          <div class="bar-val">60.43 MCUPS</div>
         </div>
         <div class="bar-row">
           <div class="bar-label">Laminate &middot; M1 Laptop GPU (221k Hydrofoil)</div>
           <div class="bar-track"><div class="bar-fill lam-gpu" style="width:69.8%;"></div></div>
-          <div class="bar-val">42.2 MCUPS</div>
+          <div class="bar-val">42.18 MCUPS</div>
         </div>
         <div class="bar-row">
-          <div class="bar-label">brae GPU interFoam &middot; NVIDIA H100 (4.89M)*</div>
-          <div class="bar-track"><div class="bar-fill chine-mlx" style="width:64.5%;"></div></div>
-          <div class="bar-val">~39.0 MCUPS</div>
+          <div class="bar-label">Laminate &middot; M1 Laptop GPU (1.11M Breaking Foil)</div>
+          <div class="bar-track"><div class="bar-fill lam-sync" style="width:30.1%;"></div></div>
+          <div class="bar-val">18.20 MCUPS</div>
         </div>
         <div class="bar-row">
-          <div class="bar-label">Laminate &middot; M1 GPU (206k&ndash;1.11M MARIN/Foil)</div>
-          <div class="bar-track"><div class="bar-fill lam-sync" style="width:30.0%;"></div></div>
-          <div class="bar-val">16.1&ndash;18.2 MCUPS</div>
+          <div class="bar-label">Laminate &middot; M1 Laptop GPU (206k MARIN 3D Mesh)</div>
+          <div class="bar-track"><div class="bar-fill lam-sync" style="width:28.2%;"></div></div>
+          <div class="bar-val">17.05 MCUPS</div>
         </div>
         <div class="bar-row">
-          <div class="bar-label">OpenFOAM v2412 &middot; 26-Core Xeon 8480+ (4.89M)*</div>
-          <div class="bar-track"><div class="bar-fill chine-cpu" style="width:5.4%;"></div></div>
-          <div class="bar-val">~3.2 MCUPS</div>
+          <div class="bar-label">Laminate &middot; M1 Laptop GPU (573k SPHERIC MARIN)</div>
+          <div class="bar-track"><div class="bar-fill lam-sync" style="width:25.6%;"></div></div>
+          <div class="bar-val">15.46 MCUPS</div>
         </div>
         <div class="bar-row">
-          <div class="bar-label">Laminate &middot; 1-Core C99 (-O3, Apple M1 CPU)</div>
-          <div class="bar-track"><div class="bar-fill chine-cpu" style="width:3.4%;"></div></div>
-          <div class="bar-val">1.2&ndash;2.2 MCUPS</div>
-        </div>
-        <div class="bar-row">
-          <div class="bar-label">OpenFOAM interFoam &middot; 4-Core M1 Laptop CPU</div>
-          <div class="bar-track"><div class="bar-fill chine-cpu" style="width:1.2%;"></div></div>
-          <div class="bar-val">~0.5&ndash;0.9 MCUPS</div>
+          <div class="bar-label">Laminate &middot; 1-Core C99 (-O3, Same Apple M1 CPU)</div>
+          <div class="bar-track"><div class="bar-fill chine-cpu" style="width:3.7%;"></div></div>
+          <div class="bar-val">0.75&ndash;2.22 MCUPS</div>
         </div>
       </div>
       <div style="font-size:0.77rem; color:var(--ink-subtle);">
-        *Published external SPHERIC Test 2 / Kleefsman et al. (2005) 4,894,216-cell 3D MARIN dam-break benchmark (6.0 s simulated flow):
+        *Published external SPHERIC Test 2 / Kleefsman et al. (2005) 4,894,216-cell unstructured 3D MARIN dam-break benchmark (6.0 s simulated flow, <a href="https://brae.sh" target="_blank" rel="noopener" style="color:var(--accent);">brae.sh</a>):
         <strong>OpenFOAM v2412 on 26 Intel Xeon Platinum 8480+ datacenter cores = 5 h 37 m (20,220 s)</strong>;
-        <strong>brae unstructured GPU interFoam on 1 &times; NVIDIA H100 PCIe (2,000 GB/s HBM) = 28 min (1,680 s, 11.9&times; Xeon)</strong>.
+        <strong>brae GPU-resident unstructured interFoam on 1 &times; NVIDIA H100 PCIe 80 GB (2,000 GB/s HBM) = 28 min (1,680 s, 11.9&times; Xeon wall time)</strong>.
+        Total adaptive time-step counts are not published for those two runs, and OpenFOAM was not benchmarked locally on the Apple M1.
       </div>
     </div>
 
@@ -487,7 +484,7 @@ OPENFOAM_SECTION_HTML = """
             <th>3D Case &amp; Mesh Resolution</th>
             <th class="num">Wall-Clock Time</th>
             <th class="num">Full Step Rate<br>(MCUPS)</th>
-            <th>Speedup &amp; Memory-Bandwidth Context</th>
+            <th>Measured Speedup &amp; Memory-Bandwidth Context</th>
           </tr>
         </thead>
         <tbody>
@@ -495,57 +492,57 @@ OPENFOAM_SECTION_HTML = """
             <td><strong>Laminate (<code class="inline">interfoam.lam</code>, 89 SLOC)</strong><br><span style="font-size:0.77rem;color:var(--ink-subtle);">Apple M1 8-core GPU (68.25 GB/s, ~15 W)</span></td>
             <td>102,400 cells &middot; 3D Dam-Break + Obstacle<br><span style="font-size:0.77rem;color:var(--ink-subtle);">480 steps (0.72 s splash), 17 disp/step</span></td>
             <td class="num"><strong>0.81 s</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">1.69 ms/step</span></td>
-            <td class="num"><strong>60.4 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">1,027 MDUPS</span></td>
-            <td><span class="badge badge-fast">30.7&times; 1-core C99</span> &middot; 82.2 GB/s logical BW (SLC-assisted) &middot; <strong>~65&times;</strong> 4c M1 OpenFOAM</td>
+            <td class="num"><strong>60.43 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">1,027 MDUPS</span></td>
+            <td><span class="badge badge-fast">30.7&times; M1 1-core C99</span> &middot; 82.2 GB/s logical BW (SLC-assisted)</td>
           </tr>
           <tr>
             <td><strong>Laminate (<code class="inline">interfoam.lam</code>, 89 SLOC)</strong><br><span style="font-size:0.77rem;color:var(--ink-subtle);">Apple M1 8-core GPU (68.25 GB/s)</span></td>
             <td>221,184 cells &middot; 3D Hydrofoil + T-Strut<br><span style="font-size:0.77rem;color:var(--ink-subtle);">320 steps, 17 disp/step (1.20B updates)</span></td>
             <td class="num"><strong>1.68 s</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">5.24 ms/step</span></td>
-            <td class="num"><strong>42.2 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">717 MDUPS</span></td>
-            <td><span class="badge badge-fast">84.1% M1 DRAM roofline</span> (57.4 / 68.25 GB/s) &middot; <strong>~47&times;</strong> 4-core M1 OpenFOAM</td>
+            <td class="num"><strong>42.18 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">717 MDUPS</span></td>
+            <td><span class="badge badge-fast">84.1% M1 DRAM roofline</span> (57.4 / 68.25 GB/s) &middot; <strong>19.0&times;</strong> M1 1-core C99</td>
           </tr>
           <tr>
             <td><strong>Laminate (<code class="inline">interfoam.lam</code>, 89 SLOC)</strong><br><span style="font-size:0.77rem;color:var(--ink-subtle);">Apple M1 8-core GPU</span></td>
             <td>206,080 cells &middot; 3D MARIN Animation (<a href="#dambreak-3d">above</a>)<br><span style="font-size:0.77rem;color:var(--ink-subtle);">1,600 steps (1.44 s flow), 25 disp/step</span></td>
             <td class="num"><strong>19.34 s</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">12.09 ms/step</span></td>
-            <td class="num"><strong>17.0 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">426 MDUPS</span></td>
-            <td><span class="badge badge-blue">~19&times;&ndash;35&times; 4-core M1 OpenFOAM</span> &middot; 51 full 3D frames in 19.3 s</td>
+            <td class="num"><strong>17.05 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">426 MDUPS</span></td>
+            <td><span class="badge badge-blue">34.1 GB/s (50.0% DRAM)</span> &middot; 51 full 3D Surface-Nets frames in 19.3 s</td>
           </tr>
           <tr class="highlight-row">
             <td><strong>Laminate (<code class="inline">interfoam.lam</code>, 89 SLOC)</strong><br><span style="font-size:0.77rem;color:var(--ink-subtle);">Apple M1 8-core GPU</span></td>
-            <td>573,440 &amp; 1,105,920 cells &middot; MARIN &amp; Breaking Foil<br><span style="font-size:0.77rem;color:var(--ink-subtle);">2,000 steps (27 disp) / 480 steps (21 disp)</span></td>
-            <td class="num"><strong>71.5 s</strong> (573k)<br><strong>29.1 s</strong> (1.11M)</td>
-            <td class="num"><strong>16.1&ndash;18.2 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">382&ndash;433 MDUPS</span></td>
-            <td><span class="badge badge-fast">30.6&ndash;34.7 GB/s (45%&ndash;51% DRAM)</span> &middot; <strong>~18&times;&ndash;38&times;</strong> 4c M1 OpenFOAM (&Delta;V/V&#8320; &le; 0.054%)</td>
+            <td>573,440 cells &middot; 3D MARIN SPHERIC Test 2<br><span style="font-size:0.77rem;color:var(--ink-subtle);">2,000 steps (1.25 s flow), 27 disp/step</span></td>
+            <td class="num"><strong>74.18 s</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">37.09 ms/step</span></td>
+            <td class="num"><strong>15.46 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">417.5 MDUPS</span></td>
+            <td><span class="badge badge-fast">20.5&times; M1 1-core C99</span> &middot; 33.4 GB/s (48.9% DRAM) &middot; &Delta;V/V&#8320; = &minus;0.023%</td>
+          </tr>
+          <tr>
+            <td><strong>Laminate (<code class="inline">interfoam.lam</code>, 89 SLOC)</strong><br><span style="font-size:0.77rem;color:var(--ink-subtle);">Apple M1 8-core GPU</span></td>
+            <td>1,105,920 cells &middot; 3D Hydrofoil Wave-Breaking &amp; Ventilation<br><span style="font-size:0.77rem;color:var(--ink-subtle);">480 steps, 21 disp/step (11.15B dispatches/case)</span></td>
+            <td class="num"><strong>29.11 s</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">60.65 ms/step</span></td>
+            <td class="num"><strong>18.20 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">382.1 MDUPS</span></td>
+            <td><span class="badge badge-fast">13.7&times; M1 1-core C99</span> &middot; 30.6 GB/s (44.8% DRAM)</td>
           </tr>
           <tr>
             <td><strong>Laminate (<code class="inline">interfoam.lam</code>) &middot; 1-Core C99</strong><br><span style="font-size:0.77rem;color:var(--ink-subtle);">Apple M1 single CPU core (<code class="inline">clang -O3</code>)</span></td>
-            <td>102,400 &ndash; 573,440 cells<br><span style="font-size:0.77rem;color:var(--ink-subtle);">Identical 2-pass MULES + 3D CICSAM + Poisson</span></td>
-            <td class="num">52.1 &ndash; 476 ms/step</td>
-            <td class="num"><strong>1.20&ndash;2.22 MCUPS</strong></td>
-            <td><strong>~8&times;&ndash;15&times; faster per CPU core</strong> than OpenFOAM&rsquo;s unstructured <code class="inline">lduMatrix</code> C++</td>
+            <td>102,400 &ndash; 1,105,920 cells<br><span style="font-size:0.77rem;color:var(--ink-subtle);">Identical 2-pass MULES + 3D CICSAM + Poisson</span></td>
+            <td class="num">52.1 &ndash; 830 ms/step</td>
+            <td class="num"><strong>0.75&ndash;2.22 MCUPS</strong></td>
+            <td>1.0&times; measured Apple M1 single-core C99 baseline</td>
           </tr>
           <tr>
-            <td><strong>OpenFOAM <code class="inline">interFoam</code> (~1M+ SLOC C++)</strong><br><span style="font-size:0.77rem;color:var(--ink-subtle);">Apple M1 CPU (<code class="inline">mpirun -np 4</code> P-cores, <code class="inline">f64</code>)</span></td>
-            <td>102k &ndash; 573k unstructured <code class="inline">fvMesh</code><br><span style="font-size:0.77rem;color:var(--ink-subtle);">MULES + PIMPLE + GAMG/PCG</span></td>
-            <td class="num">~25&ndash;45 s (102k)<br>~20&ndash;35 min (573k)</td>
-            <td class="num"><strong>~0.45&ndash;0.90 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">~0.12&ndash;0.23 / core</span></td>
-            <td>1.0&times; same-laptop CPU baseline (memory-bound on <code class="inline">owner</code>/<code class="inline">neighbour</code> indirection)</td>
-          </tr>
-          <tr>
-            <td><strong>OpenFOAM v2412 <code class="inline">interFoam</code></strong><br><span style="font-size:0.77rem;color:var(--ink-subtle);">26-Core Intel Xeon Platinum 8480+ (~350 W server)</span></td>
-            <td>4,894,216 cells &middot; Kleefsman MARIN Dam-Break<br><span style="font-size:0.77rem;color:var(--ink-subtle);">6.0 s physical simulation (SPHERIC Test 2)</span></td>
+            <td><strong>OpenFOAM v2412 <code class="inline">interFoam</code></strong>*<br><span style="font-size:0.77rem;color:var(--ink-subtle);">26-Core Intel Xeon Platinum 8480+ (~350 W server)</span></td>
+            <td>4,894,216 cells &middot; Published SPHERIC Test 2 MARIN Dam-Break<br><span style="font-size:0.77rem;color:var(--ink-subtle);">6.0 s physical simulation (<a href="https://brae.sh" target="_blank" rel="noopener" style="color:var(--accent);">brae.sh</a> benchmark)</span></td>
             <td class="num"><strong>5 h 37 m</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">20,220 s</span></td>
-            <td class="num"><strong>~2.9&ndash;3.6 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">~0.11&ndash;0.14 / core</span></td>
-            <td>Fanless M1 laptop GPU delivers <strong>4.5&times;&ndash;17&times; higher MCUPS</strong> than 26 datacenter Xeon cores</td>
+            <td class="num">&mdash;<br><span style="font-size:0.73rem;color:var(--ink-subtle);">step count not published</span></td>
+            <td>Unstructured <code class="inline">fvMesh</code> (<code class="inline">f64</code>, <code class="inline">GAMG</code>/<code class="inline">PCG</code> + MULES)</td>
           </tr>
           <tr>
-            <td><strong><code class="inline">brae</code> Unstructured GPU <code class="inline">interFoam</code></strong><br><span style="font-size:0.77rem;color:var(--ink-subtle);">1 &times; NVIDIA H100 PCIe (2,000 GB/s HBM, ~350 W)</span></td>
-            <td>4,894,216 cells &middot; Kleefsman MARIN Dam-Break<br><span style="font-size:0.77rem;color:var(--ink-subtle);">Same 6.0 s unstructured mesh</span></td>
+            <td><strong><code class="inline">brae</code> Unstructured GPU <code class="inline">interFoam</code></strong>*<br><span style="font-size:0.77rem;color:var(--ink-subtle);">1 &times; NVIDIA H100 PCIe 80 GB (2,000 GB/s HBM, ~350 W)</span></td>
+            <td>4,894,216 cells &middot; Same SPHERIC Test 2 MARIN Dam-Break<br><span style="font-size:0.77rem;color:var(--ink-subtle);">Same 6.0 s unstructured mesh (<a href="https://brae.sh" target="_blank" rel="noopener" style="color:var(--accent);">brae.sh</a> benchmark)</span></td>
             <td class="num"><strong>28 min</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">1,680 s</span></td>
-            <td class="num"><strong>~35&ndash;43 MCUPS</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">11.9&times; 26c Xeon</span></td>
-            <td>68 GB/s M1 structured shader reaches <strong>40%&ndash;140% of H100 MCUPS</strong> on <strong>1/29th the bandwidth</strong></td>
+            <td class="num">&mdash;<br><span style="font-size:0.73rem;color:var(--ink-subtle);">step count not published</span></td>
+            <td><strong>11.9&times; faster wall time</strong> than 26-core Xeon Platinum 8480+</td>
           </tr>
         </tbody>
       </table>
@@ -553,11 +550,11 @@ OPENFOAM_SECTION_HTML = """
 
     <div class="decoder-grid">
       <div class="decoder-box">
-        <h3>&#128640; Why Laminate Is 18&times;&ndash;65&times; Faster on the Same Chip</h3>
+        <h3>&#128640; Architectural Differences: Structured <code class="inline">interfoam.lam</code> vs. Unstructured OpenFOAM</h3>
         <ul>
-          <li><strong>Zero Sparse-Matrix Indirection (<code class="inline">shift3d</code> vs. <code class="inline">lduMatrix</code>):</strong> OpenFOAM stores every mesh&mdash;even a rectangular wave tank&mdash;as an unstructured polyhedral graph with <code class="inline">owner[]</code>/<code class="inline">neighbour[]</code> face-index arrays and sparse off-diagonal matrices. Pointer chasing starves caches (which is why even a 2,000 GB/s NVIDIA H100 gets ~39 MCUPS on unstructured <code class="inline">interFoam</code>). Laminate&rsquo;s <code class="inline">shift3d</code> compiles to constant stride offsets (<code class="inline">in[idx + stride]</code>), sustaining <strong>44.8%&ndash;84.1% of physical DRAM bandwidth</strong> across 0.22M&ndash;1.11M-cell grids (and 82.2 GB/s cache-assisted at 102k).</li>
+          <li><strong>Zero Sparse-Matrix Indirection (<code class="inline">shift3d</code> vs. <code class="inline">lduMatrix</code>):</strong> OpenFOAM stores every mesh&mdash;even a rectangular wave tank&mdash;as an unstructured polyhedral graph with <code class="inline">owner[]</code>/<code class="inline">neighbour[]</code> face-index arrays and sparse off-diagonal matrices, making indirect pointer lookups the primary memory bottleneck. Laminate&rsquo;s <code class="inline">shift3d</code> compiles to constant stride offsets (<code class="inline">in[idx + stride]</code>), sustaining <strong>44.8%&ndash;84.1% of physical DRAM bandwidth</strong> across 0.22M&ndash;1.11M-cell grids (and 82.2 GB/s cache-assisted at 102k).</li>
           <li><strong><code class="inline">SymVal</code> Register Fusion vs. Heap Operator Temporaries:</strong> In OpenFOAM C++, <code class="inline">fvc::div(phi, U) - fvc::laplacian(nuEff, U)</code> allocates, writes, and re-reads full-grid <code class="inline">tmp&lt;volVectorField&gt;</code> heap buffers per operator. Laminate unboxes all 10 cell variables into GPU registers (strictly 40 B read + 40 B written per dispatch; <strong>0 temporary buffers</strong>).</li>
-          <li><strong><code class="inline">f32</code> Cell State &amp; <code class="inline">W_dyn</code> Zero-Division CICSAM:</strong> Packing <code class="inline">10 &times; f32</code> (40 B/cell) halves memory traffic vs. <code class="inline">f64</code> fields + matrix coefficients while keeping volume drift &le; 0.054%, and <code class="inline">./lam stats</code> eliminated all NVD divisions and <code class="inline">sqrt</code> calls.</li>
+          <li><strong><code class="inline">f32</code> Cell State &amp; <code class="inline">W_dyn</code> Zero-Division CICSAM:</strong> Packing <code class="inline">10 &times; f32</code> (40 B/cell) halves memory traffic vs. <code class="inline">f64</code> fields + matrix coefficients while keeping volume drift within 0.0002%&ndash;0.023%, and <code class="inline">./lam stats</code> eliminated all NVD divisions and <code class="inline">sqrt</code> calls.</li>
         </ul>
       </div>
 
@@ -565,7 +562,7 @@ OPENFOAM_SECTION_HTML = """
         <h3>&#9878;&#65039; Honest Trade-Offs: What OpenFOAM Buys With Its Generality</h3>
         <ul>
           <li><strong>Body-Fitted Unstructured Polyhedral Meshes &amp; Dynamic AMR:</strong> OpenFOAM&rsquo;s <code class="inline">snappyHexMesh</code> and <code class="inline">dynamicRefineFvMesh</code> wrap curved hulls with wall-normal prism boundary layers (<em>y</em><sup>+</sup> &approx; 1) and split octree cells dynamically along the water surface. 89-line <code class="inline">interfoam.lam</code> uses a uniform Cartesian grid with immersed-solid masking (<code class="inline">mask = 0</code>)&mdash;suited to wave tanks, slamming, and appendages at 2&ndash;3 cm, though curved boundary layers stair-step without local refinement.</li>
-          <li><strong>Algebraic Multigrid (<code class="inline">GAMG</code>) vs. Fixed Heavy-Ball Jacobi Sweeps &amp; Velocity Clamping:</strong> OpenFOAM&rsquo;s hierarchical <code class="inline">GAMG</code> solver converges global elliptic pressure residuals to <code class="inline">10&#8315;&#8312;..10&#8315;&sup1;&#8304;</code> in <em>O</em>(<em>N</em>) iterations. Laminate runs 12&ndash;20 matrix-free Heavy-Ball damped-Jacobi sweeps/step (0.08&ndash;1.1 ms/sweep on M1 GPU) plus a <code class="inline">&plusmn;7.5 m/s</code> per-axis velocity clamp (<code class="inline">12.99 m/s</code> ceiling). On the 573k-cell MARIN tank, this matches <code class="inline">H2</code> wave-front arrival timing at <code class="inline">&Delta;t = 0.625 ms</code>, but under-relaxes long-wavelength reservoir drainage at <code class="inline">H4</code> and overshoots the digitized <code class="inline">P1</code> impact spike (8.49 vs. 4.45 kPa); matching full elliptic behavior at 0.5M&ndash;10M+ cells would require adding geometric multigrid (<code class="inline">restrict3d</code>/<code class="inline">prolong3d</code>).</li>
+          <li><strong>Algebraic Multigrid (<code class="inline">GAMG</code>) vs. Fixed Heavy-Ball Jacobi Sweeps &amp; Air-Phase CFL Clamping:</strong> OpenFOAM&rsquo;s hierarchical <code class="inline">GAMG</code> solver converges global elliptic pressure residuals to <code class="inline">10&#8315;&#8312;..10&#8315;&sup1;&#8304;</code> in <em>O</em>(<em>N</em>) iterations. Laminate runs 12&ndash;20 matrix-free Heavy-Ball damped-Jacobi sweeps/step (0.08&ndash;1.1 ms/sweep on M1 GPU) plus a <code class="inline">&plusmn;7.5 m/s</code> per-axis velocity clamp (<code class="inline">12.99 m/s</code> ceiling, keeping 3D explicit upwind Courant numbers &lt; 1 in entrapped <code class="inline">1.2 kg/m&sup3;</code> air pockets). On the 573k-cell MARIN tank, this matches <code class="inline">H4</code> (<strong>4.9 mm RMSE</strong>) and <code class="inline">H2</code> (<strong>12.2 mm RMSE</strong>) closely, with a ~60 ms arrival lag at <code class="inline">P1</code> (<strong>9.21 kPa</strong> at 0.475 s vs. <strong>9.76 kPa</strong> 25 ms-avg / <strong>11.24 kPa</strong> 1 kHz lab peak at 0.415 s) and a ~0.35&ndash;0.55 kPa higher post-impact plateau (<strong>0.58 kPa RMSE</strong>); scaling to 10M+ cells or large Courant numbers would require adding geometric multigrid (<code class="inline">restrict3d</code>/<code class="inline">prolong3d</code>).</li>
           <li><strong>20-Year Industrial Ecosystem:</strong> OpenFOAM includes implicit viscous/turbulence coupling, 6-DOF moving meshes, cavitation, and hundreds of boundary conditions out of the box.</li>
         </ul>
       </div>

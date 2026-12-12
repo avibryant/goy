@@ -31,7 +31,16 @@ Named as a marine-composite counterpart to `Chine` (an external Swift/MLX hydrod
 - **Compiler-enforced two-tier naming (`[plumb]` vs. `[comp]`):** Words built solely from routing sigils (`[plumb]`) **must** use sigils + digits only (`~^`, `._`, `..`, `~1`), visually separating zero-SSA register wiring from compute-bearing words (`[comp]`, e.g. `lerp`, `cis`, `c_mul`), which **must** contain at least one ASCII letter. Numbered `[plumb]` helpers (such as `~1` or `~2`) are corpus-local wiring definitions rather than global stdlib names, so token count (`./lam stats` / `wc -w`) rather than line count is the primary measure of corpus size.
 
 ### 2. Target-Aware Pull-Array SOAC Fusion (`C99` + `Apple Metal`) & Kernel Buffer ABI
-- **27 Compute & SOAC primitives:** Arithmetic (`+ - * / %`), transcendentals (`sin cos exp sqrt`, with `sqrt` clamping tiny negative round-off in `[-1e-6, 0]` to `0` and trapping below `-1e-6` on VM and compiled C99), comparisons/logic/branchless MUX (`= < > not and or select`), structured control (`i branch while`, with `while` enforcing a `25,000,000`-iteration budget matching the VM), parallel Second-Order Array Combinators (`map zip reduce`), and zero-copy views (`rotate shift3d slice at length`).
+- **27 Compute & SOAC primitives:** Arithmetic (`+ - * / %`), transcendentals (`sin cos exp sqrt`), comparisons/logic/branchless MUX (`= < > not and or select`), structured control (`i branch while`), parallel Second-Order Array Combinators (`map zip reduce`), and zero-copy views (`rotate shift3d slice at length`).
+- **VM & C99 traps vs. non-trapping Apple Metal GPU semantics:** Because GPU compute shaders cannot abort mid-dispatch, `TargetMetal` uses total/clamped operations on runtime error cases where the VM and compiled C99 (`TargetC`) trap with a non-zero error:
+
+| Runtime Edge Case | VM & Compiled C99 (`TargetC`) | Apple Metal GPU (`TargetMetal`) |
+|---|---|---|
+| Integer `/` or `%` by `0` | Runtime error / trap | Returns `0` (`euclid_div` / `euclid_mod`) |
+| Float `/` by `0.0` | Runtime error / trap | IEEE-754 float division (`±Inf` / `NaN`) |
+| `sqrt(x)` for negative `x` | Clamps `[-1e-6, 0]` to `0.0`; traps for `x < -1e-6` | Clamps all `x < 0` to `0.0` (`sqrt(max(0.0f, x))`) |
+| `at` index out of bounds | Runtime error / trap | Clamps index to `[0, len - 1]` (`lam_clamp_at`) |
+| `while` exceeding `25,000,000` steps | Runtime error / trap | Stops loop after `25,000,000` iterations and returns current state |
 - **CPU L1 hoisting vs. GPU zero-spill streaming:** When lowering curried intermediate arrays, `TargetC` materializes shared lookup tables once in CPU L1 cache outside outer loops, whereas `TargetMetal` keeps arrays `> 64` floats lazy so GPU threads stream reductions directly in registers with **0 bytes of per-thread DRAM spill**.
 - **Multi-kernel GPU layup schedules (`./lam pipeline`):** Compiles multi-stage iterative schedules (`"stageA:1,stageB:20,stageC:1"`) into persistent device-resident `MTLBuffer` ping-pong pipelines with zero host round-trips.
 - **`float32` kernel buffer ABI (`±2^24` integer boundary precision):** Compiled C99 and Apple Metal entrypoints marshal all flattened input and output buffers (`in_buf`, `out_buf`) as IEEE-754 `float32`. Inside a kernel, `i32` arithmetic and loop/index expressions use full 32-bit signed integers, but integers crossing kernel input/output buffer boundaries are exact only up to **`±2^24` (`±16,777,216`)** and lose low-bit precision above that threshold.
@@ -40,12 +49,29 @@ Named as a marine-composite counterpart to `Chine` (an external Swift/MLX hydrod
 - **Differentiation by stack duality (on Laminate's static-control differentiable subset):** With no mutable variable aliasing or lexical environments, reverse-mode automatic differentiation acts as a word-by-word involution across linear and static-stencil compositions:
   $$(f\;g)^\dagger = g^\dagger\;f^\dagger,\quad \hat{}^\dagger = +,\quad +^\dagger = \hat{},\quad \_^\dagger = 0,\quad \sim^\dagger = \sim,\quad ,^\dagger = .,\quad ([Q]\;\backslash)^\dagger = [Q^\dagger]\;\backslash,\quad \mathrm{shift3d}(d)^\dagger = \mathrm{shift3d}(-d)$$
 - **Pure `.lam -> .lam` synthesis:** `./lam grad` defunctionalizes higher-order quotations (`'`, `\`, `i`) and emits pure `.lam` VJP words using unboxed register-tuple tapes, which lower straight through `SymVal` SROA to zero-atomic Metal GPU adjoint shaders. Passing `-write` appends generated words to the end of the `.lam` file without reformatting existing definitions or stripping comments.
-- **Supported vs. unsupported primitives in `./lam grad`:**
-  - *Supported:* All 7 routing sigils (`^ _ ~ \ , . '`), quotation unquoting (`i`), arithmetic and SFU ops (`+ - * / sin cos exp sqrt`), comparisons/logic and branchless `select`, parallel `map` and `zip`, **additive** `reduce` (where the accumulator update is additive in the accumulator, e.g. `acc + f(elem)` over scalars, tuples, or fixed-size arrays), and static views/queries (`rotate`, `shift3d`, `length`).
-  - *Unsupported (rejected with explicit diagnostics):* Data-dependent gather/sub-slicing (`at`, `slice`), divergent control flow (`branch`, `while`), integer modulo (`%`), and **non-additive** `reduce` (e.g. multiplicative folds `1.0 [ * ] reduce`). Use `select` for piecewise-differentiable expressions and `rotate`/`shift3d` for static stencil shifts.
+- **Which primitives `./lam grad` supports** (also shown by `./lam primitives` in the `GRAD` column and by `./lam grad -h`; `TestGradSupportTableMatchesBehavior` checks this table against the implementation):
 
-### 4. Agent-Native Dual-Backend Verification & Hardware-Aligned `W_dyn` Feedback
-- **Dual-backend parity gate (`./lam check -backend vm|c|both`):** Rejects cycles, enforces `[plumb]`/`[comp]` naming, verifies static C99 and Metal GPU tensor shapes, and checks float test fixtures. With `-backend both`, `lam check` runs both the VM and IEEE-compliant compiled C99 (`clang -O3`, without `-ffast-math`), checks both against expected outputs, and directly verifies VM vs. compiled-C99 agreement to `1e-5`.
+  | Status | Primitives | What happens |
+  |---|---|---|
+  | **Differentiated** | `^ _ ~ \ , . '` and `i` · `+ - * /` · `sin cos exp sqrt` · `select` · `map` `zip` · `rotate` `shift3d` | Cotangents flow through. `select` sends the gradient to the chosen arm only. `sqrt` uses gradient `0` where `sqrt(x)` is `0`. |
+  | **Accepted, zero gradient** | `%` · `= < >` · `not and or` · `length` (and `i32 / i32`) | The result is an integer or a bool, so it carries no gradient. Use these freely for masks and conditions. |
+  | **Restricted** | `reduce` | Only *additive* folds: each step must be `acc' = acc + f(elem)`, optionally guarded by a condition on `elem`. The accumulator may be a scalar or a tuple, and `f` may use a curried context value. |
+  | **Rejected** (explicit error) | `branch` · `while` · `at` · `slice` | Replace `branch` with `select`; unroll `while` to a fixed number of steps; replace `at`/`slice` with `rotate` or `shift3d`. |
+
+  Examples of `reduce` folds:
+
+  | Fold | `./lam grad` | Why |
+  |---|---|---|
+  | `0.0 [ + ] reduce` | accepted | sum |
+  | `0.0 [ ^ * + ] reduce` | accepted | sum of squares: `acc + elem*elem` |
+  | `0.0 [ ^ 0.0 > ~ 0.0 select + ] reduce` | accepted | sum of positive elements: the added term depends only on `elem` |
+  | `0.0 ~ [ * + ] ' reduce` | accepted | scaled sum with a curried factor `k`: `acc + elem*k` |
+  | `1.0 [ * ] reduce` | rejected | product: the accumulator is multiplied |
+  | `0.0 [ ~ 0.9 * + ] reduce` | rejected | decayed sum: the accumulator is scaled each step |
+  | `-1e30 [ ^ [ ^ ] \ ~ [ > ] \ ~ [ ~ ] \ select ] reduce` | rejected | running maximum: the result selects on the accumulator |
+
+### 4. Agent-Native Multi-Backend Verification & Hardware-Aligned `W_dyn` Feedback
+- **Multi-backend parity gate (`./lam check -backend vm|c|metal|both|all`):** Rejects cycles, enforces `[plumb]`/`[comp]` naming, verifies static C99 and Metal GPU tensor shapes, and checks float test fixtures. `-backend both` runs both the VM and IEEE-compliant compiled C99 (`clang -O3`, without `-ffast-math`) and compares their outputs directly (`1e-5`); on macOS hosts with a Metal GPU, `-backend metal` executes compiled Metal compute shaders directly and `-backend all` runs VM, C99, and Apple Metal (`fastMathEnabled = NO`) and cross-checks all three.
 - **Portable static + dynamic cost ledger (`./lam stats -problems`):** Separates near-free routing sigils (`0.05` plumbing weight) from VM-instrumented dynamic hardware op counts per primary item (`W_dyn`: `ALU = 1.0`, `at = 1.5`, `SFU [/ % sqrt exp sin cos] = 4.0`, `while = +2.0/trip`), giving LLM agents immediate algorithmic feedback to hoist loop-invariant work and eliminate divisions/transcendentals without noisy GPU timers.
 
 ---
@@ -60,7 +86,7 @@ go build -buildvcs=false -o lam ./cmd/lam
 # 1. List the 34 primitives (7 routing sigils + 27 compute/SOAC primitives)
 ./lam primitives
 
-# 2. Verify acyclic DAG, sigil naming, static GPU shapes, and VM + compiled-C99 parity (-backend both)
+# 2. Verify acyclic DAG, sigil naming, static GPU shapes, and multi-backend parity (-backend both, or -backend all with Metal GPU)
 ./lam check -corpus lam_kochin/kochin.lam -problems lam_kochin/problems.json -all -backend both
 
 # 3. Profile static ledger (L_compute + L_plumbing) and dynamic op cost (W_dyn)
@@ -86,7 +112,7 @@ To test how far compact point-free Laminate specifications (`876–2,501` tokens
 - **`8.4×–25.2×` faster** 3D wave resistance & 2D Kelvin wakes than the external `Chine` Swift + GCD + Apple MLX reference (`1.80 ms` vs. `18.95 ms`).
 - **`10.10 ms` 3D mesh wave-drag gradients** across all `3,072` vertex partials (`0` manual AD lines, cutting hull wave drag **`-28.4%`**; **`10.4×` faster** than 1-core C99 reverse AD at `105.3 ms`, and **`763×–1,512×` faster** than `Chine`'s `1,024`-pass 8-core CPU forward-mode `Dual3` baseline due to single-pass reverse-mode AD + GPU execution).
 - **`30.6–57.4 GB/s` (`45%–84%` of the M1's `68.25 GB/s` DRAM bandwidth)** effective logical buffer throughput across `0.22M–1.11M`-cell 3D grids (and **`60.43M` full 17-stage cell time-steps/sec = `1.03 billion` sub-kernel cell dispatches/sec** on the cache-assisted `102k`-cell dam-break grid).
-- **`0.64`-cell** water–air interface sharpness on $128^3 = 2.10\text{M}$ cells (`19.7×` lower $L_1$ shape error than Donor Upwind), agreement with **Martin & Moyce (1952)** surge-front kinematics and **MARIN / Kleefsman et al. (2005)** `H2` wave-front arrival timing, alongside documented fixed-Jacobi/uniform-grid trade-offs on `P1` peak slamming pressure and `H4` drawdown. See **[`docs/CFD.md`](docs/CFD.md)** and **[`docs/cfd.html`](docs/cfd.html)** for the full breakdown and interactive visualizations.
+- **`0.64`-cell** water–air interface sharpness on $128^3 = 2.10\text{M}$ cells (`19.7×` lower $L_1$ shape error than Donor Upwind), agreement with **Martin & Moyce (1952)** surge-front kinematics and the official 1,000 Hz **SPHERIC Test 2 / MARIN (Kleefsman et al., 2005)** wave-tank gauges (`4.9 mm` RMSE on reservoir probe `H4`, `12.2 mm` RMSE on upstream probe `H2`, and `9.21 kPa` simulated `P1` impact peak vs. `9.76 kPa` 25 ms-averaged / `11.24 kPa` raw 1 kHz lab peak, with a ~`60 ms` impact lag and `0.58 kPa` plateau RMSE under 20 fixed Jacobi sweeps and a `±7.5 m/s` air-phase CFL clamp). See **[`docs/CFD.md`](docs/CFD.md)** and **[`docs/cfd.html`](docs/cfd.html)** for the full breakdown and interactive visualizations.
 
 ### Repository Layout
 - [`pkg/ast/`](pkg/ast/) — Tokenizer, acyclic DAG AST, bidirectional `[plumb]`/`[comp]` sigil naming validation, and two-tier static cost ledger (`ast_test.go`).

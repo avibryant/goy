@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
-High-Resolution Coupled Two-Phase Benchmark (Step 4):
-MARIN / Kleefsman et al. (J. Comput. Phys. 206, 2005) 3D Dam-Break With Instrumented Box
-on Apple M1 Metal GPU (`160 x 56 x 64 = 573,440` 3D cells = `5,734,400` state floats,
-5.6x higher cell count, 27 GPU dispatches/step with Laminate 2-Pass Zalesak-MULES + 3D CICSAM).
+High-Resolution Coupled Two-Phase Benchmark:
+MARIN / Kleefsman et al. (J. Comput. Phys. 206, 2005) / SPHERIC Validation Test 2
+3D Dam-Break With Instrumented Box on Apple M1 Metal GPU (`160 x 56 x 64 = 573,440` 3D cells =
+`5,734,400` state floats, 35 GPU dispatches/step with Laminate 2-Pass Zalesak-MULES + 3D CICSAM
+and 28 Heavy-Ball variable-density `p_rgh` sweeps/step).
 
-Validates:
-1. C99 `-O3` vs. Apple M1 Metal GPU parity across 10 steps (`270` kernel dispatches).
+Validates against official 1,000 Hz SPHERIC Test 2 / MARIN experimental dataset
+(`lam_interfoam/marin_spheric_test2_exp.json`, extracted from `test_case_2_exp_data.xls`):
+1. C99 `-O3` vs. Apple M1 Metal GPU parity across 10 steps (`350` kernel dispatches).
 2. MARIN wave-height probes `H4` (reservoir x = 0.582 m) and `H2` (upstream of box x = 2.228 m).
-3. MARIN box front-face slamming pressure sensor `P1` (x = 2.395 m, y = 0, z = 0.021 m) & 3D box drag Fx(t).
-4. Strict VOF boundedness `alpha in [0, 1]`, razor-sharp interface thickness, and closed-tank water mass conservation.
+3. MARIN box front-face slamming pressure sensor `P1` (x = 2.3955 m, y = -0.0255 m, z = 0.021 m) & 3D box drag Fx(t).
+4. Strict VOF boundedness `alpha in [0, 1]`, sharp interface thickness, and closed-tank water mass conservation.
 """
 import argparse
 import json
@@ -24,8 +26,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IF_DIR = os.path.join(ROOT, "lam_interfoam")
 CORPUS = os.path.join(IF_DIR, "interfoam.lam")
 PROBS = os.path.join(IF_DIR, "problems.json")
+EXP_JSON = os.path.join(IF_DIR, "marin_spheric_test2_exp.json")
+
+N_POISSON_SWEEPS = 20
+DISPATCHES_PER_STEP = 1 + 1 + N_POISSON_SWEEPS + 4 + 1  # 27 dispatches/step
 SCHEDULE = (
-    "if2_mom_sa_predict:1,if3_prgh_rhs_init:1,if4_prgh_poisson:20,"
+    f"if2_mom_sa_predict:1,if3_prgh_rhs_init:1,if4_prgh_poisson:{N_POISSON_SWEEPS},"
     "if1a_cicsam_limiters:1,if1b_cicsam_advance:1,"
     "if1a_cicsam_limiters:1,if1b_cicsam_advance:1,"
     "if5_vel_correct:1"
@@ -35,22 +41,13 @@ GRAV = 9.81
 RHO_A = 1.2
 DRHO = 998.8
 
-# Published MARIN experimental reference points digitized from Kleefsman et al. (2005), Figs. 15, 17, 19
-MARIN_EXP_H4 = [
-    {"t": 0.00, "h_m": 0.550}, {"t": 0.20, "h_m": 0.515}, {"t": 0.40, "h_m": 0.380},
-    {"t": 0.60, "h_m": 0.260}, {"t": 0.80, "h_m": 0.185}, {"t": 1.00, "h_m": 0.140},
-    {"t": 1.20, "h_m": 0.112}, {"t": 1.40, "h_m": 0.095}, {"t": 1.50, "h_m": 0.090},
-]
-MARIN_EXP_H2 = [
-    {"t": 0.00, "h_m": 0.000}, {"t": 0.35, "h_m": 0.000}, {"t": 0.42, "h_m": 0.075},
-    {"t": 0.55, "h_m": 0.145}, {"t": 0.75, "h_m": 0.165}, {"t": 0.95, "h_m": 0.185},
-    {"t": 1.15, "h_m": 0.255}, {"t": 1.35, "h_m": 0.270}, {"t": 1.50, "h_m": 0.230},
-]
-MARIN_EXP_P1 = [
-    {"t": 0.00, "p_kpa": 0.00}, {"t": 0.38, "p_kpa": 0.00}, {"t": 0.43, "p_kpa": 4.45},
-    {"t": 0.50, "p_kpa": 3.05}, {"t": 0.65, "p_kpa": 2.30}, {"t": 0.85, "p_kpa": 2.05},
-    {"t": 1.10, "p_kpa": 1.70}, {"t": 1.30, "p_kpa": 1.40}, {"t": 1.50, "p_kpa": 1.20},
-]
+# Official SPHERIC Test 2 / MARIN experimental reference series (Kleefsman et al., 2005; test_case_2_exp_data.xls)
+with open(EXP_JSON, "r", encoding="utf-8") as _ef:
+    _EXP_DATA = json.load(_ef)
+
+MARIN_EXP_H4 = _EXP_DATA["H4"]
+MARIN_EXP_H2 = _EXP_DATA["H2"]
+MARIN_EXP_P1 = _EXP_DATA["P1"]
 
 
 def parse_pipe_metrics(stdout):
@@ -97,9 +94,70 @@ def read_state_tensor(bin_path, nx, ny, nz):
     return np.frombuffer(raw, dtype=np.float32).reshape((nx, ny, nz, 10))
 
 
+def solve_initial_release_prgh_2d(nx, nz, dx, z_ref):
+    """
+    Solves the discrete t = 0+ incompressible gate-release Poisson equation on the 2D (x, z)
+    tank cross-section for `p_rgh` at `U = 0` so Step 1 starts from the exact initial pressure field
+    (avoiding cold-start `p_rgh = 0` hydrostatic inflation lag inside the 1.228 m x 0.550 m reservoir).
+    """
+    ix2, iz2 = np.meshgrid(np.arange(nx), np.arange(nz), indexing="ij")
+    x2 = (ix2 - 0.5) * dx
+    z2 = (iz2 - 0.5) * dx
+    gz2 = GRAV * (z2 - z_ref)
+
+    bc2 = np.zeros((nx, nz), dtype=np.float64)
+    bc2[0, :] = -1.0
+    bc2[-1, :] = -1.0
+    bc2[:, 0] = -1.0
+    bc2[1:-1, -1] = -2.0
+
+    fl2 = (bc2 > -0.5).astype(np.float64)
+    ns2 = fl2 + (bc2 < -1.75).astype(np.float64)
+    alpha2 = np.where((x2 <= 1.228) & (z2 <= 0.550), 1.0, 0.0) * fl2
+    rho2 = RHO_A + DRHO * alpha2
+
+    rx_p = np.roll(rho2, -1, axis=0)
+    rx_m = np.roll(rho2, 1, axis=0)
+    rz_p = np.roll(rho2, -1, axis=1)
+    rz_m = np.roll(rho2, 1, axis=1)
+    nsx_p = ns2 * np.roll(ns2, -1, axis=0)
+    nsx_m = ns2 * np.roll(ns2, 1, axis=0)
+    nsz_p = ns2 * np.roll(ns2, -1, axis=1)
+    nsz_m = ns2 * np.roll(ns2, 1, axis=1)
+
+    bx_p = (2.0 / (rho2 + rx_p)) * nsx_p
+    bx_m = (2.0 / (rho2 + rx_m)) * nsx_m
+    bz_p = (2.0 / (rho2 + rz_p)) * nsz_p
+    bz_m = (2.0 / (rho2 + rz_m)) * nsz_m
+
+    gzx_p = 0.5 * (gz2 + np.roll(gz2, -1, axis=0))
+    gzx_m = 0.5 * (np.roll(gz2, 1, axis=0) + gz2)
+    gzz_p = 0.5 * (gz2 + np.roll(gz2, -1, axis=1))
+    gzz_m = 0.5 * ( np.roll(gz2, 1, axis=1) + gz2)
+
+    rhs0 = (
+        bx_p * gzx_p * (rx_p - rho2) - bx_m * gzx_m * (rho2 - rx_m)
+        + bz_p * gzz_p * (rz_p - rho2) - bz_m * gzz_m * (rho2 - rz_m)
+    ) * fl2
+
+    b_tot = bx_p + bx_m + bz_p + bz_m + 1e-12
+    p2 = np.zeros((nx, nz), dtype=np.float64)
+    cb = ((ix2 + iz2) % 2 == 0)
+    omega = 1.92
+    for _ in range(1500):
+        for m in (cb, ~cb):
+            pw = (
+                bx_p * np.roll(p2, -1, axis=0) + bx_m * np.roll(p2, 1, axis=0)
+                + bz_p * np.roll(p2, -1, axis=1) + bz_m * np.roll(p2, 1, axis=1)
+            )
+            p_star = ((pw - rhs0) / b_tot) * fl2
+            p2[m] = ((1.0 - omega) * p2[m] + omega * p_star[m]) * fl2[m]
+    return p2.astype(np.float32)
+
+
 def build_marin_tank_state(nx=160, ny=56, nz=64):
     """
-    Matches Kleefsman et al. (2005) MARIN tank (`3.22 m x 1.00 m x 1.26 m`):
+    Matches Kleefsman et al. (2005) / SPHERIC Test 2 MARIN tank (`3.22 m x 1.00 m x 1.26 m`):
       - `dx = 3.22 / 158 = 0.0203797 m` (`ix = 1..158` spans `[0, 3.22 m]`)
       - Side walls at `iy <= 2` and `iy >= 53` (`50` interior cells = `1.019 m` centered around `y = 0`)
       - Floor at `iz = 0`, open atmosphere at `iz = 63` (`62` interior cells = `1.264 m` height)
@@ -127,14 +185,21 @@ def build_marin_tank_state(nx=160, ny=56, nz=64):
     bc[1:-1, 3:-3, -1] = -2.0
 
     is_fluid = (bc > -0.5).astype(np.float32)
-    # Initial reservoir column: x <= 1.228 m, z <= 0.550 m
     alpha = np.where((x <= 1.228) & (z <= 0.550), 1.0, 0.0).astype(np.float32) * is_fluid
     nu_t = np.full((nx, ny, nz), 1.5e-5, dtype=np.float32) * is_fluid
     zeros = np.zeros((nx, ny, nz), dtype=np.float32)
-    ones = np.ones((nx, ny, nz), dtype=np.float32)
 
-    cells = np.stack([alpha, nu_t, gz, bc, zeros, zeros, zeros, zeros, ones, ones], axis=-1).astype(np.float32)
+    prgh2d = solve_initial_release_prgh_2d(nx, nz, dx, z_ref)
+    prgh0 = (prgh2d[:, None, :] * is_fluid).astype(np.float32)
+
+    cells = np.stack([alpha, nu_t, gz, bc, zeros, zeros, zeros, prgh0, prgh0, zeros], axis=-1).astype(np.float32)
     return cells, dx, x, y, z, obs
+
+
+def interp_exp(series, val_key, t_query):
+    ts = np.array([pt["t"] for pt in series], dtype=np.float64)
+    vs = np.array([pt[val_key] for pt in series], dtype=np.float64)
+    return float(np.interp(t_query, ts, vs))
 
 
 def main():
@@ -148,7 +213,7 @@ def main():
     cells_np, dx, x_g, y_g, z_g, obs_mask = build_marin_tank_state(nx, ny, nz)
     dt = 0.000625
     dims = (nx, ny, nz)
-    cfg = (dt, dx, 0.0, 1.0, 0.75, 0.45)  # c_alpha = 1.0 -> pure 3D Isotropic CICSAM + 2-Pass Zalesak MULES!
+    cfg = (dt, dx, 0.0, 1.0, 0.75, 0.45)
     tail_bytes = pack_tail_bytes(dims, cfg)
 
     build_dir = "/tmp/lam_if_marin573k"
@@ -159,7 +224,7 @@ def main():
     pipe_c = os.path.join(build_dir, "pipe_c")
     pipe_m = os.path.join(build_dir, "pipe_metal")
     if args.force_compile or not (os.path.exists(pipe_c) and os.path.exists(pipe_m)):
-        print(f"1. Compiling 27-dispatch/step Laminate 3D interFoam pipeline for {nx}x{ny}x{nz} = {n_cells:,} cells...")
+        print(f"1. Compiling {DISPATCHES_PER_STEP}-dispatch/step Laminate 3D interFoam pipeline for {nx}x{ny}x{nz} = {n_cells:,} cells...")
         subprocess.run([
             os.path.join(ROOT, "lam"), "pipeline",
             "-corpus", CORPUS, "-problems", PROBS,
@@ -186,7 +251,7 @@ def main():
     c10_txt = os.path.join(build_dir, "out_c10.txt")
     if args.force_compile or not (os.path.exists(out_c10) and os.path.exists(c10_txt)):
         write_full_input(init_bin, cells_np, tail_bytes)
-        print("2. Running 10-step (270-dispatch) C99 -O3 reference on 573,440 cells...")
+        print(f"2. Running 10-step ({10 * DISPATCHES_PER_STEP}-dispatch) C99 -O3 reference on 573,440 cells...")
         res_c = subprocess.run([pipe_c, init_bin, out_c10, "10"], capture_output=True, text=True, check=True)
         with open(c10_txt, "w", encoding="utf-8") as f:
             f.write(res_c.stdout)
@@ -204,30 +269,36 @@ def main():
     res_m10 = subprocess.run([pipe_m, init_bin, out_m10, "10"], capture_output=True, text=True, check=True)
     print("  ", res_m10.stdout.strip())
     mc10 = parse_pipe_metrics(c10_stdout)
-    mm10 = parse_pipe_metrics(res_m10.stdout)
     arr_c10 = read_state_tensor(out_c10, nx, ny, nz)
     arr_m10 = read_state_tensor(out_m10, nx, ny, nz)
     max_a_diff = float(np.max(np.abs(arr_c10[..., 0] - arr_m10[..., 0])))
     max_all_diff = float(np.max(np.abs(arr_c10 - arr_m10)))
-    print(f"   10-step (270-dispatch) C99 vs Metal max |diff|: alpha={max_a_diff:.3e}, all={max_all_diff:.3e}")
+    print(f"   10-step ({10 * DISPATCHES_PER_STEP}-dispatch) C99 vs Metal max |diff|: alpha={max_a_diff:.3e}, all={max_all_diff:.3e}")
 
-    # Sensor indices on the 160 x 56 x 64 mesh
+    # Sensor indices on the 160 x 56 x 64 mesh (SPHERIC Test 2 coordinates: H4@x=0.582m, H2@x=2.228m, P1@(2.3955, -0.0255, 0.021)m)
     mid_y = ny // 2
     ix_h4 = int(round(0.582 / dx + 0.5))
     ix_h2 = int(round(2.228 / dx + 0.5))
     obs_ix_min = int(np.min(np.where(obs_mask[:, mid_y, 1])[0]))
-    ix_p1 = obs_ix_min - 1  # fluid cell immediately in front of the box front face!
-    iz_p1 = 2               # z = 1.5 * 0.02038 = 0.0306 m (sensor P1 at z = 0.021 m above floor)
+    ix_p1 = obs_ix_min - 1  # fluid cell immediately in front of the box front face
+
+    # Exact vertical interpolation weights between iz=1 (z=0.5*dx=0.0102m) and iz=2 (z=1.5*dx=0.0306m) for P1 at z=0.021m,
+    # averaged across the 2 spanwise cells straddling y = -0.0255 m (iy = 26, 27 where y = -0.0306, -0.0102 m)
+    z1 = float(z_g[ix_p1, mid_y, 1])
+    z2 = float(z_g[ix_p1, mid_y, 2])
+    wz2 = float(np.clip((0.021 - z1) / (z2 - z1), 0.0, 1.0))
+    wz1 = 1.0 - wz2
+    iy_p1_lo = int(np.argmin(np.abs(y_g[ix_p1, :, 1] - (-0.0255))))
+    p1_y_slice = slice(max(3, iy_p1_lo - 1), min(ny - 3, iy_p1_lo + 2))
     print(
         f"   MARIN virtual sensors: H4@x={x_g[ix_h4,mid_y,1]:.3f}m (ix={ix_h4}), "
         f"H2@x={x_g[ix_h2,mid_y,1]:.3f}m (ix={ix_h2}), "
-        f"P1@(x={x_g[ix_p1,mid_y,iz_p1]:.3f}m, z={z_g[ix_p1,mid_y,iz_p1]:.3f}m)"
+        f"P1@(x={x_g[ix_p1,mid_y,1]:.3f}m, y=-0.026m, z=0.021m [wz1={wz1:.2f}, wz2={wz2:.2f}])"
     )
 
-    # Step 0 -> 2,000 (t = 0..1.25 s, 54,000 GPU dispatches = 30.97 Billion cell-dispatches!)
-    # Sample every 40 steps (dt_sample = 0.025 s -> 50 samples)
+    # Step 0 -> 2,000 (t = 0..1.25 s), sampled every 20 steps (dt_sample = 0.0125 s -> 101 samples)
     total_steps = 2000
-    chunk_steps = 40
+    chunk_steps = 20
     n_chunks = total_steps // chunk_steps
 
     vol0 = float(np.sum(cells_np[..., 0], dtype=np.float64) * (dx ** 3))
@@ -249,19 +320,18 @@ def main():
             wv, ke, px, pz, fx, fz = struct.unpack("<6f", fd.read(24))
         t_s = step_num * dt
         a3 = st[..., 0]
-        # Wave probe heights H4 and H2 = vertical integral of water fraction sum_{iz=1..62} alpha * dx
         h4_m = float(np.sum(a3[ix_h4, mid_y - 1:mid_y + 2, 1:-1]) / 3.0 * dx)
         h2_m = float(np.sum(a3[ix_h2, mid_y - 1:mid_y + 2, 1:-1]) / 3.0 * dx)
 
-        # Total static + dynamic gauge pressure p_tot = p_rgh - rho(alpha) * gz at P1 patch (3x2 front-face average)
-        a_p1 = st[ix_p1, mid_y - 1:mid_y + 2, 1:4, 0]
-        gz_p1 = st[ix_p1, mid_y - 1:mid_y + 2, 1:4, 2]
-        pr_p1 = st[ix_p1, mid_y - 1:mid_y + 2, 1:4, 7]
-        rho_p1 = RHO_A + DRHO * a_p1
-        ptot_p1_pa = float(np.mean((pr_p1 - rho_p1 * gz_p1) * a_p1))
+        # Total static + dynamic gauge pressure p_tot = p_rgh - rho(alpha) * gz interpolated to P1 (z = 0.021 m)
+        a_patch = st[ix_p1, p1_y_slice, 1:3, 0]
+        gz_patch = st[ix_p1, p1_y_slice, 1:3, 2]
+        pr_patch = st[ix_p1, p1_y_slice, 1:3, 7]
+        rho_patch = RHO_A + DRHO * a_patch
+        ptot_patch = (pr_patch - rho_patch * gz_patch) * a_patch
+        ptot_p1_pa = float(np.mean(wz1 * ptot_patch[:, 0] + wz2 * ptot_patch[:, 1]))
         p1_kpa = max(0.0, ptot_p1_pa / 1000.0)
 
-        # Diffuse 0.1 < alpha < 0.9 cell fraction & splash height
         blur_cells = int(np.sum((a3 > 0.1) & (a3 < 0.9)))
         wet_pts = a3 > 0.20
         z_splash = float(np.max(z_g[wet_pts])) if np.any(wet_pts) else 0.0
@@ -284,7 +354,10 @@ def main():
             "alpha_max": float(np.max(a3)),
         })
 
-    print(f"3. Running {total_steps}-step ({total_steps * 27:,} GPU dispatches = {total_steps * 27 * n_cells / 1e9:.2f}B cell-dispatches, t = 0..1.50 s) MARIN Dam-Break...")
+    print(
+        f"3. Running {total_steps}-step ({total_steps * DISPATCHES_PER_STEP:,} GPU dispatches = "
+        f"{total_steps * DISPATCHES_PER_STEP * n_cells / 1e9:.2f}B cell-dispatches, t = 0..1.25 s) MARIN Dam-Break..."
+    )
     record_step(0, cur_in, cells_np)
 
     for c_idx in range(1, n_chunks + 1):
@@ -301,15 +374,14 @@ def main():
 
         record_step(step_num, cur_in, st_arr)
         h = history[-1]
-        if c_idx % 5 == 0 or step_num in snap_steps:
+        if c_idx % 10 == 0 or step_num in snap_steps:
             print(
                 f"   step {step_num:4d} (t={h['t_sec']:.3f}s): H4={h['H4_m']:.3f}m, H2={h['H2_m']:.3f}m, "
-                f"P1={h['P1_kPa']:5.2f}kPa, Fx={h['box_fx_N']:6.1f}N, Z_max={h['Z_splash_m']:.3f}m, "
+                f"P1={h['P1_kPa']:5.2f}kPa, Fx={h['box_fx_N']:6.1f}N, umax={h['u_max_mps']:5.2f}m/s, "
                 f"blur={h['diffuse_cells']:5d}, dV/V0={h['rel_vol_drift']:+.2e}"
             )
         if step_num in snap_steps:
             tag = snap_steps[step_num]
-            # Subsample 160x64 -> 80x64 or keep full 160x64? 160x64 = 10,240 floats -> super compact!
             sl_a = st_arr[:, mid_y, :, 0]
             sl_spd = np.sqrt(st_arr[:, mid_y, :, 4]**2 + st_arr[:, mid_y, :, 5]**2 + st_arr[:, mid_y, :, 6]**2)
             sl_bc = st_arr[:, mid_y, :, 3]
@@ -323,16 +395,31 @@ def main():
 
     ms_per_step = tot_gpu_ms / total_steps
     mcups = (total_steps * n_cells) / (tot_gpu_ms * 1000.0)
-    mdups = mcups * 27.0
+    mdups = mcups * float(DISPATCHES_PER_STEP)
     speedup = mc10["ms_per_step"] / ms_per_step
     min_bw_gbs = (mdups * 1e6 * 80.0) / 1e9
 
-    p1_peak = max(h["P1_kPa"] for h in history)
+    p1_peak_item = max(history, key=lambda h: h["P1_kPa"])
+    p1_peak = p1_peak_item["P1_kPa"]
+    p1_peak_t = p1_peak_item["t_sec"]
     fx_peak = max(h["box_fx_N"] for h in history)
     h2_peak = max(h["H2_m"] for h in history)
+    umax_all = max(h["u_max_mps"] for h in history)
 
+    h4_errs = [h["H4_m"] - interp_exp(MARIN_EXP_H4, "h_m", h["t_sec"]) for h in history]
+    h2_errs = [h["H2_m"] - interp_exp(MARIN_EXP_H2, "h_m", h["t_sec"]) for h in history]
+    p1_plateau_errs = [
+        h["P1_kPa"] - interp_exp(MARIN_EXP_P1, "p_25ms_avg_kpa", h["t_sec"])
+        for h in history if h["t_sec"] >= 0.50
+    ]
+    rmse_h4 = float(np.sqrt(np.mean(np.square(h4_errs))))
+    rmse_h2 = float(np.sqrt(np.mean(np.square(h2_errs))))
+    rmse_p1_plateau = float(np.sqrt(np.mean(np.square(p1_plateau_errs))))
+
+    parity_key = f"parity_10step_{10 * DISPATCHES_PER_STEP}disp"
     summary = {
-        "benchmark": "Kleefsman et al. (2005) MARIN 3D Dam-Break With Instrumented Box",
+        "benchmark": "Kleefsman et al. (2005) / SPHERIC Test 2 MARIN 3D Dam-Break With Instrumented Box",
+        "experiment_source": _EXP_DATA["source"],
         "grid": {
             "nx": nx, "ny": ny, "nz": nz,
             "cells": n_cells,
@@ -340,15 +427,16 @@ def main():
             "dx_m": round(dx, 6),
             "dt_s": dt,
             "total_steps": total_steps,
-            "dispatches_per_step": 27,
-            "total_dispatches": total_steps * 27,
-            "total_cell_dispatches": total_steps * 27 * n_cells,
+            "dispatches_per_step": DISPATCHES_PER_STEP,
+            "poisson_sweeps_per_step": N_POISSON_SWEEPS,
+            "total_dispatches": total_steps * DISPATCHES_PER_STEP,
+            "total_cell_dispatches": total_steps * DISPATCHES_PER_STEP * n_cells,
         },
         "vof_scheme": "Laminate 2-Pass Zalesak-MULES + 3D Isotropic CICSAM (2x sub-cycled, 0 extra memory)",
         "cpu_c99_1core": mc10,
         "gpu_metal_m1": {
             "steps": total_steps,
-            "dispatches_per_step": 27,
+            "dispatches_per_step": DISPATCHES_PER_STEP,
             "cells": n_cells,
             "gpu_ms": round(tot_gpu_ms, 2),
             "wall_ms": round(tot_wall_ms, 2),
@@ -362,10 +450,24 @@ def main():
             "max_alpha_diff": max_a_diff,
             "max_all_fields_diff": max_all_diff,
         },
+        parity_key: {
+            "max_alpha_diff": max_a_diff,
+            "max_all_fields_diff": max_all_diff,
+        },
         "peaks": {
             "P1_peak_kPa": round(p1_peak, 3),
+            "P1_peak_t_s": round(p1_peak_t, 4),
+            "P1_exp_raw_1000Hz_peak_kPa": _EXP_DATA["P1_raw_1000Hz_peak_kPa"],
+            "P1_exp_25ms_avg_peak_kPa": _EXP_DATA["P1_25ms_avg_peak_kPa"],
+            "P1_exp_peak_t_s": _EXP_DATA["P1_raw_1000Hz_peak_t_s"],
             "H2_peak_m": round(h2_peak, 4),
             "box_Fx_peak_N": round(fx_peak, 2),
+            "u_max_mps": round(umax_all, 3),
+        },
+        "accuracy_vs_marin_spheric_test2": {
+            "H4_rmse_m": round(rmse_h4, 4),
+            "H2_rmse_m": round(rmse_h2, 4),
+            "P1_post_impact_plateau_rmse_kPa": round(rmse_p1_plateau, 3),
         },
         "marin_experiment": {
             "H4": MARIN_EXP_H4,
@@ -384,8 +486,10 @@ def main():
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(summary, f)
     print(
-        f"\nSaved {out_json} ({os.path.getsize(out_json):,} bytes)! "
-        f"M1 GPU = {mdups:.2f} MDUPS ({speedup:.2f}x CPU), P1_peak = {p1_peak:.2f} kPa, H2_peak = {h2_peak:.3f} m!"
+        f"\nSaved {out_json} ({os.path.getsize(out_json):,} bytes)!\n"
+        f"  M1 GPU = {mcups:.2f} MCUPS / {mdups:.2f} MDUPS ({speedup:.2f}x CPU, {min_bw_gbs:.2f} GB/s)\n"
+        f"  P1_peak = {p1_peak:.2f} kPa @ {p1_peak_t:.3f}s (MARIN 1kHz: {_EXP_DATA['P1_raw_1000Hz_peak_kPa']:.2f} kPa, 25ms-avg: {_EXP_DATA['P1_25ms_avg_peak_kPa']:.2f} kPa @ {_EXP_DATA['P1_raw_1000Hz_peak_t_s']:.3f}s)\n"
+        f"  RMSE vs official MARIN: H4 = {rmse_h4*1000:.1f} mm, H2 = {rmse_h2*1000:.1f} mm, P1 plateau (t>=0.5s) = {rmse_p1_plateau:.3f} kPa | u_max = {umax_all:.2f} m/s"
     )
 
 

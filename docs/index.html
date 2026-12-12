@@ -1013,12 +1013,11 @@
     </div>
 
     <div class="callout">
-      <strong><code class="inline">float32</code> Kernel Buffer ABI (<code class="inline">&plusmn;2<sup>24</sup></code> Integer Boundary Precision):</strong>
-      Compiled C99 and Apple Metal entrypoints marshal all flattened input and output buffers (<code class="inline">in_buf</code>,
-      <code class="inline">out_buf</code>) as IEEE-754 <code class="inline">float32</code>. Inside a kernel, <code class="inline">i32</code>
-      arithmetic and loop/stencil index expressions execute in full 32-bit signed integers, but integers crossing kernel buffer boundaries
-      are exact up to <strong><code class="inline">&plusmn;2<sup>24</sup></code> (<code class="inline">&plusmn;16,777,216</code>)</strong> and lose
-      low-bit precision above that range.
+      <strong><code class="inline">float32</code> Kernel Buffer ABI &amp; Non-Trapping Apple Metal Semantics:</strong>
+      <ul style="margin:0.45rem 0 0; padding-left:1.2rem;">
+        <li style="margin-bottom:0.35rem;"><strong><code class="inline">float32</code> Buffer Marshaling (<code class="inline">&plusmn;2<sup>24</sup></code> Integer Boundary Precision):</strong> Compiled C99 and Apple Metal entrypoints marshal all flattened input and output buffers (<code class="inline">in_buf</code>, <code class="inline">out_buf</code>) as IEEE-754 <code class="inline">float32</code>. Inside a kernel, <code class="inline">i32</code> arithmetic and loop/stencil index expressions execute in full 32-bit signed integers, but integers crossing kernel buffer boundaries are exact up to <strong><code class="inline">&plusmn;2<sup>24</sup></code> (<code class="inline">&plusmn;16,777,216</code>)</strong>.</li>
+        <li><strong>VM/C99 Traps vs. GPU-Safe Metal Clamping:</strong> Because GPU compute shaders cannot abort mid-dispatch, <code class="inline">TargetMetal</code> uses total/clamped fallbacks where the VM and <code class="inline">TargetC</code> trap: integer <code class="inline">/</code> or <code class="inline">%</code> by zero returns <code class="inline">0</code>; float <code class="inline">/ 0.0</code> yields IEEE <code class="inline">&plusmn;Inf</code>/<code class="inline">NaN</code>; <code class="inline">sqrt(x)</code> clamps all <code class="inline">x &lt; 0</code> to <code class="inline">0</code> (whereas VM/C99 clamp only <code class="inline">[-1e-6, 0]</code> and trap below <code class="inline">-1e-6</code>); out-of-bounds <code class="inline">at</code> clamps indices to <code class="inline">[0, len - 1]</code>; and <code class="inline">while</code> stops silently after <code class="inline">25,000,000</code> iterations.</li>
+      </ul>
     </div>
   </section>
 
@@ -1135,18 +1134,97 @@
       </div>
     </div>
 
+    <h3 id="grad-support">Which primitives <code class="inline">./lam grad</code> supports</h3>
+    <p>
+      The same information is printed by <code class="inline">./lam primitives</code> (the <code class="inline">GRAD</code> column)
+      and <code class="inline">./lam grad -h</code>, and a unit test checks this table against the implementation.
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Status</th>
+            <th>Primitives</th>
+            <th>What happens</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Differentiated</strong></td>
+            <td><code class="inline">^</code> <code class="inline">_</code> <code class="inline">~</code> <code class="inline">&#92;</code> <code class="inline">,</code> <code class="inline">.</code> <code class="inline">&apos;</code> <code class="inline">i</code> &middot; <code class="inline">+</code> <code class="inline">-</code> <code class="inline">*</code> <code class="inline">/</code> &middot; <code class="inline">sin</code> <code class="inline">cos</code> <code class="inline">exp</code> <code class="inline">sqrt</code> &middot; <code class="inline">select</code> <code class="inline">map</code> <code class="inline">zip</code> <code class="inline">rotate</code> <code class="inline">shift3d</code></td>
+            <td>Cotangents flow through. <code class="inline">select</code> sends the gradient to the chosen arm only. <code class="inline">sqrt</code> uses gradient 0 where the square root is 0.</td>
+          </tr>
+          <tr>
+            <td><strong>Accepted, zero gradient</strong></td>
+            <td><code class="inline">%</code> <code class="inline">=</code> <code class="inline">&lt;</code> <code class="inline">&gt;</code> <code class="inline">not</code> <code class="inline">and</code> <code class="inline">or</code> <code class="inline">length</code> (and integer <code class="inline">/</code>)</td>
+            <td>The result is an integer or a bool, so it carries no gradient. Use these freely for masks and conditions.</td>
+          </tr>
+          <tr>
+            <td><strong>Restricted</strong></td>
+            <td><code class="inline">reduce</code></td>
+            <td>Only <em>additive</em> folds: each step must be <em>acc&prime; = acc + f(elem)</em>, optionally guarded by a condition on the element.
+                The accumulator may be a scalar or a tuple, and <em>f</em> may use a curried context value.</td>
+          </tr>
+          <tr>
+            <td><strong>Rejected</strong> (explicit error)</td>
+            <td><code class="inline">branch</code> <code class="inline">while</code> <code class="inline">at</code> <code class="inline">slice</code></td>
+            <td>Replace <code class="inline">branch</code> with <code class="inline">select</code>; unroll <code class="inline">while</code> to a fixed number of steps;
+                replace <code class="inline">at</code> / <code class="inline">slice</code> with <code class="inline">rotate</code> or <code class="inline">shift3d</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Examples of <code class="inline">reduce</code> folds:</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Fold</th>
+            <th><code class="inline">./lam grad</code></th>
+            <th>Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code class="inline">0.0 [ + ] reduce</code></td>
+            <td><strong>Accepted</strong></td>
+            <td>Sum</td>
+          </tr>
+          <tr>
+            <td><code class="inline">0.0 [ ^ * + ] reduce</code></td>
+            <td><strong>Accepted</strong></td>
+            <td>Sum of squares: <em>acc + elem&middot;elem</em></td>
+          </tr>
+          <tr>
+            <td><code class="inline">0.0 [ ^ 0.0 &gt; ~ 0.0 select + ] reduce</code></td>
+            <td><strong>Accepted</strong></td>
+            <td>Sum of positive elements: the added term depends only on the element</td>
+          </tr>
+          <tr>
+            <td><code class="inline">0.0 ~ [ * + ] &apos; reduce</code></td>
+            <td><strong>Accepted</strong></td>
+            <td>Scaled sum with a curried factor <em>k</em>: <em>acc + elem&middot;k</em></td>
+          </tr>
+          <tr>
+            <td><code class="inline">1.0 [ * ] reduce</code></td>
+            <td><strong>Rejected</strong></td>
+            <td>Product: the accumulator is multiplied</td>
+          </tr>
+          <tr>
+            <td><code class="inline">0.0 [ ~ 0.9 * + ] reduce</code></td>
+            <td><strong>Rejected</strong></td>
+            <td>Decayed sum: the accumulator is scaled each step</td>
+          </tr>
+          <tr>
+            <td><code class="inline">-1e30 [ ^ [ ^ ] &#92; ~ [ &gt; ] &#92; ~ [ ~ ] &#92; select ] reduce</code></td>
+            <td><strong>Rejected</strong></td>
+            <td>Running maximum: the result selects on the accumulator</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <div class="callout">
-      <strong>Differentiable Subset &amp; Explicit <code class="inline">./lam grad</code> Diagnostics:</strong>
-      <code class="inline">./lam grad</code> supports all 7 routing sigils (<code class="inline">^ _ ~ &#92; , . &apos;</code>),
-      quotation application (<code class="inline">i</code>), scalar arithmetic &amp; SFU intrinsics
-      (<code class="inline">+ - * / sin cos exp sqrt</code>), comparisons/logic &amp; branchless <code class="inline">select</code>,
-      parallel <code class="inline">map</code> and <code class="inline">zip</code>, <strong>additive</strong> <code class="inline">reduce</code>
-      (where the accumulator update is additive, e.g. <code class="inline">acc + f(elem)</code> over scalars, tuples, or fixed arrays),
-      and static views/queries (<code class="inline">rotate</code>, <code class="inline">shift3d</code>, <code class="inline">length</code>).
-      Data-dependent indexing/slicing (<code class="inline">at</code>, <code class="inline">slice</code>), divergent control flow
-      (<code class="inline">branch</code>, <code class="inline">while</code>), integer modulo (<code class="inline">%</code>), and
-      <strong>non-additive</strong> <code class="inline">reduce</code> (such as <code class="inline">1.0 [ * ] reduce</code>) are rejected
-      with explicit diagnostics. Passing <code class="inline">-write</code> appends synthesized words to the end of the corpus file
+      Passing <code class="inline">-write</code> appends synthesized words to the end of the corpus file
       without reformatting existing definitions or comments.
     </div>
   </section>
@@ -1258,9 +1336,9 @@
         </thead>
         <tbody>
           <tr>
-            <td><strong>1. Dual-Backend DAG, Shape &amp; Parity Gate</strong></td>
-            <td><code class="inline">./lam check -all -backend both</code></td>
-            <td>Verifies acyclic dictionary DAG, enforces <code class="inline">[plumb]</code>/<code class="inline">[comp]</code> naming, type-checks static C99 &amp; Metal GPU tensor shapes, runs both the VM (&lt; 5 ms) and compiled <code class="inline">clang -O3</code> C99 against test fixtures, and checks VM vs. C99 parity directly.</td>
+            <td><strong>1. Multi-Backend DAG, Shape &amp; Parity Gate</strong></td>
+            <td><code class="inline">./lam check -all -backend both|all</code></td>
+            <td>Verifies acyclic dictionary DAG, enforces <code class="inline">[plumb]</code>/<code class="inline">[comp]</code> naming, type-checks static C99 &amp; Metal GPU tensor shapes, runs VM + compiled <code class="inline">clang -O3</code> C99 (<code class="inline">both</code>), and with <code class="inline">-backend all</code> executes live Apple Metal shaders (<code class="inline">fastMathEnabled = NO</code>) and cross-checks all three backends.</td>
           </tr>
           <tr class="highlight-row">
             <td><strong>2. Static + Dynamic Op Profile</strong></td>
@@ -1512,7 +1590,7 @@
 <span class="hl-cmt"># 1. Inspect the 34 primitives (7 routing sigils + 27 compute/SOAC primitives)</span>
 <span class="hl-entry">$ ./lam primitives</span>
 
-<span class="hl-cmt"># 2. Validate acyclic DAG, [plumb]/[comp] naming, GPU shapes, and VM + compiled-C99 parity (-backend both)</span>
+<span class="hl-cmt"># 2. Validate acyclic DAG, [plumb]/[comp] naming, GPU shapes, and multi-backend parity (-backend both, or -backend all with Metal GPU)</span>
 <span class="hl-entry">$ ./lam check -corpus lam_kochin/kochin.lam -problems lam_kochin/problems.json -all -backend both</span>
 
 <span class="hl-cmt"># 3. Profile two-tier static cost (L_compute + L_plumbing) and dynamic hardware ops/item (W_dyn)</span>

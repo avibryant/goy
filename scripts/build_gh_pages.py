@@ -2399,18 +2399,21 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
 
     <h3>B. 573,440-Cell MARIN / Kleefsman (2005) 3D Dam-Break Sensor Comparison &amp; 1,105,920-Cell Hydrofoil Wave-Breaking / T-Strut Ventilation</h3>
     <div class="callout">
-      <strong>MARIN 3D Dam-Break Findings (573,440 Cells, 2,000 Steps = 54,000 GPU Dispatches, 16.05 MCUPS / 433.2 MDUPS, 34.7 GB/s = 50.8% M1 DRAM):</strong>
-      Water volume is conserved to <code class="inline">&Delta;V/V<sub>0</sub> = &minus;0.054%</code> (10-step C99/Metal parity:
-      <code class="inline">8.34&times;10<sup>&minus;7</sup></code> on <code class="inline">&alpha;</code>, <code class="inline">1.0 Pa</code> across all 10 fields).
-      Upstream wave probe <strong><code class="inline">H2</code></strong> (<code class="inline">x = 2.228 m</code>) matches experimental surge arrival timing closely
-      (<code class="inline">t = 0.425 s</code>; <code class="inline">0.153 m</code> sim vs. <code class="inline">0.165 m</code> exp at <code class="inline">0.875 s</code>;
-      <code class="inline">0.200 m</code> vs. <code class="inline">0.270 m</code> reflected peak). Because <code class="inline">interfoam.lam</code> uses a fixed
-      20 Heavy-Ball Jacobi <code class="inline">p_rgh</code> sweeps/step without multigrid and clamps each corrected velocity component to
-      <code class="inline">&plusmn;7.5 m/s</code> in <code class="inline">@if5_vel_correct</code> (active at <code class="inline">u<sub>max</sub> = 12.99 m/s</code>
-      during post-impact splash), front-face box pressure <strong><code class="inline">P1</code></strong> overshoots the digitized Kleefsman et al. (2005) reference
-      (<strong>8.485 kPa</strong> simulated peak &amp; <code class="inline">4.61 &rarr; 3.25 kPa</code> plateau vs. <strong>4.45 kPa</strong> digitized peak &amp;
-      <code class="inline">2.3 &rarr; 1.4 kPa</code> plateau) and reservoir probe <strong><code class="inline">H4</code></strong> drains more slowly
-      (<code class="inline">0.335 m</code> sim vs. <code class="inline">0.185 m</code> exp at <code class="inline">0.80 s</code>).
+      <strong>MARIN 3D Dam-Break Findings vs. Official SPHERIC Test 2 Dataset (573,440 Cells, 2,000 Steps = 54,000 GPU Dispatches, 15.46 MCUPS / 417.5 MDUPS, 33.4 GB/s = 48.9% M1 DRAM, 20.5&times; 1-Core C99):</strong>
+      Water volume is conserved to <code class="inline">&Delta;V/V<sub>0</sub> = &minus;0.023%</code> (10-step C99/Metal parity:
+      <code class="inline">5.96&times;10<sup>&minus;7</sup></code> on <code class="inline">&alpha;</code>, <code class="inline">1.0 Pa</code> across all 10 fields).
+      Compared against the official 1,000 Hz <strong>SPHERIC Test 2 / MARIN</strong> telemetry (<code class="inline">test_case_2_exp_data.xls</code>, Kleefsman et al., 2005),
+      reservoir wave probe <strong><code class="inline">H4</code></strong> (<code class="inline">x = 0.582 m</code>) achieves <strong>4.9 mm RMSE</strong>
+      (<code class="inline">0.465 vs. 0.460 m</code> at <code class="inline">0.40 s</code>; <code class="inline">0.335 vs. 0.332 m</code> at <code class="inline">0.80 s</code>;
+      <code class="inline">0.230 vs. 0.233 m</code> at <code class="inline">1.20 s</code>) and upstream probe <strong><code class="inline">H2</code></strong>
+      (<code class="inline">x = 2.228 m</code>) achieves <strong>12.2 mm RMSE</strong> (surge arrival at <code class="inline">t = 0.425 s</code>;
+      <code class="inline">0.153 vs. 0.162 m</code> at <code class="inline">0.875 s</code>; <code class="inline">0.198 vs. 0.195 m</code> at <code class="inline">1.20 s</code>).
+      On front-face box pressure sensor <strong><code class="inline">P1</code></strong> (<code class="inline">x = 2.3955 m, y = &minus;0.0255 m, z = 0.021 m</code>),
+      simulated slamming peaks at <strong>9.21 kPa</strong> at <code class="inline">t = 0.475 s</code> (<code class="inline">F<sub>x</sub> = 303.05 N</code>) vs.
+      MARIN&rsquo;s <strong>9.76 kPa</strong> 25 ms-averaged peak and <strong>11.24 kPa</strong> raw 1,000 Hz spike at <code class="inline">t = 0.415 s</code> (~60 ms arrival lag),
+      and tracks the post-impact quasi-hydrostatic plateau (<code class="inline">5.17 &rarr; 4.14 &rarr; 3.36 kPa</code> vs. <code class="inline">4.82 &rarr; 3.61 &rarr; 3.00 kPa</code>
+      at <code class="inline">0.60, 0.80, 1.25 s</code>; <strong>0.58 kPa RMSE</strong>) using 20 Heavy-Ball Jacobi <code class="inline">p_rgh</code> sweeps/step and a
+      <code class="inline">&plusmn;7.5 m/s</code> per-axis air-phase CFL clamp (<code class="inline">u<sub>max</sub> = 12.99 m/s</code>).
     </div>
     <div class="card" style="margin-bottom:1.25rem; overflow-x:auto;">
       <div class="viz-title" style="margin-bottom:0.65rem;">1,105,920-Cell (192&times;72&times;80 = 11.06M Floats, &Delta;x = 2.0 cm) 3D Free-Surface Hydrofoil Wave-Breaking &amp; 7&deg;-Yawed Piercing T-Strut Air-Ventilation Ablation (480 Steps &times; 21 Disp = 11.15B Dispatches/Case, 18.20 MCUPS / 382.1 MDUPS, 30.6 GB/s = 44.8% M1 DRAM)</div>
@@ -2476,7 +2479,7 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
         </div>
         <canvas id="vof-marin-canvas" class="physics-canvas" width="590" height="390"></canvas>
         <div class="viz-footer">
-          <span>54,000 GPU dispatches (30.97B updates) &middot; &Delta;V/V<sub>0</sub> = &minus;0.054% &middot; Dots: MARIN Exp.</span>
+          <span>54,000 GPU dispatches (30.97B updates) &middot; &Delta;V/V<sub>0</sub> = &minus;0.023% &middot; Dots: Official SPHERIC Test 2 MARIN Exp.</span>
           <span id="vof-marin-readout">Hover MARIN tank slice to inspect &alpha; &amp; |U|</span>
         </div>
       </div>
@@ -3644,7 +3647,7 @@ function renderVofMarin() {{
   ctx.putImageData(img, padL, topT);
   ctx.strokeStyle = '#475569'; ctx.strokeRect(padL, topT, pw, topH);
 
-  // Mark H4 (0.582m), H2 (2.228m), and P1 (2.395m, z=0.03m)
+  // Mark H4 (0.582m), H2 (2.228m), and P1 (2.3955m, z=0.021m)
   ctx.font = '10px "JetBrains Mono", Menlo, monospace';
   [['H4', 0.582, '#38bdf8'], ['H2', 2.228, '#34d399']].forEach(([lbl, xm, col]) => {{
     const px = padL + (xm / 3.22) * pw;
@@ -3652,13 +3655,13 @@ function renderVofMarin() {{
     ctx.beginPath(); ctx.moveTo(px, topT); ctx.lineTo(px, topT + topH); ctx.stroke(); ctx.restore();
     ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(lbl, px, topT + 12);
   }});
-  const p1x = padL + (2.395 / 3.22) * pw, p1y = topT + (1 - 0.03 / 1.26) * topH;
+  const p1x = padL + (2.3955 / 3.22) * pw, p1y = topT + (1 - 0.021 / 1.26) * topH;
   ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(p1x, p1y, 3.8, 0, 2 * Math.PI); ctx.fill();
   ctx.textAlign = 'right'; ctx.fillText('P1', p1x - 5, p1y - 3);
   ctx.fillStyle = '#e2e8f0'; ctx.textAlign = 'left';
   ctx.fillText('Centerline y=0 · t = ' + sl.t_sec.toFixed(3) + ' s (573,440 cells)', padL + 8, topT + 25);
 
-  // Bottom Left: Wave Probes H4(t) & H2(t) vs. Kleefsman MARIN Experiment
+  // Bottom Left: Wave Probes H4(t) & H2(t) vs. Official SPHERIC Test 2 MARIN Experiment
   const botT = topT + topH + 26, botH = H - botT - 26;
   const subW = Math.floor((pw - 26) / 2);
   const lx0 = padL, rx0 = padL + subW + 26;
@@ -3673,14 +3676,14 @@ function renderVofMarin() {{
       arr.forEach(pt => {{
         if (pt[tKey] > tEnd) return;
         const px = x0 + (pt[tKey] / tEnd) * subW;
-        const py = botT + (1 - Math.min(yMax, pt[vKey]) / yMax) * botH;
-        ctx.beginPath(); ctx.arc(px, py, 3.0, 0, 2 * Math.PI); ctx.fill();
+        const py = botT + (1 - Math.max(0, Math.min(yMax, pt[vKey])) / yMax) * botH;
+        ctx.beginPath(); ctx.arc(px, py, 2.2, 0, 2 * Math.PI); ctx.fill();
       }});
     }} else {{
       ctx.beginPath();
       arr.forEach((pt, idx) => {{
         const px = x0 + (pt[tKey] / tEnd) * subW;
-        const py = botT + (1 - Math.min(yMax, pt[vKey]) / yMax) * botH;
+        const py = botT + (1 - Math.max(0, Math.min(yMax, pt[vKey])) / yMax) * botH;
         if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       }});
       ctx.stroke();
@@ -3692,8 +3695,8 @@ function renderVofMarin() {{
   plotSeries(lx0, 0.60, IF_MARIN.history, 't_sec', 'H2_m', '#34d399', false);
   plotSeries(lx0, 0.60, IF_MARIN.exp.H2, 't', 'h_m', '#6ee7b7', true);
 
-  plotSeries(rx0, 9.0, IF_MARIN.history, 't_sec', 'P1_kPa', '#fbbf24', false);
-  plotSeries(rx0, 9.0, IF_MARIN.exp.P1, 't', 'p_kpa', '#fde68a', true);
+  plotSeries(rx0, 12.0, IF_MARIN.history, 't_sec', 'P1_kPa', '#fbbf24', false);
+  plotSeries(rx0, 12.0, IF_MARIN.exp.P1, 't', 'p_kpa', '#fde68a', true);
 
   // Snapshot time marker on both plots
   [lx0, rx0].forEach(x0 => {{
@@ -3706,7 +3709,7 @@ function renderVofMarin() {{
   }});
   ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'left';
   ctx.fillText('Wave Probes H4 (cyan) & H2 (emerald) [0..0.6m]', lx0 + 5, botT + 13);
-  ctx.fillText('Box Impact Pressure P1(t) [0..9 kPa] vs MARIN', rx0 + 5, botT + 13);
+  ctx.fillText('Box Impact Pressure P1(t) [0..12 kPa] vs MARIN', rx0 + 5, botT + 13);
 }}
 
 function renderVofVent1M() {{

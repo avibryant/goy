@@ -293,3 +293,75 @@ func TestTwoTierStaticLedgerDynamicOpCostsAndCLI(t *testing.T) {
 		t.Fatalf("lam check after grad -write failed: %v\n%s", err, string(out))
 	}
 }
+
+func TestMetalBackendExecutionAndSemantics(t *testing.T) {
+	if !HasMetalDevice() {
+		t.Skip("no runtime Metal GPU device available")
+	}
+	InitLamPrimitives()
+
+	cValid, err := ast.ParseCorpus(`
+: sq ^ * ;
+@m_vec [ sq 1.0 + sqrt ] map ;
+`)
+	if err != nil {
+		t.Fatalf("ParseCorpus(cValid): %v", err)
+	}
+	probs := []LamProblem{
+		{
+			ID: "m_vec",
+			Tests: []LamTestCase{
+				{In: []any{[]any{0.0, 3.0, 4.0}}, Out: []any{1.0, math.Sqrt(10.0), math.Sqrt(17.0)}},
+			},
+		},
+	}
+	if _, err := VerifyLamCorpus(cValid, probs, false, "all"); err != nil {
+		t.Fatalf("VerifyLamCorpus(-backend all) failed: %v", err)
+	}
+
+	// Verify documented non-trapping Metal GPU semantics:
+	// out-of-bounds `at` clamps to [0, len-1], integer `/` and `%` by zero return 0, and `sqrt(x < 0)` clamps to 0.
+	cEdge, err := ast.ParseCorpus(`
+@m_clamp_at ^ -3 at ~ 99 at , ;
+@m_idiv_zero 0 / ;
+@m_imod_zero 0 % ;
+@m_sqrt_neg sqrt ;
+`)
+	if err != nil {
+		t.Fatalf("ParseCorpus(cEdge): %v", err)
+	}
+	solMap := cEdge.SolutionMap()
+	arr, _ := ArrayVal([]Value{FloatVal(10), FloatVal(20), FloatVal(30)})
+	gotAt, err := EvalCompiledMetal(cEdge, solMap["m_clamp_at"].Body, []Value{arr})
+	if err != nil {
+		t.Fatalf("EvalCompiledMetal(@m_clamp_at): %v", err)
+	}
+	wantAt, _ := PairVal(FloatVal(10), FloatVal(30))
+	if !ValuesApproxEqual(gotAt, wantAt, 1e-6, 1e-6) {
+		t.Fatalf("Metal clamped at mismatch: got %s, want %s", gotAt.String(), wantAt.String())
+	}
+
+	gotDiv0, err := EvalCompiledMetal(cEdge, solMap["m_idiv_zero"].Body, []Value{IntVal(42)})
+	if err != nil {
+		t.Fatalf("EvalCompiledMetal(@m_idiv_zero): %v", err)
+	}
+	if gotDiv0.Kind != KindInt || gotDiv0.I32 != 0 {
+		t.Fatalf("Metal int div-by-zero mismatch: got %s, want 0", gotDiv0.String())
+	}
+
+	gotMod0, err := EvalCompiledMetal(cEdge, solMap["m_imod_zero"].Body, []Value{IntVal(42)})
+	if err != nil {
+		t.Fatalf("EvalCompiledMetal(@m_imod_zero): %v", err)
+	}
+	if gotMod0.Kind != KindInt || gotMod0.I32 != 0 {
+		t.Fatalf("Metal int mod-by-zero mismatch: got %s, want 0", gotMod0.String())
+	}
+
+	gotSqrtNeg, err := EvalCompiledMetal(cEdge, solMap["m_sqrt_neg"].Body, []Value{FloatVal(-4.0)})
+	if err != nil {
+		t.Fatalf("EvalCompiledMetal(@m_sqrt_neg): %v", err)
+	}
+	if !ValuesApproxEqual(gotSqrtNeg, FloatVal(0.0), 1e-6, 1e-6) {
+		t.Fatalf("Metal negative sqrt clamp mismatch: got %s, want 0", gotSqrtNeg.String())
+	}
+}

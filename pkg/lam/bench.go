@@ -24,6 +24,9 @@ var (
 
 	metalCheckOnce sync.Once
 	cachedHasMetal bool
+
+	metalDevOnce     sync.Once
+	cachedHasMetalHW bool
 )
 
 func detectToolchain() {
@@ -118,6 +121,38 @@ func HasMetalToolchain() bool {
 		}
 	})
 	return cachedHasMetal
+}
+
+// HasMetalDevice reports whether a live Apple Metal GPU device is accessible at runtime on this host
+// (false on non-macOS hosts, headless VMs without Metal, or sandboxes that block IOKit/Metal device creation).
+func HasMetalDevice() bool {
+	if !HasMetalToolchain() {
+		return false
+	}
+	metalDevOnce.Do(func() {
+		tmpDir, err := os.MkdirTemp("", "lam_metal_dev_*")
+		if err != nil {
+			return
+		}
+		defer os.RemoveAll(tmpDir)
+		srcPath := filepath.Join(tmpDir, "dev.m")
+		binPath := filepath.Join(tmpDir, "dev")
+		const probeSrc = "#import <Foundation/Foundation.h>\n#import <Metal/Metal.h>\nint main(void) { @autoreleasepool { return MTLCreateSystemDefaultDevice() != nil ? 0 : 1; } }\n"
+		if err := os.WriteFile(srcPath, []byte(probeSrc), 0644); err != nil {
+			return
+		}
+		cmd, err := metalCompileCommand(binPath, srcPath)
+		if err != nil {
+			return
+		}
+		if err := cmd.Run(); err != nil {
+			return
+		}
+		if err := exec.Command(binPath).Run(); err == nil {
+			cachedHasMetalHW = true
+		}
+	})
+	return cachedHasMetalHW
 }
 
 func cCompileCommand(binPath, srcPath string, fastMath bool) (*exec.Cmd, error) {
@@ -264,15 +299,18 @@ func ParseJSONValue(raw any) (Value, error) {
 }
 
 // VerifyLamCorpus verifies solved milestones using the selected backend:
-//   - "vm":   runs the reference VM and checks static C99 & Metal MSL compilability
-//   - "c":    compiles to C99 (-O3) and executes native code, plus static Metal MSL check
-//   - "both": runs both the reference VM and compiled C99 (-O3), checks each against expected outputs,
+//   - "vm":    runs the reference VM and checks static C99 & Metal MSL compilability
+//   - "c":     compiles to C99 (-O3) and executes native code, plus static Metal MSL check
+//   - "metal": compiles to Apple Metal MSL and executes on the Metal GPU
+//   - "both":  runs both the reference VM and compiled C99 (-O3), checks each against expected outputs,
 //     and compares VM vs. compiled C outputs directly
+//   - "all":   runs the reference VM, compiled C99 (-O3), and Apple Metal GPU, checking all three
+//     against expected outputs and comparing compiled C and Metal outputs directly against the VM
 func VerifyLamCorpus(c *ast.Corpus, probs []LamProblem, requireAll bool, backend string) ([]LamResult, error) {
 	switch backend {
-	case "vm", "c", "both":
+	case "vm", "c", "metal", "both", "all":
 	default:
-		return nil, fmt.Errorf("invalid backend %q (expected \"vm\", \"c\", or \"both\")", backend)
+		return nil, fmt.Errorf("invalid backend %q (expected \"vm\", \"c\", \"metal\", \"both\", or \"all\")", backend)
 	}
 	InitLamPrimitives()
 	if err := c.ValidateAndSortDAG(); err != nil {
@@ -292,8 +330,9 @@ func VerifyLamCorpus(c *ast.Corpus, probs []LamProblem, requireAll bool, backend
 
 	var results []LamResult
 	var firstErr error
-	runVM := backend == "vm" || backend == "both"
-	runC := backend == "c" || backend == "both"
+	runVM := backend == "vm" || backend == "both" || backend == "all"
+	runC := backend == "c" || backend == "both" || backend == "all"
+	runMetal := backend == "metal" || backend == "all"
 
 	for _, p := range probs {
 		sol, hasSol := solMap[p.ID]
@@ -330,7 +369,7 @@ func VerifyLamCorpus(c *ast.Corpus, probs []LamProblem, requireAll bool, backend
 				return nil, fmt.Errorf("@%s test #%d output: %w", p.ID, tIdx+1, err)
 			}
 
-			var vmVal, cVal Value
+			var vmVal, cVal, metalVal Value
 			if runVM {
 				vm := NewVM(c)
 				vm.Stack = append(vm.Stack, inVals...)
@@ -370,13 +409,24 @@ func VerifyLamCorpus(c *ast.Corpus, probs []LamProblem, requireAll bool, backend
 				}
 			}
 
-			// Verify static compilability to Metal MSL across all backends.
-			if _, mErr := CompileEntry(c, sol.Body, inShapes, TargetMetal); mErr != nil {
-				res.Error = fmt.Sprintf("test #%d: Metal compiler rejected shape: %v", tIdx+1, mErr)
-				if firstErr == nil {
-					firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
+			if runMetal {
+				metalVal, err = EvalCompiledMetal(c, sol.Body, inVals)
+				if err != nil {
+					res.Error = fmt.Sprintf("test #%d (metal): %v", tIdx+1, err)
+					if firstErr == nil {
+						firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
+					}
+					break
 				}
-				break
+			} else {
+				// Verify static compilability to Metal MSL across non-Metal backends.
+				if _, mErr := CompileEntry(c, sol.Body, inShapes, TargetMetal); mErr != nil {
+					res.Error = fmt.Sprintf("test #%d: Metal compiler rejected shape: %v", tIdx+1, mErr)
+					if firstErr == nil {
+						firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
+					}
+					break
+				}
 			}
 
 			if runVM && !ValuesApproxEqual(vmVal, wantVal, 1.5e-4, 1.5e-4) {
@@ -395,9 +445,25 @@ func VerifyLamCorpus(c *ast.Corpus, probs []LamProblem, requireAll bool, backend
 				}
 				break
 			}
+			if runMetal && !ValuesApproxEqual(metalVal, wantVal, 1.5e-4, 1.5e-4) {
+				res.Error = fmt.Sprintf("test #%d (metal): expected %s, got %s",
+					tIdx+1, wantVal.String(), metalVal.String())
+				if firstErr == nil {
+					firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
+				}
+				break
+			}
 			if runVM && runC && !ValuesApproxEqual(cVal, vmVal, 1e-5, 1e-5) {
 				res.Error = fmt.Sprintf("test #%d (vm vs c mismatch): vm=%s, c=%s",
 					tIdx+1, vmVal.String(), cVal.String())
+				if firstErr == nil {
+					firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
+				}
+				break
+			}
+			if runVM && runMetal && !ValuesApproxEqual(metalVal, vmVal, 2e-5, 2e-5) {
+				res.Error = fmt.Sprintf("test #%d (vm vs metal mismatch): vm=%s, metal=%s",
+					tIdx+1, vmVal.String(), metalVal.String())
 				if firstErr == nil {
 					firstErr = fmt.Errorf("@%s %s", p.ID, res.Error)
 				}
@@ -499,6 +565,123 @@ int main(int argc, char** argv) {
 	}
 	off := 0
 	return UnflattenValue(ck.OutShape, outFlat, &off), nil
+}
+
+// EvalCompiledMetal compiles an entrypoint to Apple Metal MSL (with fastMathEnabled = NO for IEEE parity),
+// executes a single GPU dispatch on the default Metal device, and returns the unflattened output Value.
+func EvalCompiledMetal(c *ast.Corpus, body []ast.Node, inVals []Value) (Value, error) {
+	inShapes := make([]Shape, len(inVals))
+	var inFlat []float32
+	for i, v := range inVals {
+		inShapes[i] = v.Shape
+		FlattenValue(v, &inFlat)
+	}
+	mKern, err := CompileEntry(c, body, inShapes, TargetMetal)
+	if err != nil {
+		return Value{}, err
+	}
+
+	tmpDir, err := os.MkdirTemp("", "lam_mtl_*")
+	if err != nil {
+		return Value{}, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	inPath := filepath.Join(tmpDir, "in.bin")
+	outPath := filepath.Join(tmpDir, "out.bin")
+	if err := writeFloat32File(inPath, inFlat); err != nil {
+		return Value{}, err
+	}
+
+	escapedMSL := strings.ReplaceAll(mKern.Source, `\`, `\\`)
+	escapedMSL = strings.ReplaceAll(escapedMSL, `"`, `\"`)
+	escapedMSL = strings.ReplaceAll(escapedMSL, "\n", `\n"`+"\n"+`"`)
+
+	runnerSrc := fmt.Sprintf(`#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static const char* kMetalSrc = "%s";
+
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+        if (!dev) { fprintf(stderr, "no Metal GPU device available\n"); return 1; }
+        NSError* err = nil;
+        MTLCompileOptions* opts = [[MTLCompileOptions alloc] init];
+        opts.fastMathEnabled = NO;
+        id<MTLLibrary> lib = [dev newLibraryWithSource:[NSString stringWithUTF8String:kMetalSrc] options:opts error:&err];
+        if (!lib) { fprintf(stderr, "Metal compile error: %%s\n", [[err localizedDescription] UTF8String]); return 2; }
+        id<MTLFunction> fn = [lib newFunctionWithName:@"lam_kernel"];
+        id<MTLComputePipelineState> pso = [dev newComputePipelineStateWithFunction:fn error:&err];
+        if (!pso) { fprintf(stderr, "Metal pipeline error: %%s\n", [[err localizedDescription] UTF8String]); return 3; }
+        id<MTLCommandQueue> q = [dev newCommandQueue];
+
+        size_t inBytes = %d * sizeof(float);
+        size_t outBytes = %d * sizeof(float);
+        id<MTLBuffer> bIn = [dev newBufferWithLength:inBytes options:MTLResourceStorageModeShared];
+        id<MTLBuffer> bOut = [dev newBufferWithLength:outBytes options:MTLResourceStorageModeShared];
+
+        if (%d > 0) {
+            FILE* fi = fopen(argv[1], "rb");
+            if (!fi) return 4;
+            fread([bIn contents], sizeof(float), %d, fi);
+            fclose(fi);
+        }
+
+        NSUInteger nThreads = %d;
+        NSUInteger tgSize = pso.maxTotalThreadsPerThreadgroup;
+        if (tgSize > nThreads) tgSize = nThreads;
+        if (tgSize == 0) tgSize = 1;
+
+        id<MTLCommandBuffer> cb = [q commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        [enc setComputePipelineState:pso];
+        [enc setBuffer:bIn offset:0 atIndex:0];
+        [enc setBuffer:bOut offset:0 atIndex:1];
+        [enc dispatchThreads:MTLSizeMake(nThreads, 1, 1) threadsPerThreadgroup:MTLSizeMake(tgSize, 1, 1)];
+        [enc endEncoding];
+        [cb commit];
+        [cb waitUntilCompleted];
+        if (cb.status == MTLCommandBufferStatusError) {
+            fprintf(stderr, "Metal execution error: %%s\n", [[cb.error localizedDescription] UTF8String]);
+            return 5;
+        }
+
+        FILE* fo = fopen(argv[2], "wb");
+        if (!fo) return 6;
+        if (%d > 0) {
+            fwrite([bOut contents], sizeof(float), %d, fo);
+        }
+        fclose(fo);
+        return 0;
+    }
+}
+`, escapedMSL, maxInt(1, mKern.InFloats), maxInt(1, mKern.OutFloats), mKern.InFloats, mKern.InFloats, maxInt(1, mKern.GridThreads), mKern.OutFloats, mKern.OutFloats)
+
+	mPath := filepath.Join(tmpDir, "run.m")
+	binPath := filepath.Join(tmpDir, "run_metal")
+	if err := os.WriteFile(mPath, []byte(runnerSrc), 0644); err != nil {
+		return Value{}, err
+	}
+	cmd, err := metalCompileCommand(binPath, mPath)
+	if err != nil {
+		return Value{}, err
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return Value{}, fmt.Errorf("Metal runner compile failed: %v\n%s", err, string(out))
+	}
+	runCmd := exec.Command(binPath, inPath, outPath)
+	if out, err := runCmd.CombinedOutput(); err != nil {
+		return Value{}, fmt.Errorf("Metal kernel execution failed: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	outFlat, err := readFloat32File(outPath, mKern.OutFloats)
+	if err != nil {
+		return Value{}, err
+	}
+	off := 0
+	return UnflattenValue(mKern.OutShape, outFlat, &off), nil
 }
 
 // BuildMetalBenchmarkBinary compiles an entrypoint into a standalone Objective-C + Metal GPU benchmark executable

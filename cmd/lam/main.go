@@ -49,7 +49,7 @@ func printUsage() {
 
 Commands:
   primitives   List the 34 Laminate primitives (7 routing sigils ^ _ ~ \ , . ' + 27 compute/SOAC primitives)
-  check        Verify acyclic DAG, sigil naming, Metal tensor shapes, and run tests (-backend vm|c|both)
+  check        Verify acyclic DAG, sigil naming, Metal tensor shapes, and run tests (-backend vm|c|metal|both|all)
   stats        Report two-tier static ledger (L_compute + L_plumbing) and dynamic op cost (-problems -> W_dyn)
   compile      Compile an entrypoint to standalone C99 (-O3) and Apple Metal (.metal + GPU runner)
   pipeline     Compile a multi-stage PDE layup schedule (e.g. VOF + Mom + Poisson + Project) into C99 & Metal runners
@@ -105,11 +105,27 @@ func appendWordsToCorpusFile(path string, orig *ast.Corpus, newWords []ast.WordD
 
 func cmdPrimitives() {
 	fmt.Printf("Laminate Base Primitives (%d total):\n\n", len(lam.LamPrimitives))
-	fmt.Printf("  %-8s %-7s %-28s %s\n", "WORD", "KIND", "STACK EFFECT", "DESCRIPTION")
-	fmt.Printf("  %-8s %-7s %-28s %s\n", "----", "----", "------------", "-----------")
+	fmt.Printf("  %-8s %-7s %-8s %-28s %s\n", "WORD", "KIND", "GRAD", "STACK EFFECT", "DESCRIPTION")
+	fmt.Printf("  %-8s %-7s %-8s %-28s %s\n", "----", "----", "----", "------------", "-----------")
 	for _, p := range lam.LamPrimitives {
-		fmt.Printf("  %-8s %-7s %-28s %s\n", p.Name, p.Category, p.Effect, p.Desc)
+		fmt.Printf("  %-8s %-7s %-8s %-28s %s\n", p.Name, p.Category, lam.GradSupport[p.Name].Status, p.Effect, p.Desc)
 	}
+	fmt.Printf("\nGRAD column (`lam grad` reverse-mode AD support):\n")
+	fmt.Printf("  yes      differentiated\n")
+	fmt.Printf("  zero     accepted; integer/bool result carries no gradient\n")
+	fmt.Printf("  partial  reduce: additive folds only (acc' = acc + f(elem)); see `lam grad -h`\n")
+	fmt.Printf("  no       rejected with a diagnostic: ")
+	first := true
+	for _, p := range lam.LamPrimitives {
+		if info := lam.GradSupport[p.Name]; info.Status == lam.GradNo {
+			if !first {
+				fmt.Printf("; ")
+			}
+			fmt.Printf("%s (%s)", p.Name, info.Note)
+			first = false
+		}
+	}
+	fmt.Println()
 }
 
 func cmdCheck(args []string) error {
@@ -117,7 +133,7 @@ func cmdCheck(args []string) error {
 	corpusPath := fs.String("corpus", "kochin.lam", "path to .lam corpus")
 	probsPath := fs.String("problems", "problems.json", "path to problems .json")
 	requireAll := fs.Bool("all", false, "require all problems solved")
-	backend := fs.String("backend", "vm", "execution backend: vm (fast + C/Metal shape check), c (clang -O3), or both (compare VM vs C)")
+	backend := fs.String("backend", "vm", "execution backend: vm, c (clang -O3), metal (Apple Metal GPU), both (VM + C), or all (VM + C + Metal)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -302,6 +318,11 @@ func cmdGrad(args []string) error {
 	split := fs.Bool("split", false, "also emit <name>_fwd and <name>_bwd dictionary words")
 	keepPrimal := fs.Bool("keep-primal", false, "leave primal output below active gradients in VJP")
 	writeInPlace := fs.Bool("write", false, "append generated word(s) back into -corpus")
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "Usage of grad:\n")
+		fs.PrintDefaults()
+		fmt.Fprintf(fs.Output(), "\n%s\n", lam.GradSupportSummary)
+	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
