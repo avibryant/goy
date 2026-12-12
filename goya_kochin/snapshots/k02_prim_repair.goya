@@ -1,0 +1,28 @@
+# === Dictionary ===
+: w1 [ swap ] dip ;
+: w2 [ unpair ] dip ;
+: w3 dip pair ;
+: w4 w2 dup w1 i [ i ] w3 ;
+: w5 w2 unpair w1 ;
+: w6 [ * ] ;
+: w7 [ + ] w3 ;
+: w8 curry w4 ;
+: w9 w2 dup w1 w6 w8 w6 w3 ;
+: w10 w9 w5 w5 + w7 w7 ;
+: w11 dip swap ;
+: w12 [ dup ] w11 ;
+: w13 swap w1 ;
+: w14 unpair swap drop ;
+: w15 w5 w13 * w6 dip - ;
+: w16 [ w14 ] dip w14 w15 ;
+: w17 unpair unpair ;
+: w18 w12 w12 w16 w13 [ w17 w1 swap pair pair ] dip w17 w1 swap pair pair ;
+: w19 unpair [ exp ] dip dup cos swap sin pair swap w6 w8 ;
+: w20 unpair w12 w12 w5 w5 + w7 w7 w13 swap -1.0 w10 pair ;
+: w21 unpair swap w5 - [ - ] w3 ;
+: w22 dup * ;
+: w23 swap [ w2 w10 ] w8 ;
+
+# === Solutions ===
+@k1_quad_gauss9 pair [ unpair [ [ w17 [ pair ] dip unpair swap pair pair [ w20 ] w4 unpair w5 pair [ pair ] w3 [ w20 [ 0.25 w9 ] w4 ] w4 ] w11 ] dip [ [ [ w17 w13 ] dip dup [ w14 ] w4 w13 w23 dup w14 [ swap pair w23 ] dip w2 w18 w18 w16 w22 swap w22 + swap w22 + 1e-30 + sqrt w1 swap * pair ] curry map ] dip [ dup 0.0 [ w14 + ] reduce 1e-20 w12 w12 > w13 select ] w11 pair [ w5 / [ [ w17 ] dip - 0.0 w12 w12 < w13 select ] w3 pair pair ] curry map ] curry map ;
+@k2_hollow_and_segment w12 unpair drop * 0.5 * dup -1.0 * swap dup w22 dup 0.04 < swap dup -1.0 15120.0 / * 1.0 280.0 / + w12 * -0.1 + * 1.0 + w1 [ dup dup sin swap dup cos * - 3.0 * swap dup w22 * [ w12 ] dip 1.0 swap select / ] w11 select swap pair [ [ pair ] dip [ w5 w5 * w6 w3 w6 w3 ] w8 ] w11 1.0 -1.0 pair swap [ swap [ [ w17 ] w11 [ * + -1.0 * ] w11 pair ] w8 dup w21 [ dup unpair w5 + w7 0.5 w6 w8 w19 swap [ w19 ] w4 w21 ] dip dup [ swap w12 w12 w5 * w6 dip + w13 w15 pair ] dip unpair w22 swap w22 + dup 0.0001 < dup w1 swap 1.0 swap select 1.0 swap / w1 w6 w8 w1 select ] w8 pair ;

@@ -1,0 +1,1771 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gzip Meets Joy on the GPU — MDL-Compressed Concatenative Hydrodynamics vs. Swift &amp; Metal</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --ink: #0f172a;
+    --ink-muted: #475569;
+    --ink-subtle: #64748b;
+    --border: #e2e8f0;
+    --accent: #0284c7;
+    --accent-dark: #0369a1;
+    --teal: #0d9488;
+    --emerald: #059669;
+    --amber: #d97706;
+    --rose: #e11d48;
+    --code-bg: #0b1120;
+    --code-header: #131c31;
+    --code-border: #1e293b;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-serif: "Charter", "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
+    --font-mono: "JetBrains Mono", "SF Mono", "Fira Code", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .hero {
+    background: linear-gradient(155deg, #07101f 0%, #0c2340 55%, #0a3652 100%);
+    color: #f8fafc;
+    padding: 4.5rem 1.5rem 3.75rem;
+    border-bottom: 1px solid #1e3a5f;
+  }
+  .container {
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+  .eyebrow {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    padding: 0.28rem 0.7rem;
+    border-radius: 999px;
+    margin-bottom: 1.1rem;
+  }
+  .hero h1 {
+    font-size: clamp(1.95rem, 3.6vw, 2.95rem);
+    line-height: 1.16;
+    letter-spacing: -0.025em;
+    margin: 0 0 1.1rem;
+    max-width: 940px;
+  }
+  .hero p.lead {
+    font-size: 1.12rem;
+    line-height: 1.65;
+    color: #cbd5e1;
+    max-width: 860px;
+    margin: 0 0 2rem;
+  }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 1rem;
+  }
+  .stat-card {
+    background: rgba(15, 23, 42, 0.62);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 12px;
+    padding: 1.15rem 1.25rem;
+    backdrop-filter: blur(8px);
+  }
+  .stat-card .val {
+    font-family: var(--font-mono);
+    font-size: 1.85rem;
+    font-weight: 700;
+    color: #38bdf8;
+    line-height: 1.15;
+  }
+  .stat-card .val.emerald { color: #34d399; }
+  .stat-card .val.amber { color: #fbbf24; }
+  .stat-card .lbl {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: #f1f5f9;
+    margin-top: 0.35rem;
+  }
+  .stat-card .sub {
+    font-size: 0.78rem;
+    color: #94a3b8;
+    margin-top: 0.2rem;
+  }
+
+  nav.toc {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+  nav.toc .container {
+    display: flex;
+    gap: 1.4rem;
+    overflow-x: auto;
+    padding: 0.7rem 1.5rem;
+    font-size: 0.86rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  nav.toc a {
+    color: var(--ink-muted);
+    text-decoration: none;
+  }
+  nav.toc a:hover { color: var(--accent); }
+
+  main.container {
+    padding: 2.75rem 1.5rem 5rem;
+  }
+  section {
+    margin-bottom: 3.75rem;
+  }
+  h2 {
+    font-size: 1.65rem;
+    letter-spacing: -0.02em;
+    margin: 0 0 0.75rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 2px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    letter-spacing: -0.01em;
+    margin: 1.9rem 0 0.6rem;
+  }
+  p {
+    margin: 0 0 1rem;
+    color: #1e293b;
+  }
+  code.inline {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    background: #e2e8f0;
+    color: #0f172a;
+    padding: 0.14em 0.42em;
+    border-radius: 5px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1.4rem 1.5rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+
+  /* Interactive Wake + Spectrum Grid */
+  .viz-grid {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 1.25rem;
+    align-items: stretch;
+  }
+  @media (max-width: 920px) {
+    .viz-grid { grid-template-columns: 1fr; }
+  }
+  .viz-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.7rem;
+  }
+  .viz-title {
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .viz-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.8rem;
+    color: var(--ink-muted);
+  }
+  .viz-controls label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    cursor: pointer;
+    user-select: none;
+  }
+  canvas.physics-canvas {
+    width: 100%;
+    height: auto;
+    border-radius: 9px;
+    border: 1px solid #cbd5e1;
+    display: block;
+    background: #071324;
+    cursor: crosshair;
+  }
+  .viz-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    color: var(--ink-subtle);
+  }
+  .colorbar {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .colorbar-grad {
+    width: 110px;
+    height: 10px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, #0c4a6e 0%, #0284c7 28%, #f8fafc 46%, #f59e0b 74%, #b91c1c 100%);
+    border: 1px solid #cbd5e1;
+  }
+
+  /* Tables */
+  .table-wrap {
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin: 1.1rem 0 1.5rem;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.89rem;
+  }
+  th, td {
+    padding: 0.72rem 0.95rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  th {
+    background: #f1f5f9;
+    font-weight: 700;
+    color: #334155;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  tr:last-child td { border-bottom: none; }
+  td.num, th.num {
+    text-align: right;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+  }
+  tr.highlight-row {
+    background: #f0f9ff;
+    font-weight: 600;
+  }
+  .badge {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+  }
+  .badge-fast { background: #dcfce7; color: #166534; }
+  .badge-blue { background: #e0f2fe; color: #075985; }
+  .badge-amber { background: #fef3c7; color: #92400e; }
+
+  /* Benchmark Bar Charts */
+  .bar-group {
+    margin: 1.1rem 0 1.5rem;
+  }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 245px 1fr 115px;
+    align-items: center;
+    gap: 0.85rem;
+    margin-bottom: 0.55rem;
+    font-size: 0.85rem;
+  }
+  @media (max-width: 680px) {
+    .bar-row { grid-template-columns: 1fr; gap: 0.25rem; margin-bottom: 0.85rem; }
+  }
+  .bar-label {
+    font-weight: 600;
+    color: #334155;
+  }
+  .bar-track {
+    background: #f1f5f9;
+    height: 22px;
+    border-radius: 6px;
+    overflow: hidden;
+    position: relative;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 6px;
+    transition: width 0.4s ease;
+  }
+  .bar-fill.chine-cpu { background: #94a3b8; }
+  .bar-fill.chine-mlx { background: #f59e0b; }
+  .bar-fill.goya-sync { background: #0ea5e9; }
+  .bar-fill.goya-gpu  { background: linear-gradient(90deg, #059669, #10b981); }
+  .bar-val {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    text-align: right;
+    font-weight: 600;
+    color: #0f172a;
+  }
+
+  /* Side-by-Side Source Code Panels */
+  .code-compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin: 1rem 0 1.75rem;
+  }
+  @media (max-width: 980px) {
+    .code-compare { grid-template-columns: 1fr; }
+  }
+  .code-pane {
+    background: var(--code-bg);
+    border: 1px solid var(--code-border);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .code-head {
+    background: var(--code-header);
+    border-bottom: 1px solid var(--code-border);
+    padding: 0.6rem 0.95rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.79rem;
+    color: #cbd5e1;
+  }
+  .code-head .lang-tag {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    color: #f8fafc;
+  }
+  .code-head .meta-tag {
+    font-family: var(--font-mono);
+    font-size: 0.73rem;
+    padding: 0.14rem 0.48rem;
+    border-radius: 6px;
+    background: rgba(56, 189, 248, 0.14);
+    color: #7dd3fc;
+  }
+  .code-head .meta-tag.emerald {
+    background: rgba(52, 211, 153, 0.15);
+    color: #6ee7b7;
+  }
+  .code-head .meta-tag.amber {
+    background: rgba(251, 191, 36, 0.15);
+    color: #fcd34d;
+  }
+  pre.code-body {
+    margin: 0;
+    padding: 0.95rem 1.05rem;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 0.77rem;
+    line-height: 1.55;
+    color: #e2e8f0;
+    flex: 1;
+  }
+
+  /* Tabs for 3-way code showcase (Chine MLX vs Goya Source vs Goya Generated Metal) */
+  .tab-bar {
+    display: flex;
+    gap: 0.4rem;
+    background: #e2e8f0;
+    padding: 0.3rem;
+    border-radius: 9px;
+    width: fit-content;
+    margin-bottom: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .tab-btn {
+    border: none;
+    background: transparent;
+    padding: 0.42rem 0.85rem;
+    border-radius: 7px;
+    font-family: var(--font-sans);
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #475569;
+    cursor: pointer;
+  }
+  .tab-btn.active {
+    background: #ffffff;
+    color: #0f172a;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* Syntax Highlighting Colors */
+  .hl-cmt   { color: #64748b; font-style: italic; }
+  .hl-kw    { color: #f472b6; font-weight: 600; }
+  .hl-def   { color: #34d399; font-weight: 700; }
+  .hl-entry { color: #fbbf24; font-weight: 700; }
+  .hl-brk   { color: #fb7185; font-weight: 700; }
+  .hl-prim  { color: #38bdf8; }
+  .hl-word  { color: #c4b5fd; }
+  .hl-num   { color: #fb923c; }
+  .hl-str   { color: #a7f3d0; }
+
+  .callout {
+    background: #f0f9ff;
+    border-left: 4px solid var(--accent);
+    padding: 0.95rem 1.2rem;
+    border-radius: 0 10px 10px 0;
+    margin: 1.15rem 0;
+    font-size: 0.93rem;
+  }
+  .callout.emerald {
+    background: #ecfdf5;
+    border-left-color: var(--emerald);
+  }
+
+  .phase-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1.1rem;
+    margin: 1.2rem 0;
+  }
+  .phase-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.2rem 1.3rem;
+  }
+  .phase-card .step-tag {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--accent);
+    letter-spacing: 0.05em;
+  }
+  .phase-card h4 {
+    margin: 0.3rem 0 0.55rem;
+    font-size: 1.05rem;
+  }
+  .phase-card p {
+    font-size: 0.88rem;
+    color: var(--ink-muted);
+    margin: 0;
+  }
+
+  details.full-corpus {
+    margin-top: 1.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  details.full-corpus summary {
+    padding: 0.9rem 1.2rem;
+    font-weight: 700;
+    cursor: pointer;
+    background: #f8fafc;
+    user-select: none;
+  }
+  details.full-corpus summary:hover { color: var(--accent); }
+
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 2rem 1.5rem;
+    text-align: center;
+    font-size: 0.84rem;
+    color: var(--ink-subtle);
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="container">
+    <div class="eyebrow">MDL Concatenative Code Compression &middot; Apple Metal GPU</div>
+    <h1>Gzip Meets Joy on the GPU: Benchmarking MDL-Compressed Concatenative Hydrodynamics Against Swift &amp; Metal</h1>
+    <p class="lead">
+      What happens when an agent writes physics simulations in a 33-primitive Joy-style concatenative array language
+      (<strong>Goya</strong>), compresses the program AST into a cumulative dictionary under strict Minimum Description Length
+      (every word must save net lexemes, regardless of name length), and compiles that compressed AST directly to C99 and
+      Apple Metal compute shaders? We pitted Goya head-to-head against <strong>Chine</strong>&rsquo;s production Swift, GCD, and
+      MLX-Metal 3D Kochin wave-resistance &amp; Kelvin ship-wake engine.
+    </p>
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="val emerald">6.26&times;</div>
+        <div class="lbl">Smaller Source Code</div>
+        <div class="sub">1,011 Goya lexemes (51 SLOC) vs. 6,332 Swift+MSL tokens (769 SLOC) in Chine</div>
+      </div>
+      <div class="stat-card">
+        <div class="val">3.08&times;</div>
+        <div class="lbl">Faster GPU Kochin Spectrum</div>
+        <div class="sub">1.18 ms fused Metal kernel vs. 3.64 ms Chine MLX-Metal Hybrid (8.2&times; vs. 8-core CPU)</div>
+      </div>
+      <div class="stat-card">
+        <div class="val">25.2&times;</div>
+        <div class="lbl">Faster 2D Kelvin Ship Wake</div>
+        <div class="sub">0.61 ms on Apple M1 GPU (6.89B wave phasors/s) vs. 15.31 ms Chine 8-core GCD</div>
+      </div>
+      <div class="stat-card">
+        <div class="val amber">3.5&times;10<sup>&minus;7</sup></div>
+        <div class="lbl">Wave-Resistance Parity</div>
+        <div class="sub">R<sub>W</sub> = 40.192662 N (Goya Metal f32) vs. 40.192648 N (Chine 64-bit oracle)</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<nav class="toc">
+  <div class="container">
+    <a href="#wake-viz">Live GPU Kelvin Wake</a>
+    <a href="#journey">From Goy to Goya</a>
+    <a href="#benchmarks">Chine vs. Goya Benchmarks</a>
+    <a href="#compression">MDL Compression Trajectory</a>
+    <a href="#code-examples">Side-by-Side Source Code</a>
+    <a href="#full-source">Complete 51-Line Engine</a>
+  </div>
+</nav>
+
+<main class="container">
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 1: LIVE GPU KELVIN SHIP-WAKE & KOCHIN SPECTRUM VISUALIZATION  -->
+  <!-- ===================================================================== -->
+  <section id="wake-viz">
+    <h2>1. Real Apple M1 Metal Output: 3D Hydrofoil-Craft Kelvin Wake &amp; Kochin Spectrum</h2>
+    <p>
+      Both codebases were evaluated on the exact same 3D hydrofoil-assisted boat mesh cruising at
+      <strong>V = 7.5 m/s</strong> (14.6 knots, length Froude number <em>Fr</em> = 0.847):
+      <strong>256 curved 3D quadrilateral body panels</strong> (160 demihull panels with 10 stern-transom hollow panels +
+      96 submerged cambered main &amp; aft lifting-hydrofoil panels = <strong>2,304 Gauss&ndash;Legendre 3D surface nodes</strong>)
+      and <strong>32 trailing-edge horseshoe wake segments</strong>, integrated across <strong>1,024 wave modes</strong>
+      and reconstructed over <strong>4,096 free-surface field points</strong>.
+    </p>
+
+    <div class="viz-grid">
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">2D Kelvin Free-Surface Elevation &zeta;(x, y) &mdash; Computed by <code class="inline">@k5_kelvin_wake</code> (0.61 ms GPU)</div>
+          <div class="viz-controls">
+            <label><input type="checkbox" id="toggle-cusp" checked> &plusmn;19.47&deg; Kelvin Cusp Wedge</label>
+            <label><input type="checkbox" id="toggle-hull" checked> Hull &amp; Hydrofoils</label>
+          </div>
+        </div>
+        <canvas id="wake-canvas" class="physics-canvas" width="680" height="390"></canvas>
+        <div class="viz-footer">
+          <div class="colorbar">
+            <span>&minus;20.5 mm</span>
+            <span class="colorbar-grad"></span>
+            <span>+36.5 mm</span>
+          </div>
+          <span id="wake-readout">Hover wake field to inspect (x, y, &zeta;)</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">Havelock Wave-Resistance Spectrum dR<sub>W</sub>/d&sigma; &mdash; <code class="inline">@k3_kochin_spectrum</code></div>
+          <div class="viz-controls">
+            <span>&int; dR<sub>W</sub> = <strong>40.1927 N</strong></span>
+          </div>
+        </div>
+        <canvas id="spec-canvas" class="physics-canvas" width="500" height="390"></canvas>
+        <div class="viz-footer">
+          <span>1,024 wave modes (&sigma; &isin; [0.01, 18.01])</span>
+          <span id="spec-readout">Transverse + diverging foil/hull interference</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 2: THE 3-STAGE EXPERIMENTAL ARC                               -->
+  <!-- ===================================================================== -->
+  <section id="journey">
+    <h2>2. The Research Arc: From Immutable Joy Lists to Zero-Allocation GPU SOACs</h2>
+    <p>
+      Our core hypothesis is that <strong>concatenative languages are uniquely suited to LLM-driven MDL compression</strong>:
+      because composition is just juxtaposition without variable-binding alpha-renaming overhead, any recurring semantic
+      pattern or higher-order control structure factors cleanly into a dictionary word (<code class="inline">: name body... ;</code>,
+      costing <code class="inline">len(body) + 3</code> lexemes where every word reference costs <strong>1 lexeme regardless of name length</strong>).
+      Agents are therefore rewarded for inventing genuinely reusable abstractions and giving them clear, expressive domain names.
+    </p>
+
+    <div class="phase-grid">
+      <div class="phase-card">
+        <div class="step-tag">Experiment I &middot; Goy (24 Primitives)</div>
+        <h4>Online MDL Refactoring Beats Mechanical Re-Pair &amp; Code Golf</h4>
+        <p>
+          Across 15 progressive tasks, raw primitives required <strong>340 lexemes</strong>, mechanical AST Re-Pair reached
+          <strong>292</strong>, and 2 hours of branchless arithmetic code-golf + Re-Pair reached <strong>259</strong>. An online
+          agent refactoring shared structure into 8 named words (<code class="inline">over</code>, <code class="inline">select</code>,
+          <code class="inline">iota</code>, <code class="inline">map-sum</code>, <code class="inline">count-with</code>) reached
+          <strong>221 lexemes (&minus;35%)</strong>. Scaling up to an 11-milestone 2-DOF free-trim boat hydrostatics engine achieved
+          <strong>18.3&times; compression</strong> (1,051 vs. 19,239 lexemes)&mdash;but boxed immutable <code class="inline">cons</code>
+          lists capped throughput at <strong>45.6 solves/sec</strong>.
+        </p>
+      </div>
+
+      <div class="phase-card">
+        <div class="step-tag">Experiment II &middot; Goya (33 Primitives)</div>
+        <h4>Unboxed Compile-Time Pairs + Pull-Array GPU SOACs (72,000&times; Speedup)</h4>
+        <p>
+          To make concatenative code scream on GPUs without sacrificing point-free compression, <strong>Goya</strong> replaces linked lists
+          with <strong>compile-time symbolic register pairs</strong> (<code class="inline">pair</code> / <code class="inline">unpair</code>,
+          lowering to zero-cost SSA scalar registers) and <strong>parallel Second-Order Array Combinators</strong>
+          (<code class="inline">map</code>, <code class="inline">zip</code>, <code class="inline">reduce</code>,
+          <code class="inline">rotate</code>, <code class="inline">slice</code>, <code class="inline">curry</code>,
+          <code class="inline">select</code>). Rebuilding 2-DOF free-trim hydrostatics achieved <strong>27.8&times; compression</strong>
+          (856 vs. 23,786 lexemes) and <strong>3,283,267 2-DOF solves/sec</strong> on Apple M1 Metal.
+        </p>
+      </div>
+
+      <div class="phase-card">
+        <div class="step-tag">Experiment III &middot; Head-to-Head vs. Chine</div>
+        <h4>3D Curved-Panel Kochin Wave Resistance &amp; 2D Kelvin Wake</h4>
+        <p>
+          To test Goya against serious production numerical code, we extracted <strong>Chine</strong>&rsquo;s 3D Kochin free-surface
+          wave-resistance &amp; Kelvin ship-wake subsystem (~770 SLOC of optimized Swift, Accelerate/GCD multi-threading, and a
+          hand-written <code class="inline">MLXFast.metalKernel</code> GPU shader). Goya compressed all 5 capabilities into
+          <strong>51 lines / 1,011 lexemes</strong> while running <strong>8.4&times;&ndash;10.6&times; faster end-to-end</strong>
+          on the same Apple M1 chip.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 3: HEAD-TO-HEAD PERFORMANCE & PARITY BENCHMARKS               -->
+  <!-- ===================================================================== -->
+  <section id="benchmarks">
+    <h2>3. Head-to-Head Benchmark: <code class="inline">Chine</code> (Swift / GCD / MLX-Metal) vs. <code class="inline">Goya</code></h2>
+    <p>
+      All timings below were measured on the same <strong>Apple M1</strong> (8 CPU cores, 8 GPU cores) after warmup iterations.
+      For complete fairness on GPU dispatch overhead, we report <strong>both</strong> Goya&rsquo;s unbatched synchronous host-to-GPU
+      round-trip latency (<code class="inline">[cb commit]; [cb waitUntilCompleted];</code> + buffer readback inside the loop, matching
+      MLX&rsquo;s synchronous <code class="inline">eval(outs)</code>) and pipelined command-buffer GPU kernel execution time.
+    </p>
+
+    <div class="card">
+      <div class="viz-title" style="margin-bottom:0.35rem;">End-to-End Pipeline Wall Time (<code class="inline">k1</code> Quadrature + <code class="inline">k3</code> 1,024-Mode Spectrum + <code class="inline">k5</code> 4,096-Point Kelvin Wake)</div>
+      <div style="font-size:0.8rem; color:var(--ink-subtle); margin-bottom:0.9rem;">Lower is better (milliseconds per full hydrofoil-craft evaluation on Apple M1)</div>
+      <div class="bar-group">
+        <div class="bar-row">
+          <div class="bar-label">Chine 8-Core GCD CPU (f64)</div>
+          <div class="bar-track"><div class="bar-fill chine-cpu" style="width:100%;"></div></div>
+          <div class="bar-val">24.96 ms</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label">Chine MLX-Metal Hybrid + GCD</div>
+          <div class="bar-track"><div class="bar-fill chine-mlx" style="width:75.9%;"></div></div>
+          <div class="bar-val">18.95 ms</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label">Goya Metal GPU (Sync Round-Trip)</div>
+          <div class="bar-track"><div class="bar-fill goya-sync" style="width:9.0%;"></div></div>
+          <div class="bar-val">2.25 ms</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label">Goya Metal GPU (Pipelined Kernel)</div>
+          <div class="bar-track"><div class="bar-fill goya-gpu" style="width:7.2%;"></div></div>
+          <div class="bar-val">1.80 ms</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Workload (256 Panels, 32 Wakes, 1,024 Modes, 4,096 Pts)</th>
+            <th class="num">Chine 8-Core GCD<br>(Swift -O, f64)</th>
+            <th class="num">Chine MLX-Metal<br>(GPU + GCD)</th>
+            <th class="num">Goya 1-Core C99<br>(clang -O3, f32)</th>
+            <th class="num">Goya Metal Sync<br>(commit + wait)</th>
+            <th class="num">Goya Metal GPU<br>(Kernel Time)</th>
+            <th class="num">Goya Speedup<br>vs. Best Chine</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>k1: 3D Quad 3&times;3 GL Quadrature</strong><br><span style="font-size:0.78rem;color:var(--ink-subtle);">256 curved panels &rarr; 2,304 surface nodes &amp; Jacobians</span></td>
+            <td class="num">0.0927 ms<br><span style="font-size:0.75rem;color:var(--ink-subtle);">1-core Swift</span></td>
+            <td class="num">&mdash;<br><span style="font-size:0.75rem;color:var(--ink-subtle);">CPU in Chine</span></td>
+            <td class="num"><strong>0.0079 ms</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">32.2M panels/s</span></td>
+            <td class="num">0.160 ms</td>
+            <td class="num"><strong>0.0053 ms</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">48.4M panels/s</span></td>
+            <td class="num"><span class="badge badge-fast">11.7&times; (1-core C99)</span><br><span class="badge badge-blue">17.5&times; (GPU)</span></td>
+          </tr>
+          <tr>
+            <td><strong>k3: 3D Body + Lifting-Wake Kochin Spectrum</strong><br><span style="font-size:0.78rem;color:var(--ink-subtle);">2,304 GL nodes + 32 wakes &times; 1,024 wave modes</span></td>
+            <td class="num">9.653 ms<br><span style="font-size:0.75rem;color:var(--ink-subtle);">106k modes/s</span></td>
+            <td class="num">3.640 ms<br><span style="font-size:0.75rem;color:var(--ink-subtle);">281k modes/s</span></td>
+            <td class="num">33.876 ms<br><span style="font-size:0.75rem;color:var(--ink-subtle);">1 CPU core</span></td>
+            <td class="num"><strong>1.345 ms</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">761k modes/s</span></td>
+            <td class="num"><strong>1.181 ms</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">867k modes/s</span></td>
+            <td class="num"><span class="badge badge-fast">3.08&times; vs. MLX</span><br><span class="badge badge-blue">8.17&times; vs. CPU</span></td>
+          </tr>
+          <tr>
+            <td><strong>k5: 2D Kelvin Ship-Wake Elevation Field</strong><br><span style="font-size:0.78rem;color:var(--ink-subtle);">1,024 modes &times; 4,096 pts = 4.19M wave phasors</span></td>
+            <td class="num">15.309 ms<br><span style="font-size:0.75rem;color:var(--ink-subtle);">274M phasors/s</span></td>
+            <td class="num">&mdash;<br><span style="font-size:0.75rem;color:var(--ink-subtle);">CPU in Chine</span></td>
+            <td class="num">69.405 ms<br><span style="font-size:0.75rem;color:var(--ink-subtle);">1 CPU core</span></td>
+            <td class="num"><strong>0.900 ms</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">4.66B phasors/s</span></td>
+            <td class="num"><strong>0.609 ms</strong><br><span style="font-size:0.75rem;color:var(--ink-subtle);">6.89B phasors/s</span></td>
+            <td class="num"><span class="badge badge-fast">17.0&times; (sync)</span><br><span class="badge badge-blue">25.2&times; (GPU)</span></td>
+          </tr>
+          <tr class="highlight-row">
+            <td><strong>End-to-End Total (k1 + k3 + k5)</strong></td>
+            <td class="num">24.963 ms</td>
+            <td class="num">18.949 ms</td>
+            <td class="num">103.289 ms</td>
+            <td class="num">2.253 ms</td>
+            <td class="num">1.795 ms</td>
+            <td class="num"><span class="badge badge-fast">8.4&times; &ndash; 10.6&times;</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout emerald">
+      <strong>32-Bit GPU Numerical Accuracy:</strong> Across all 1,024 complex wave modes and 4,096 free-surface elevation points,
+      Goya&rsquo;s compiled Metal shaders agree with the 64-bit reference oracle to <strong>1.18&times;10<sup>&minus;6</sup></strong>
+      relative spectrum error, <strong>4.89&times;10<sup>&minus;9</sup> m</strong> RMS free-surface elevation error, and
+      <strong>40.192662 N vs. 40.192648 N</strong> Havelock wave-making resistance (<strong>3.49&times;10<sup>&minus;7</sup></strong> relative error).
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 4: CODE SIZE & MDL COMPRESSION TRAJECTORY                     -->
+  <!-- ===================================================================== -->
+  <section id="compression">
+    <h2>4. Codebase Size &amp; MDL Dictionary Growth (<code class="inline">K1 &rarr; K5</code>)</h2>
+    <p>
+      In <code class="inline">Chine</code>, accelerating body panels on Metal required maintaining two separate implementations
+      of the physics: 608 lines of 64-bit Swift/GCD in <code class="inline">Kochin.swift</code> plus 230 lines of MLX host buffer
+      packing and an embedded Metal C++ shader string in <code class="inline">MetalPanelKernels.swift</code> (<strong>6,332 syntactic tokens</strong> total).
+      In <code class="inline">Goya</code>, a single <strong>51-SLOC / 1,011-lexeme</strong> specification compiles to both C99 and Metal.
+    </p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Step</th>
+            <th>Milestone Added</th>
+            <th class="num">Dict Words</th>
+            <th class="num">Dict Lexemes</th>
+            <th class="num">Entrypoints</th>
+            <th class="num">Compressed Total</th>
+            <th class="num">Expanded Primitives</th>
+            <th class="num">Expansion Factor</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>K1</strong></td>
+            <td><code class="inline">@k1_quad_gauss9</code> (3D curved quad 9-pt GL quadrature)</td>
+            <td class="num">14</td>
+            <td class="num">143</td>
+            <td class="num">137</td>
+            <td class="num"><strong>280</strong></td>
+            <td class="num">825</td>
+            <td class="num"><span class="badge badge-blue">2.95&times; (33.9%)</span></td>
+          </tr>
+          <tr>
+            <td><strong>K2</strong></td>
+            <td><code class="inline">@k2_hollow_and_segment</code> (transom hollow + 3D wake transform)</td>
+            <td class="num">21</td>
+            <td class="num">197</td>
+            <td class="num">287</td>
+            <td class="num"><strong>484</strong></td>
+            <td class="num">1,275</td>
+            <td class="num"><span class="badge badge-blue">2.63&times; (38.0%)</span></td>
+          </tr>
+          <tr>
+            <td><strong>K3</strong></td>
+            <td><code class="inline">@k3_kochin_spectrum</code> (parallel body + wake spectrum kernel)</td>
+            <td class="num">32</td>
+            <td class="num">403</td>
+            <td class="num">415</td>
+            <td class="num"><strong>818</strong></td>
+            <td class="num">2,866</td>
+            <td class="num"><span class="badge badge-blue">3.50&times; (28.5%)</span></td>
+          </tr>
+          <tr>
+            <td><strong>K4</strong></td>
+            <td><code class="inline">@k4_wave_resistance</code> (Havelock wave-making resistance R<sub>W</sub>)</td>
+            <td class="num">41</td>
+            <td class="num">677</td>
+            <td class="num">209</td>
+            <td class="num"><strong>886</strong></td>
+            <td class="num">4,555</td>
+            <td class="num"><span class="badge badge-fast">5.14&times; (19.5%)</span></td>
+          </tr>
+          <tr class="highlight-row">
+            <td><strong>K5</strong></td>
+            <td><code class="inline">@k5_kelvin_wake</code> (parallel 2D Kelvin free-surface wake field)</td>
+            <td class="num">46</td>
+            <td class="num">712</td>
+            <td class="num">299</td>
+            <td class="num"><strong>1,011</strong></td>
+            <td class="num">5,058</td>
+            <td class="num"><span class="badge badge-fast">5.00&times; (20.0%)</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout">
+      <strong>Notice Milestone K4 (+68 net lexemes for +1,689 expanded primitives):</strong> When <code class="inline">@k4_wave_resistance</code>
+      was revealed, entrypoint lexemes actually <em>dropped</em> from 415 to 209 because the agent factored the entire 3D panel+wake
+      Fourier&ndash;Laplace evaluator into <code class="inline">kochin_mode</code> (<code class="inline">NetSaved = +206</code>), shrinking
+      <code class="inline">@k3_kochin_spectrum</code> to just <strong>8 lexemes</strong>.
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 5: SIDE-BY-SIDE SOURCE CODE EXAMPLES                          -->
+  <!-- ===================================================================== -->
+  <section id="code-examples">
+    <h2>5. Side-by-Side Source Code Examples &amp; Architectural Insights</h2>
+
+    <!-- EXAMPLE 1: K1 -->
+    <h3>Example A &mdash; 3D Curved Quad 3&times;3 Gauss&ndash;Legendre Quadrature (<code class="inline">k1</code>: 11.7&times; Single-Core Speedup)</h3>
+    <p>
+      Why did Goya&rsquo;s single-core C99 code evaluate 256 curved 3D quadrilateral panels in <strong>7.9 &mu;s</strong> compared to
+      Chine&rsquo;s <strong>92.7 &mu;s</strong> in optimized Swift (<code class="inline">-O</code>)? Aside from eliminating heap-allocated
+      nested arrays (<code class="inline">[[Vec3]]</code>), <strong>MDL lexeme pressure caused the agent to invent a better algorithm</strong>:
+      instead of evaluating four bilinear shape functions <code class="inline">n0..n3</code> and eight tangent derivatives at every Gauss point
+      (12 vector scales + 9 vector adds per point), the agent transformed the 4 quad corners once via a <strong>2D Walsh&ndash;Hadamard basis</strong>
+      (<code class="inline">v3_sum_diff</code> + <code class="inline">pair_map</code>), reducing each of the 9 Gauss points to four register
+      fused multiply-adds (<code class="inline">v3_fma2</code>).
+    </p>
+    <div class="code-compare">
+      <div class="code-pane">
+        <div class="code-head">
+          <span class="lang-tag">Chine &middot; Swift (Kochin.swift)</span>
+          <span class="meta-tag amber">55 lines &middot; 92.7 &mu;s (CPU)</span>
+        </div>
+        <pre class="code-body"><span class="hl-cmt">// Chine: Sources/ChineKernels/Kochin.swift (quadGauss3x3, 55 lines)</span>
+<span class="hl-kw">public</span> <span class="hl-kw">func</span> quadGauss3x3(_ vertices: [<span class="hl-prim">Quad</span>]) -&gt; (pts: [[<span class="hl-prim">Vec3</span>]], weights: [[<span class="hl-prim">Double</span>]]) {
+    <span class="hl-kw">let</span> sqrt35 = <span class="hl-prim">Foundation</span>.sqrt(<span class="hl-num">3.0</span> / <span class="hl-num">5.0</span>)
+    <span class="hl-kw">let</span> g1d = [-sqrt35, <span class="hl-num">0.0</span>, sqrt35], w1d = [<span class="hl-num">5.0</span> / <span class="hl-num">9.0</span>, <span class="hl-num">8.0</span> / <span class="hl-num">9.0</span>, <span class="hl-num">5.0</span> / <span class="hl-num">9.0</span>]
+    <span class="hl-kw">var</span> xis: [<span class="hl-prim">Double</span>] = [], etas: [<span class="hl-prim">Double</span>] = [], w2d: [<span class="hl-prim">Double</span>] = []
+    <span class="hl-kw">for</span> i <span class="hl-kw">in</span> <span class="hl-num">0</span>..&lt;<span class="hl-num">3</span> {
+        <span class="hl-kw">for</span> j <span class="hl-kw">in</span> <span class="hl-num">0</span>..&lt;<span class="hl-num">3</span> {
+            xis.append(g1d[i]); etas.append(g1d[j]); w2d.append(w1d[i] * w1d[j])
+        }
+    }
+    <span class="hl-kw">let</span> n = vertices.count
+    <span class="hl-kw">var</span> ptsOut = Array(repeating: Array(repeating: <span class="hl-prim">Vec3</span>.zero, count: <span class="hl-num">9</span>), count: n)
+    <span class="hl-kw">var</span> wOut = Array(repeating: [<span class="hl-prim">Double</span>](repeating: <span class="hl-num">0.0</span>, count: <span class="hl-num">9</span>), count: n)
+
+    <span class="hl-kw">for</span> p <span class="hl-kw">in</span> <span class="hl-num">0</span>..&lt;n {
+        <span class="hl-kw">let</span> q = vertices[p]
+        <span class="hl-kw">var</span> rawW = [<span class="hl-prim">Double</span>](repeating: <span class="hl-num">0.0</span>, count: <span class="hl-num">9</span>)
+        <span class="hl-kw">var</span> sumW = <span class="hl-num">0.0</span>
+        <span class="hl-kw">for</span> g <span class="hl-kw">in</span> <span class="hl-num">0</span>..&lt;<span class="hl-num">9</span> {
+            <span class="hl-kw">let</span> xi = xis[g], eta = etas[g]
+            <span class="hl-kw">let</span> n0 = <span class="hl-num">0.25</span> * (<span class="hl-num">1.0</span> - xi) * (<span class="hl-num">1.0</span> - eta)
+            <span class="hl-kw">let</span> n1 = <span class="hl-num">0.25</span> * (<span class="hl-num">1.0</span> + xi) * (<span class="hl-num">1.0</span> - eta)
+            <span class="hl-kw">let</span> n2 = <span class="hl-num">0.25</span> * (<span class="hl-num">1.0</span> + xi) * (<span class="hl-num">1.0</span> + eta)
+            <span class="hl-kw">let</span> n3 = <span class="hl-num">0.25</span> * (<span class="hl-num">1.0</span> - xi) * (<span class="hl-num">1.0</span> + eta)
+            ptsOut[p][g] = n0 * q.p0 + n1 * q.p1 + n2 * q.p2 + n3 * q.p3
+
+            <span class="hl-kw">let</span> dXi  = <span class="hl-num">-0.25</span>*(<span class="hl-num">1.0</span> - eta)*q.p0 + <span class="hl-num">0.25</span>*(<span class="hl-num">1.0</span> - eta)*q.p1
+                      + <span class="hl-num">0.25</span>*(<span class="hl-num">1.0</span> + eta)*q.p2 - <span class="hl-num">0.25</span>*(<span class="hl-num">1.0</span> + eta)*q.p3
+            <span class="hl-kw">let</span> dEta = <span class="hl-num">-0.25</span>*(<span class="hl-num">1.0</span> - xi)*q.p0  - <span class="hl-num">0.25</span>*(<span class="hl-num">1.0</span> + xi)*q.p1
+                      + <span class="hl-num">0.25</span>*(<span class="hl-num">1.0</span> + xi)*q.p2  + <span class="hl-num">0.25</span>*(<span class="hl-num">1.0</span> - xi)*q.p3
+            <span class="hl-kw">let</span> jac = <span class="hl-prim">Foundation</span>.sqrt(dXi.cross(dEta).normSq + <span class="hl-num">1e-32</span>)
+            <span class="hl-kw">let</span> rw = jac * w2d[g]
+            rawW[g] = rw; sumW += rw
+        }
+        <span class="hl-kw">let</span> invSum = <span class="hl-num">1.0</span> / max(sumW, <span class="hl-num">1e-24</span>)
+        <span class="hl-kw">for</span> g <span class="hl-kw">in</span> <span class="hl-num">0</span>..&lt;<span class="hl-num">9</span> { wOut[p][g] = rawW[g] * invSum }
+    }
+    <span class="hl-kw">return</span> (ptsOut, wOut)
+}</pre>
+      </div>
+      <div class="code-pane">
+        <div class="code-head">
+          <span class="lang-tag">Goya &middot; Concatenative SOACs (kochin.goya)</span>
+          <span class="meta-tag emerald">103 lexemes &middot; 7.9 &mu;s C99 / 5.3 &mu;s Metal</span>
+        </div>
+        <pre class="code-body"><span class="hl-cmt"># Goya: goya_kochin/kochin.goya (@k1_quad_gauss9 + 3D basis combinators)</span>
+<span class="hl-kw">:</span> <span class="hl-def">pair_map</span>      <span class="hl-word">unpaird</span> <span class="hl-prim">dup</span> <span class="hl-word">swapd</span> <span class="hl-prim">i</span> <span class="hl-brk">[</span> <span class="hl-prim">i</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">pair_with</span>     <span class="hl-prim">curry</span> <span class="hl-word">pair_map</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_add</span>        <span class="hl-word">unpair2</span> <span class="hl-word">c_add</span> <span class="hl-brk">[</span> <span class="hl-prim">+</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_scale</span>      <span class="hl-word">unpaird</span> <span class="hl-prim">dup</span> <span class="hl-word">swapd</span> <span class="hl-word">c_scale</span> <span class="hl-word">muld</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_fma2</span>       <span class="hl-brk">[</span> <span class="hl-word">unpaird</span> <span class="hl-word">v3_scale</span> <span class="hl-word">v3_add</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_sum_diff</span>   <span class="hl-prim">unpair</span> <span class="hl-word">dup2</span> <span class="hl-word">v3_add</span> <span class="hl-word">-rot</span> <span class="hl-prim">swap</span> <span class="hl-num">-1.0</span> <span class="hl-word">v3_scale</span> <span class="hl-word">v3_add</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_det_yz</span>     <span class="hl-brk">[</span> <span class="hl-word">snd</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">snd</span> <span class="hl-word">unpair2</span> <span class="hl-word">-rot</span> <span class="hl-prim">*</span> <span class="hl-word">muld</span> <span class="hl-prim">-</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_cross_step</span> <span class="hl-word">dup2</span> <span class="hl-word">v3_det_yz</span> <span class="hl-word">-rot</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-word">swapd</span> <span class="hl-word">rpair</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">unpack3</span> <span class="hl-word">swapd</span> <span class="hl-word">rpair</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+
+<span class="hl-cmt"># 2D Walsh-Hadamard bilinear basis per quad -&gt; 4 paired v3_fma2 ops per Gauss point!</span>
+<span class="hl-entry">@k1_quad_gauss9</span>
+  <span class="hl-prim">pair</span> <span class="hl-brk">[</span>
+    <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-word">paird</span> <span class="hl-prim">unpair</span> <span class="hl-word">rpair</span> <span class="hl-prim">pair</span> <span class="hl-brk">[</span> <span class="hl-word">v3_sum_diff</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span>
+        <span class="hl-prim">unpair</span> <span class="hl-word">unpair2</span> <span class="hl-prim">pair</span> <span class="hl-word">paird</span> <span class="hl-prim">pair</span>
+        <span class="hl-brk">[</span> <span class="hl-word">v3_sum_diff</span> <span class="hl-brk">[</span> <span class="hl-num">0.25</span> <span class="hl-word">v3_scale</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-brk">]</span> <span class="hl-word">dip_swap</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span>
+    <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-word">-rot</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">dup</span> <span class="hl-brk">[</span> <span class="hl-word">snd</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-word">-rot</span> <span class="hl-prim">swap</span> <span class="hl-word">v3_fma2</span>
+        <span class="hl-prim">dup</span> <span class="hl-word">snd</span> <span class="hl-brk">[</span> <span class="hl-word">rpair</span> <span class="hl-prim">swap</span> <span class="hl-word">v3_fma2</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">unpaird</span>
+        <span class="hl-word">v3_cross_step</span> <span class="hl-word">v3_cross_step</span> <span class="hl-word">v3_det_yz</span> <span class="hl-word">sum_sq2</span> <span class="hl-prim">swap</span> <span class="hl-word">sq</span> <span class="hl-prim">+</span> <span class="hl-num">1e-30</span> <span class="hl-prim">+</span> <span class="hl-prim">sqrt</span>
+        <span class="hl-word">rot</span> <span class="hl-prim">*</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-word">curry_map</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span>
+    <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-num">0.0</span> <span class="hl-brk">[</span> <span class="hl-word">snd</span> <span class="hl-prim">+</span> <span class="hl-brk">]</span> <span class="hl-prim">reduce</span> <span class="hl-num">1e-20</span> <span class="hl-word">max</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">rpair</span>
+    <span class="hl-brk">[</span> <span class="hl-word">unpair2</span> <span class="hl-prim">/</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3d</span> <span class="hl-prim">-</span> <span class="hl-num">0.0</span> <span class="hl-word">dup2</span> <span class="hl-prim">&lt;</span> <span class="hl-word">-rot</span> <span class="hl-prim">select</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-word">pack3</span> <span class="hl-brk">]</span> <span class="hl-word">curry_map</span>
+  <span class="hl-brk">]</span> <span class="hl-word">curry_map</span> <span class="hl-kw">;</span></pre>
+      </div>
+    </div>
+
+    <!-- EXAMPLE 2: K2 -->
+    <h3>Example B &mdash; Transom Hollow &amp; Removable-Singularity 3D Wake-Segment Transform (<code class="inline">k2</code>)</h3>
+    <p>
+      A lifting hydrofoil&rsquo;s trailing-edge wake sheet contributes a singular Fourier&ndash;Laplace segment integral
+      <code class="inline">(exp(w_B) - exp(w_A)) / (w_B - w_A)</code> that must smoothly switch to a midpoint Taylor expansion
+      when <code class="inline">|w_B - w_A|&sup2; &lt; 10&#8315;&#8308;</code>, evaluated at both starboard/port conjugate wave angles
+      (<code class="inline">sign = +1</code> and <code class="inline">sign = &minus;1</code>). Where Swift calls
+      <code class="inline">segmentPhaseTransform</code> twice with named scalar coordinates, Goya lifts complex arithmetic onto
+      nested register pairs (<code class="inline">cis</code>, <code class="inline">c_exp</code>, <code class="inline">c_mul</code>)
+      and maps simultaneously across <code class="inline">1.0 -1.0 pair</code> via <code class="inline">pair_with</code>.
+    </p>
+    <div class="code-compare">
+      <div class="code-pane">
+        <div class="code-head">
+          <span class="lang-tag">Chine &middot; Swift (Kochin.swift)</span>
+          <span class="meta-tag amber">43 lines &middot; Imperative branches</span>
+        </div>
+        <pre class="code-body"><span class="hl-cmt">// Chine: Sources/ChineKernels/Kochin.swift (hollowTransfer &amp; segmentPhaseTransform)</span>
+<span class="hl-kw">public</span> <span class="hl-kw">func</span> hollowTransfer(kx: <span class="hl-prim">Double</span>, hollowLength: <span class="hl-prim">Double</span>) -&gt; (amp: <span class="hl-prim">Double</span>, phaseShift: <span class="hl-prim">Double</span>) {
+    <span class="hl-kw">let</span> beta = <span class="hl-num">0.5</span> * kx * hollowLength
+    <span class="hl-kw">let</span> amp: <span class="hl-prim">Double</span>
+    <span class="hl-kw">if</span> abs(beta) &lt; <span class="hl-num">1e-3</span> {
+        <span class="hl-kw">let</span> b2 = beta * beta
+        amp = <span class="hl-num">1.0</span> - <span class="hl-num">0.1</span> * b2 + (b2 * b2) / <span class="hl-num">280.0</span>
+    } <span class="hl-kw">else</span> {
+        amp = <span class="hl-num">3.0</span> * (<span class="hl-prim">Foundation</span>.sin(beta) - beta * <span class="hl-prim">Foundation</span>.cos(beta)) / (beta * beta * beta)
+    }
+    <span class="hl-kw">return</span> (amp, -beta)
+}
+
+<span class="hl-kw">public</span> <span class="hl-kw">func</span> segmentPhaseTransform(
+    xa: <span class="hl-prim">Double</span>, ya: <span class="hl-prim">Double</span>, za: <span class="hl-prim">Double</span>, xb: <span class="hl-prim">Double</span>, yb: <span class="hl-prim">Double</span>, zb: <span class="hl-prim">Double</span>,
+    kx: <span class="hl-prim">Double</span>, ky: <span class="hl-prim">Double</span>, kappa: <span class="hl-prim">Double</span>, sign: <span class="hl-prim">Double</span>
+) -&gt; (re: <span class="hl-prim">Double</span>, im: <span class="hl-prim">Double</span>) {
+    <span class="hl-kw">let</span> reA = za * kappa, reB = zb * kappa, dRe = reB - reA
+    <span class="hl-kw">let</span> imA = -(xa * kx + sign * ya * ky), imB = -(xb * kx + sign * yb * ky), dIm = imB - imA
+    <span class="hl-kw">let</span> mag2 = dRe * dRe + dIm * dIm
+    <span class="hl-kw">if</span> mag2 &lt; <span class="hl-num">1e-8</span> {
+        <span class="hl-kw">let</span> expMid = <span class="hl-prim">Foundation</span>.exp(<span class="hl-num">0.5</span> * (reA + reB)), imMid = <span class="hl-num">0.5</span> * (imA + imB)
+        <span class="hl-kw">return</span> (expMid * <span class="hl-prim">Foundation</span>.cos(imMid), expMid * <span class="hl-prim">Foundation</span>.sin(imMid))
+    }
+    <span class="hl-kw">let</span> expA = <span class="hl-prim">Foundation</span>.exp(reA), expB = <span class="hl-prim">Foundation</span>.exp(reB)
+    <span class="hl-kw">let</span> numRe = expB * <span class="hl-prim">Foundation</span>.cos(imB) - expA * <span class="hl-prim">Foundation</span>.cos(imA)
+    <span class="hl-kw">let</span> numIm = expB * <span class="hl-prim">Foundation</span>.sin(imB) - expA * <span class="hl-prim">Foundation</span>.sin(imA)
+    <span class="hl-kw">return</span> ((numRe * dRe + numIm * dIm) / mag2, (numIm * dRe - numRe * dIm) / mag2)
+}</pre>
+      </div>
+      <div class="code-pane">
+        <div class="code-head">
+          <span class="lang-tag">Goya &middot; Point-Free Complex Pairs (kochin.goya)</span>
+          <span class="meta-tag emerald">Branchless tuple select &middot; Simultaneous &plusmn;sign</span>
+        </div>
+        <pre class="code-body"><span class="hl-cmt"># Goya: goya_kochin/kochin.goya (point-free complex phasors &amp; simultaneous ±sign pair_with)</span>
+<span class="hl-kw">:</span> <span class="hl-def">cis</span>        <span class="hl-prim">dup</span> <span class="hl-prim">cos</span> <span class="hl-prim">swap</span> <span class="hl-prim">sin</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">c_exp</span>      <span class="hl-brk">[</span> <span class="hl-prim">exp</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-word">cis</span> <span class="hl-prim">swap</span> <span class="hl-word">c_scale</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">c_mul</span>      <span class="hl-word">dup2</span> <span class="hl-word">unpair2</span> <span class="hl-prim">*</span> <span class="hl-word">muld</span> <span class="hl-prim">-</span> <span class="hl-word">-rot</span> <span class="hl-word">unpair2</span> <span class="hl-word">-rot</span> <span class="hl-prim">*</span> <span class="hl-word">muld</span> <span class="hl-prim">+</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">pair_diff</span>  <span class="hl-prim">unpair</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-prim">-</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-kw">;</span>
+
+<span class="hl-kw">:</span> <span class="hl-def">hollow_transfer</span>
+  <span class="hl-prim">*</span> <span class="hl-num">0.5</span> <span class="hl-prim">*</span> <span class="hl-prim">dup</span> <span class="hl-num">-1.0</span> <span class="hl-prim">*</span> <span class="hl-prim">swap</span> <span class="hl-prim">dup</span> <span class="hl-word">sq</span> <span class="hl-prim">dup</span> <span class="hl-num">0.04</span> <span class="hl-prim">&lt;</span> <span class="hl-prim">swap</span>
+  <span class="hl-prim">dup</span> <span class="hl-num">-1.0</span> <span class="hl-num">15120.0</span> <span class="hl-prim">/</span> <span class="hl-prim">*</span> <span class="hl-num">1.0</span> <span class="hl-num">280.0</span> <span class="hl-prim">/</span> <span class="hl-prim">+</span> <span class="hl-word">over</span> <span class="hl-prim">*</span> <span class="hl-num">-0.1</span> <span class="hl-prim">+</span> <span class="hl-prim">*</span> <span class="hl-num">1.0</span> <span class="hl-prim">+</span> <span class="hl-word">swapd</span>
+  <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-prim">dup</span> <span class="hl-word">cis</span> <span class="hl-prim">unpair</span> <span class="hl-word">-rot</span> <span class="hl-prim">*</span> <span class="hl-prim">-</span> <span class="hl-num">3.0</span> <span class="hl-prim">*</span> <span class="hl-prim">swap</span> <span class="hl-prim">dup</span> <span class="hl-word">sq</span> <span class="hl-prim">*</span> <span class="hl-brk">[</span> <span class="hl-word">over</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-num">1.0</span> <span class="hl-prim">swap</span> <span class="hl-prim">select</span> <span class="hl-prim">/</span> <span class="hl-brk">]</span>
+  <span class="hl-word">dip_swap</span> <span class="hl-prim">select</span> <span class="hl-word">rpair</span> <span class="hl-kw">;</span>
+
+<span class="hl-kw">:</span> <span class="hl-def">seg_phase</span>
+  <span class="hl-word">paird</span> <span class="hl-brk">[</span> <span class="hl-word">unpair2</span> <span class="hl-word">unpair2</span> <span class="hl-prim">*</span> <span class="hl-word">muld</span> <span class="hl-prim">pair</span> <span class="hl-word">muld</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span>
+  <span class="hl-num">1.0</span> <span class="hl-num">-1.0</span> <span class="hl-prim">pair</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span>
+    <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3d</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-prim">*</span> <span class="hl-prim">+</span> <span class="hl-num">-1.0</span> <span class="hl-prim">*</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">rpair</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span>
+    <span class="hl-prim">dup</span> <span class="hl-word">pair_diff</span> <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-prim">unpair</span> <span class="hl-word">c_add</span> <span class="hl-num">0.5</span> <span class="hl-word">c_scale</span> <span class="hl-word">c_exp</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-word">c_exp</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-word">pair_diff</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span>
+    <span class="hl-prim">dup</span> <span class="hl-brk">[</span> <span class="hl-prim">unpair</span> <span class="hl-num">-1.0</span> <span class="hl-prim">*</span> <span class="hl-prim">pair</span> <span class="hl-word">c_mul</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">unpair</span> <span class="hl-word">sum_sq2</span>
+    <span class="hl-prim">dup</span> <span class="hl-num">0.0001</span> <span class="hl-prim">&lt;</span> <span class="hl-prim">dup</span> <span class="hl-word">rot</span> <span class="hl-num">1.0</span> <span class="hl-prim">swap</span> <span class="hl-prim">select</span> <span class="hl-word">swapd</span> <span class="hl-brk">[</span> <span class="hl-prim">/</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-word">swapd</span> <span class="hl-prim">select</span>
+  <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-kw">;</span>
+
+<span class="hl-entry">@k2_hollow_and_segment</span>  <span class="hl-word">over</span> <span class="hl-prim">unpair</span> <span class="hl-prim">drop</span> <span class="hl-prim">swap</span> <span class="hl-word">hollow_transfer</span> <span class="hl-brk">[</span> <span class="hl-word">seg_phase</span> <span class="hl-brk">]</span> <span class="hl-word">dip_swap</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span></pre>
+      </div>
+    </div>
+
+    <!-- EXAMPLE 3: K3 (3-WAY TABBED / SIDE-BY-SIDE) -->
+    <h3>Example C &mdash; 3D Body + Lifting-Wake Kochin Spectrum (<code class="inline">k3</code>: 3.08&times; Faster Than Chine MLX-Metal)</h3>
+    <p>
+      In <code class="inline">Chine</code>, <code class="inline">kochinSpectrumHybrid</code> only ported body panels to an
+      <code class="inline">MLXFast.metalKernel</code> string, allocating 5 <code class="inline">MLXArray</code> tensors per call,
+      copying 4 output arrays back to Swift, and falling back to CPU <code class="inline">DispatchQueue.concurrentPerform</code>
+      for the 32 lifting-foil wake segments (<strong>3.64 ms</strong>). In <code class="inline">Goya</code>, the 8-lexeme
+      <code class="inline">@k3_kochin_spectrum</code> compiles <em>both</em> the 2,304 body-panel GL nodes and all 32 lifting wakes
+      into a <strong>single zero-allocation 282-line Apple Metal compute kernel</strong> running in <strong>1.18 ms</strong>.
+    </p>
+
+    <div class="tab-bar" data-tab-group="k3">
+      <button class="tab-btn active" onclick="switchTab('k3', 'compare', this)">Side-by-Side: Chine MLX vs. Goya</button>
+      <button class="tab-btn" onclick="switchTab('k3', 'metal', this)">Compiled Output: generated_k3_kochin.metal (282 lines)</button>
+    </div>
+
+    <div class="tab-panel active" data-tab-panel="k3:compare">
+      <div class="code-compare">
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Chine &middot; Swift + Embedded MSL (MetalPanelKernels.swift)</span>
+            <span class="meta-tag amber">230 lines &middot; 3.64 ms (GPU panels + CPU wakes)</span>
+          </div>
+          <pre class="code-body"><span class="hl-cmt">// Chine: Sources/ChineKernels/MetalPanelKernels.swift (Hybrid MLX GPU panels + CPU GCD wakes)</span>
+<span class="hl-kw">lazy</span> <span class="hl-kw">var</span> kochinPanelKernel = <span class="hl-prim">MLXFast</span>.metalKernel(
+    name: <span class="hl-str">&quot;hp_kochin_gl9&quot;</span>,
+    inputNames: [<span class="hl-str">&quot;sigmaNodes&quot;</span>, <span class="hl-str">&quot;panelVecs&quot;</span>, <span class="hl-str">&quot;quadData&quot;</span>, <span class="hl-str">&quot;iParams&quot;</span>, <span class="hl-str">&quot;fParams&quot;</span>],
+    outputNames: [<span class="hl-str">&quot;bpReOut&quot;</span>, <span class="hl-str">&quot;bpImOut&quot;</span>, <span class="hl-str">&quot;bmReOut&quot;</span>, <span class="hl-str">&quot;bmImOut&quot;</span>],
+    source: <span class="hl-str">&quot;&quot;</span><span class="hl-str">&quot;
+        uint m = thread_position_in_grid.x;
+        if ((int)m &gt;= iParams[0]) return;
+        float sig = sigmaNodes[m], nu = fParams[0], kappa = nu + sig * sig;
+        float kx = sqrt(nu * kappa), ky = sig * sqrt(kappa);
+        // ... 75 lines of embedded MSL string for body panels ONLY ...
+        bpReOut[m] = accPRe; bpImOut[m] = accPIm; bmReOut[m] = accMRe; bmImOut[m] = accMIm;
+    &quot;</span><span class="hl-str">&quot;&quot;</span>
+)
+
+<span class="hl-cmt">// Host dispatch: allocate 5 MLXArrays -&gt; GPU body panels -&gt; copy 4 arrays to CPU -&gt; GCD wake loop</span>
+(bpReF, bpImF, bmReF, bmImF) = <span class="hl-prim">Device</span>.withDefaultDevice(.gpu) {
+    <span class="hl-kw">let</span> outs = holder.kochinPanelKernel(
+        [<span class="hl-prim">MLXArray</span>(sigF32, [mCount]), <span class="hl-prim">MLXArray</span>(panelVecs, [nB, <span class="hl-num">6</span>]),
+         <span class="hl-prim">MLXArray</span>(quadData, [nB, <span class="hl-num">36</span>]), <span class="hl-prim">MLXArray</span>(iParams, [<span class="hl-num">2</span>]), <span class="hl-prim">MLXArray</span>(fParams, [<span class="hl-num">3</span>])],
+        grid: (gridX, <span class="hl-num">1</span>, <span class="hl-num">1</span>), threadGroup: (<span class="hl-num">64</span>, <span class="hl-num">1</span>, <span class="hl-num">1</span>),
+        outputShapes: [[mCount], [mCount], [mCount], [mCount]],
+        outputDTypes: [.float32, .float32, .float32, .float32]
+    )
+    eval(outs)
+    <span class="hl-kw">return</span> (outs[<span class="hl-num">0</span>].asArray(<span class="hl-prim">Float</span>.<span class="hl-kw">self</span>), outs[<span class="hl-num">1</span>].asArray(<span class="hl-prim">Float</span>.<span class="hl-kw">self</span>),
+            outs[<span class="hl-num">2</span>].asArray(<span class="hl-prim">Float</span>.<span class="hl-kw">self</span>), outs[<span class="hl-num">3</span>].asArray(<span class="hl-prim">Float</span>.<span class="hl-kw">self</span>))
+}
+<span class="hl-cmt">// Lifting-foil wake segments fall back to 8-core CPU DispatchQueue.concurrentPerform:</span>
+<span class="hl-kw">if</span> nw &gt; <span class="hl-num">0</span> {
+    <span class="hl-prim">DispatchQueue</span>.concurrentPerform(iterations: mCount) { m <span class="hl-kw">in</span>
+        <span class="hl-kw">for</span> k <span class="hl-kw">in</span> <span class="hl-num">0</span>..&lt;nw {
+            <span class="hl-kw">if</span> prep.zMaxW[k] &lt;= zCut { <span class="hl-kw">continue</span> }
+            <span class="hl-kw">let</span> wc = prep.wakeContribution(k: k, kx: kx, ky: ky, kappa: kappa, lam: lam, sTan: sTan)
+            pRePtr[m] += wc.dpRe; pImPtr[m] += wc.dpIm; mRePtr[m] += wc.dmRe; mImPtr[m] += wc.dmIm
+        }
+    }
+}</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Goya &middot; Unified Body + Wake Source (kochin.goya)</span>
+            <span class="meta-tag emerald">8-lexeme entrypoint &middot; 1.18 ms fused Metal GPU</span>
+          </div>
+          <pre class="code-body"><span class="hl-cmt"># Goya: goya_kochin/kochin.goya (BOTH 2,304 GL body nodes &amp; 32 wakes fused in one word)</span>
+<span class="hl-kw">:</span> <span class="hl-def">cp_add</span>     <span class="hl-brk">[</span> <span class="hl-word">c_add</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">sum_cp</span>     <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-num">0.0</span> <span class="hl-prim">dup</span> <span class="hl-prim">pair</span> <span class="hl-prim">dup</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">curry</span> <span class="hl-prim">reduce</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">wave_disp</span>  <span class="hl-word">over</span> <span class="hl-word">sq</span> <span class="hl-word">over</span> <span class="hl-prim">+</span> <span class="hl-prim">swap</span> <span class="hl-prim">sqrt</span> <span class="hl-word">rot</span> <span class="hl-prim">pair</span> <span class="hl-word">over</span> <span class="hl-prim">sqrt</span> <span class="hl-word">c_scale</span> <span class="hl-word">dup2</span> <span class="hl-prim">unpair</span> <span class="hl-prim">drop</span> <span class="hl-prim">/</span> <span class="hl-word">rot</span> <span class="hl-kw">;</span>
+
+<span class="hl-kw">:</span> <span class="hl-def">kochin_mode</span>
+  <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-word">swapd</span> <span class="hl-prim">unpair</span> <span class="hl-prim">swap</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">swap</span> <span class="hl-word">wave_disp</span> <span class="hl-word">swapd</span> <span class="hl-word">over</span> <span class="hl-prim">unpair</span> <span class="hl-prim">swap</span> <span class="hl-prim">/</span>
+  <span class="hl-brk">[</span> <span class="hl-word">unpaird</span> <span class="hl-word">pack3</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">rot</span> <span class="hl-prim">pair</span> <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-word">-rot</span>
+  <span class="hl-word">unpaird</span> <span class="hl-prim">dup</span> <span class="hl-prim">unpair</span> <span class="hl-prim">drop</span> <span class="hl-word">rot</span> <span class="hl-word">hollow_transfer</span> <span class="hl-word">swapd</span> <span class="hl-prim">unpair</span> <span class="hl-word">muld</span> <span class="hl-word">pack3</span> <span class="hl-word">swapd</span>
+  <span class="hl-cmt"># 1. Stream across 256 curved body panels x 9 Gauss-Legendre points in GPU registers:</span>
+  <span class="hl-brk">[</span> <span class="hl-word">unpaird</span> <span class="hl-word">swapd</span> <span class="hl-prim">unpair</span> <span class="hl-word">swapd</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-word">unpack3</span> <span class="hl-brk">[</span> <span class="hl-word">paird</span> <span class="hl-word">swapd</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span>
+    <span class="hl-prim">swap</span> <span class="hl-num">0.5</span> <span class="hl-prim">&gt;</span> <span class="hl-prim">swap</span> <span class="hl-num">1.0</span> <span class="hl-num">0.0</span> <span class="hl-prim">pair</span> <span class="hl-prim">select</span> <span class="hl-word">paird</span> <span class="hl-brk">[</span> <span class="hl-word">rot</span> <span class="hl-prim">dup</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-prim">pair</span> <span class="hl-prim">swap</span> <span class="hl-word">-rotd</span>
+    <span class="hl-prim">unpair</span> <span class="hl-prim">unpair</span> <span class="hl-word">paird</span> <span class="hl-word">rot</span> <span class="hl-prim">swap</span> <span class="hl-prim">pair</span> <span class="hl-word">rot</span> <span class="hl-prim">unpair</span> <span class="hl-word">rot</span> <span class="hl-word">unpair2</span> <span class="hl-prim">*</span> <span class="hl-word">muld</span> <span class="hl-prim">-</span>
+    <span class="hl-brk">[</span> <span class="hl-word">pmul_sum_diff</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">[</span> <span class="hl-word">rpair</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span>
+    <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-prim">unpair</span> <span class="hl-word">-rot</span> <span class="hl-word">unpair2</span> <span class="hl-word">unpair2</span> <span class="hl-word">unpaird</span> <span class="hl-word">swapd</span> <span class="hl-prim">*</span> <span class="hl-prim">dup</span> <span class="hl-num">-45.0</span> <span class="hl-prim">&gt;</span> <span class="hl-word">-rot</span> <span class="hl-prim">exp</span> <span class="hl-prim">*</span> <span class="hl-num">0.0</span> <span class="hl-prim">select</span>
+        <span class="hl-word">muld</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-prim">*</span> <span class="hl-prim">swap</span> <span class="hl-prim">-</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">[</span> <span class="hl-word">dup2</span> <span class="hl-prim">+</span> <span class="hl-word">-rot</span> <span class="hl-prim">-</span> <span class="hl-prim">pair</span> <span class="hl-num">-1.0</span> <span class="hl-word">c_scale</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span>
+        <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">cis</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">c_scale</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-word">cp_add</span> <span class="hl-brk">]</span> <span class="hl-word">sum_cp</span> <span class="hl-brk">]</span> <span class="hl-word">dip_swap</span>
+    <span class="hl-brk">[</span> <span class="hl-word">c_mul</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-word">cp_add</span> <span class="hl-brk">]</span> <span class="hl-word">sum_cp</span>
+  <span class="hl-cmt"># 2. Stream across all 32 3D lifting-wake segments in the SAME GPU thread:</span>
+  <span class="hl-prim">swap</span> <span class="hl-prim">dup</span> <span class="hl-word">snd</span> <span class="hl-word">snd</span> <span class="hl-brk">[</span>
+    <span class="hl-brk">[</span> <span class="hl-word">unpack3d</span> <span class="hl-prim">unpair</span> <span class="hl-word">swapd</span> <span class="hl-brk">[</span> <span class="hl-prim">*</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-prim">dup</span> <span class="hl-prim">unpair</span> <span class="hl-num">-1.0</span> <span class="hl-prim">swap</span> <span class="hl-word">muld</span> <span class="hl-word">pack3</span>
+      <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-word">snd</span> <span class="hl-word">snd</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">over</span> <span class="hl-word">snd</span> <span class="hl-word">snd</span> <span class="hl-word">over</span> <span class="hl-word">snd</span> <span class="hl-word">snd</span> <span class="hl-word">max</span> <span class="hl-brk">]</span> <span class="hl-word">dip_swap</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">*</span> <span class="hl-num">-45.0</span> <span class="hl-prim">&gt;</span>
+        <span class="hl-brk">[</span> <span class="hl-word">seg_phase</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">swapd</span> <span class="hl-brk">[</span> <span class="hl-word">c_mul</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-brk">[</span> <span class="hl-word">over</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">cp_add</span> <span class="hl-word">rot</span> <span class="hl-prim">select</span>
+    <span class="hl-brk">]</span> <span class="hl-prim">curry</span> <span class="hl-prim">reduce</span>
+  <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-kw">;</span>
+
+<span class="hl-cmt"># Entire 1,024-thread GPU spectrum entrypoint = 8 lexemes!</span>
+<span class="hl-entry">@k3_kochin_spectrum</span>  <span class="hl-word">pack3d</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-word">kochin_mode</span> <span class="hl-prim">unpair</span> <span class="hl-prim">drop</span> <span class="hl-brk">]</span> <span class="hl-word">curry_map</span> <span class="hl-kw">;</span></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="k3:metal">
+      <div class="code-pane" style="margin-bottom:1.75rem;">
+        <div class="code-head">
+          <span class="lang-tag">Goya Compiler Output &middot; goya_kochin/generated_k3_kochin.metal (Excerpt)</span>
+          <span class="meta-tag">0 heap/stack arrays &middot; Pure SSA registers &middot; 1,024 GPU threads</span>
+        </div>
+        <pre class="code-body"><span class="hl-kw">kernel</span> <span class="hl-kw">void</span> goya_kernel(
+    <span class="hl-kw">device</span> <span class="hl-kw">const</span> <span class="hl-kw">float</span>* in_buf [[<span class="hl-prim">buffer</span>(<span class="hl-num">0</span>)]],
+    <span class="hl-kw">device</span> <span class="hl-kw">float</span>* out_buf [[<span class="hl-prim">buffer</span>(<span class="hl-num">1</span>)]],
+    <span class="hl-kw">uint</span> gid [[<span class="hl-prim">thread_position_in_grid</span>]]
+) {
+    <span class="hl-kw">if</span> (gid &gt;= <span class="hl-num">1024</span>u) <span class="hl-kw">return</span>;
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_1 = in_buf[<span class="hl-num">10752</span>];
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_2 = in_buf[(<span class="hl-num">10752</span> + <span class="hl-num">1</span>)];
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_3 = in_buf[((<span class="hl-num">10752</span> + <span class="hl-num">1</span>) + <span class="hl-num">1</span>)];
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_4 = in_buf[(<span class="hl-num">10755</span> + (((<span class="hl-kw">int</span>)gid)) * <span class="hl-num">1</span>)];
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_5 = (v_4 * v_4);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_6 = (v_5 + v_1);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_7 = <span class="hl-prim">sqrt</span>(<span class="hl-prim">max</span>(<span class="hl-num">0.0f</span>, v_1));
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_8 = <span class="hl-prim">sqrt</span>(<span class="hl-prim">max</span>(<span class="hl-num">0.0f</span>, v_6));
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_9 = (v_4 * v_8);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_10 = (v_7 * v_8);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_11 = (v_6 / v_10);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_12 = (v_9 / v_10);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_13 = (v_10 * v_3);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_14 = (v_13 * <span class="hl-num">0.5f</span>);
+    <span class="hl-cmt">// ... [hollow_transfer SSA registers v_14 .. v_36] ...</span>
+    <span class="hl-kw">float</span> acc_37 = <span class="hl-num">0.0f</span>;
+    <span class="hl-kw">float</span> acc_38 = <span class="hl-num">0.0f</span>;
+    <span class="hl-kw">float</span> acc_39 = <span class="hl-num">0.0f</span>;
+    <span class="hl-kw">float</span> acc_40 = <span class="hl-num">0.0f</span>;
+    <span class="hl-kw">for</span> (<span class="hl-kw">int</span> ri_41 = <span class="hl-num">0</span>; ri_41 &lt; <span class="hl-num">256</span>; ri_41++) {
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_42 = in_buf[(<span class="hl-num">0</span> + (ri_41) * <span class="hl-num">41</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_43 = in_buf[((<span class="hl-num">0</span> + (ri_41) * <span class="hl-num">41</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_44 = in_buf[(((<span class="hl-num">0</span> + (ri_41) * <span class="hl-num">41</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_45 = in_buf[((((<span class="hl-num">0</span> + (ri_41) * <span class="hl-num">41</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_46 = in_buf[(((((<span class="hl-num">0</span> + (ri_41) * <span class="hl-num">41</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">bool</span> v_47 = (v_46 &gt; <span class="hl-num">0.5f</span>);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_48 = ((v_47) ? v_36 : <span class="hl-num">1.0f</span>);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_49 = ((v_47) ? v_15 : <span class="hl-num">0.0f</span>);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_50 = (v_45 * v_6);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_51 = (v_42 * v_48);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_52 = (v_51 - v_50);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_53 = (v_9 * v_44);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_54 = (v_10 * v_43);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_55 = (v_54 + v_53);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_56 = (v_54 - v_53);
+        <span class="hl-kw">float</span> acc_57 = <span class="hl-num">0.0f</span>;
+        <span class="hl-kw">float</span> acc_58 = <span class="hl-num">0.0f</span>;
+        <span class="hl-kw">float</span> acc_59 = <span class="hl-num">0.0f</span>;
+        <span class="hl-kw">float</span> acc_60 = <span class="hl-num">0.0f</span>;
+        <span class="hl-kw">for</span> (<span class="hl-kw">int</span> ri_61 = <span class="hl-num">0</span>; ri_61 &lt; <span class="hl-num">9</span>; ri_61++) {
+            <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_62 = in_buf[(((<span class="hl-num">0</span> + (ri_41) * <span class="hl-num">41</span>) + <span class="hl-num">5</span>) + (ri_61) * <span class="hl-num">4</span>)];
+            <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_63 = in_buf[((((<span class="hl-num">0</span> + (ri_41) * <span class="hl-num">41</span>) + <span class="hl-num">5</span>) + (ri_61) * <span class="hl-num">4</span>) + <span class="hl-num">1</span>)];
+            <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_64 = in_buf[(((((<span class="hl-num">0</span> + (ri_41) * <span class="hl-num">41</span>) + <span class="hl-num">5</span>) + (ri_61) * <span class="hl-num">4</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>)];
+            <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_65 = in_buf[((((((<span class="hl-num">0</span> + (ri_41) * <span class="hl-num">41</span>) + <span class="hl-num">5</span>) + (ri_61) * <span class="hl-num">4</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>)];
+            <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_66 = (v_64 * v_6);
+            <span class="hl-kw">const</span> <span class="hl-kw">bool</span> v_67 = (v_66 &gt; <span class="hl-num">-45.0f</span>);
+            <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_68 = <span class="hl-prim">exp</span>(v_66);
+            <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_69 = (v_65 * v_68);
+            <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_70 = ((v_67) ? v_69 : <span class="hl-num">0.0f</span>);
+            <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_71 = (v_63 * v_9);
+            <span class="hl-cmt">// ... [cis(-px-py) &amp; cis(-px+py) accumulated into acc_57..acc_60] ...</span>
+        }
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_90 = (v_56 * acc_60);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_91 = (v_52 * acc_59);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_92 = (v_91 - v_90);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_93 = (acc_59 * v_56);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_94 = (v_52 * acc_60);
+        <span class="hl-cmt">// ... [complex panel contribution folded into acc_37..acc_40] ...</span>
+    }
+    <span class="hl-kw">float</span> acc_106 = acc_37;
+    <span class="hl-kw">float</span> acc_107 = acc_38;
+    <span class="hl-kw">float</span> acc_108 = acc_39;
+    <span class="hl-kw">float</span> acc_109 = acc_40;
+    <span class="hl-kw">for</span> (<span class="hl-kw">int</span> ri_110 = <span class="hl-num">0</span>; ri_110 &lt; <span class="hl-num">32</span>; ri_110++) {
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_111 = in_buf[(<span class="hl-num">10496</span> + (ri_110) * <span class="hl-num">8</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_112 = in_buf[((<span class="hl-num">10496</span> + (ri_110) * <span class="hl-num">8</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_113 = in_buf[(((<span class="hl-num">10496</span> + (ri_110) * <span class="hl-num">8</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_114 = in_buf[((<span class="hl-num">10496</span> + (ri_110) * <span class="hl-num">8</span>) + <span class="hl-num">3</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_115 = in_buf[(((<span class="hl-num">10496</span> + (ri_110) * <span class="hl-num">8</span>) + <span class="hl-num">3</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_116 = in_buf[((((<span class="hl-num">10496</span> + (ri_110) * <span class="hl-num">8</span>) + <span class="hl-num">3</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_117 = in_buf[(((<span class="hl-num">10496</span> + (ri_110) * <span class="hl-num">8</span>) + <span class="hl-num">3</span>) + <span class="hl-num">3</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_118 = in_buf[((((<span class="hl-num">10496</span> + (ri_110) * <span class="hl-num">8</span>) + <span class="hl-num">3</span>) + <span class="hl-num">3</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_119 = (v_118 * v_11);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_120 = (v_117 * v_12);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_121 = (v_120 * <span class="hl-num">-1.0f</span>);
+        <span class="hl-kw">const</span> <span class="hl-kw">bool</span> v_122 = (v_113 &gt; v_116);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_123 = ((v_122) ? v_113 : v_116);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_124 = (v_123 * v_6);
+        <span class="hl-kw">const</span> <span class="hl-kw">bool</span> v_125 = (v_124 &gt; <span class="hl-num">-45.0f</span>);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_126 = (v_116 * v_6);
+        <span class="hl-cmt">// ... [3D wake segment Fourier-Laplace transform folded into acc_106..acc_109] ...</span>
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_238 = ((v_125) ? v_237 : acc_106);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_239 = ((v_125) ? v_236 : acc_107);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_240 = ((v_125) ? v_235 : acc_108);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_241 = ((v_125) ? v_234 : acc_109);
+        acc_106 = v_238;
+        acc_107 = v_239;
+        acc_108 = v_240;
+        acc_109 = v_241;
+    }
+    out_buf[(((<span class="hl-kw">int</span>)gid) * <span class="hl-num">4</span>)] = acc_106;
+    out_buf[((((<span class="hl-kw">int</span>)gid) * <span class="hl-num">4</span>) + <span class="hl-num">1</span>)] = acc_107;
+    out_buf[((((<span class="hl-kw">int</span>)gid) * <span class="hl-num">4</span>) + <span class="hl-num">2</span>)] = acc_108;
+    out_buf[(((((<span class="hl-kw">int</span>)gid) * <span class="hl-num">4</span>) + <span class="hl-num">2</span>) + <span class="hl-num">1</span>)] = acc_109;
+}</pre>
+      </div>
+    </div>
+
+    <!-- EXAMPLE 4: K5 -->
+    <h3>Example D &mdash; 2D Kelvin Ship-Wake Field &amp; Target-Aware Pull-Array Fusion (<code class="inline">k5</code>: 25.2&times; Faster)</h3>
+    <p>
+      In <code class="inline">@k5_kelvin_wake</code>, the program zips <code class="inline">spectrum</code> and
+      <code class="inline">sigma_weights</code> through <code class="inline">wave_disp</code> and <code class="inline">sym_fold</code>
+      before mapping across the 4,096 <code class="inline">xy_points</code>. When compiling to <strong>C99 (<code class="inline">TargetC</code>)</strong>,
+      Goya materializes that 1,024-mode table once in L1 cache outside the 4,096-point loop (hoisting 1,024 <code class="inline">sqrt</code>/<code class="inline">exp</code>
+      calls). When compiling to <strong>Apple Metal (<code class="inline">TargetMetal</code>)</strong>, materializing 6,144 floats inside
+      every GPU thread would spill 24 KB/thread to DRAM (3.42 ms); Goya&rsquo;s target-aware pull-array rule keeps curried arrays
+      <code class="inline">&gt; 64</code> floats lazy on GPU, fusing mode dispersion directly into the per-point register reduction loop
+      and cutting GPU execution to <strong>0.609 ms</strong> (<strong>6.89 billion complex wave-phasors/sec</strong>).
+    </p>
+
+    <div class="tab-bar" data-tab-group="k5">
+      <button class="tab-btn active" onclick="switchTab('k5', 'compare', this)">Side-by-Side: Chine GCD vs. Goya</button>
+      <button class="tab-btn" onclick="switchTab('k5', 'metal', this)">Compiled Output: generated_k5_kelvin.metal (103 lines)</button>
+      <button class="tab-btn" onclick="switchTab('k5', 'hydro', this)">Bonus: Goya Zero-Copy Views in 2-DOF Hydrostatics</button>
+    </div>
+
+    <div class="tab-panel active" data-tab-panel="k5:compare">
+      <div class="code-compare">
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Chine &middot; 8-Core GCD CPU (Kochin.swift)</span>
+            <span class="meta-tag amber">15.31 ms &middot; 268k field pts/sec</span>
+          </div>
+          <pre class="code-body"><span class="hl-cmt">// Chine: Sources/ChineKernels/Kochin.swift (computeFreeSurfaceElevation, CPU 8-core GCD)</span>
+<span class="hl-kw">let</span> pref = -gravity / (<span class="hl-prim">Double</span>.pi * velocity * velocity * velocity * sqrtNu)
+<span class="hl-kw">var</span> zetaOut = [<span class="hl-prim">Double</span>](repeating: <span class="hl-num">0.0</span>, count: nPts)
+
+zetaOut.withUnsafeMutableBufferPointer { zBuf <span class="hl-kw">in</span>
+    <span class="hl-kw">let</span> zPtr = zBuf.baseAddress!
+    <span class="hl-prim">DispatchQueue</span>.concurrentPerform(iterations: nPts) { idx <span class="hl-kw">in</span>
+        <span class="hl-kw">let</span> x = xPts[idx], y = yPts[idx]
+        <span class="hl-kw">let</span> env = <span class="hl-num">0.5</span> * (<span class="hl-num">1.0</span> + <span class="hl-prim">Foundation</span>.tanh((x - xSrcMean) / <span class="hl-num">0.5</span>))
+        <span class="hl-kw">var</span> sum = <span class="hl-num">0.0</span>
+        <span class="hl-kw">for</span> m <span class="hl-kw">in</span> <span class="hl-num">0</span>..&lt;mCount {
+            <span class="hl-kw">let</span> px = x * kxs[m], py = y * kys[m]
+            <span class="hl-kw">let</span> pPlus = px + py, pMinus = px - py
+            <span class="hl-kw">let</span> tPlus  = -(bpRe[m] * <span class="hl-prim">Foundation</span>.sin(pPlus)  + bpIm[m] * <span class="hl-prim">Foundation</span>.cos(pPlus))
+            <span class="hl-kw">let</span> tMinus = -(bmRe[m] * <span class="hl-prim">Foundation</span>.sin(pMinus) + bmIm[m] * <span class="hl-prim">Foundation</span>.cos(pMinus))
+            sum += <span class="hl-num">0.5</span> * (tPlus + tMinus) * lams[m] * weights[m]
+        }
+        zPtr[idx] = env * pref * sum
+    }
+}</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Goya &middot; Pull-Array GPU Kernel (kochin.goya)</span>
+            <span class="meta-tag emerald">118 lexemes &middot; 0.61 ms GPU (6.73M pts/sec)</span>
+          </div>
+          <pre class="code-body"><span class="hl-cmt"># Goya: goya_kochin/kochin.goya (@k5_kelvin_wake: hoisted on C99, zero-spill pull-array on Metal)</span>
+<span class="hl-kw">:</span> <span class="hl-def">pmul_sum_diff</span>  <span class="hl-brk">[</span> <span class="hl-prim">*</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-prim">unpair</span> <span class="hl-word">dup2</span> <span class="hl-prim">+</span> <span class="hl-word">-rot</span> <span class="hl-prim">-</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">sym_fold</span>       <span class="hl-word">over</span> <span class="hl-prim">unpair</span> <span class="hl-word">c_add</span> <span class="hl-prim">dup</span> <span class="hl-prim">pair</span> <span class="hl-word">rot</span> <span class="hl-prim">select</span> <span class="hl-kw">;</span>
+
+<span class="hl-entry">@k5_kelvin_wake</span>
+  <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-prim">unpair</span> <span class="hl-word">over</span> <span class="hl-word">sq</span> <span class="hl-prim">/</span> <span class="hl-prim">dup</span> <span class="hl-prim">sqrt</span> <span class="hl-word">rot</span> <span class="hl-num">3.14159265</span> <span class="hl-prim">*</span> <span class="hl-prim">/</span> <span class="hl-num">0.5</span> <span class="hl-prim">*</span> <span class="hl-prim">swap</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span>
+    <span class="hl-word">unpack3</span> <span class="hl-prim">swap</span> <span class="hl-word">-rotd</span> <span class="hl-word">pack3d</span> <span class="hl-word">rot</span> <span class="hl-prim">pair</span>
+    <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">rot</span> <span class="hl-prim">swap</span> <span class="hl-word">sym_fold</span> <span class="hl-prim">swap</span> <span class="hl-prim">unpair</span> <span class="hl-prim">swap</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span>
+        <span class="hl-brk">[</span> <span class="hl-word">wave_disp</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-prim">/</span> <span class="hl-word">sq</span> <span class="hl-word">sq</span> <span class="hl-num">-1.0</span> <span class="hl-prim">*</span> <span class="hl-prim">exp</span> <span class="hl-prim">*</span> <span class="hl-word">rot</span> <span class="hl-prim">*</span>
+        <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">c_scale</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-brk">]</span> <span class="hl-prim">curry</span> <span class="hl-prim">zip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span>
+  <span class="hl-word">paird</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span>
+    <span class="hl-brk">[</span> <span class="hl-prim">swap</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span>
+    <span class="hl-brk">[</span> <span class="hl-word">over</span> <span class="hl-prim">unpair</span> <span class="hl-prim">drop</span> <span class="hl-prim">-</span> <span class="hl-num">4.0</span> <span class="hl-prim">*</span> <span class="hl-num">40.0</span> <span class="hl-word">dup2</span> <span class="hl-prim">&lt;</span> <span class="hl-word">-rot</span> <span class="hl-prim">select</span> <span class="hl-num">-40.0</span> <span class="hl-word">max</span> <span class="hl-prim">exp</span> <span class="hl-num">1.0</span> <span class="hl-prim">+</span> <span class="hl-num">1.0</span> <span class="hl-prim">swap</span> <span class="hl-prim">/</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-prim">*</span>
+    <span class="hl-brk">[</span> <span class="hl-num">0.0</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-word">unpaird</span> <span class="hl-word">pmul_sum_diff</span> <span class="hl-brk">[</span> <span class="hl-word">cis</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-brk">[</span> <span class="hl-word">c_mul</span> <span class="hl-word">snd</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-prim">unpair</span> <span class="hl-prim">+</span> <span class="hl-prim">+</span> <span class="hl-brk">]</span> <span class="hl-prim">curry</span> <span class="hl-prim">reduce</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">*</span>
+  <span class="hl-brk">]</span> <span class="hl-word">curry_map</span> <span class="hl-kw">;</span></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="k5:metal">
+      <div class="code-pane" style="margin-bottom:1.75rem;">
+        <div class="code-head">
+          <span class="lang-tag">Goya Compiler Output &middot; goya_kochin/generated_k5_kelvin.metal (Excerpt)</span>
+          <span class="meta-tag">Zero per-thread array spills &middot; 5.6&times; faster than materialized local array</span>
+        </div>
+        <pre class="code-body"><span class="hl-kw">kernel</span> <span class="hl-kw">void</span> goya_kernel(
+    <span class="hl-kw">device</span> <span class="hl-kw">const</span> <span class="hl-kw">float</span>* in_buf [[<span class="hl-prim">buffer</span>(<span class="hl-num">0</span>)]],
+    <span class="hl-kw">device</span> <span class="hl-kw">float</span>* out_buf [[<span class="hl-prim">buffer</span>(<span class="hl-num">1</span>)]],
+    <span class="hl-kw">uint</span> gid [[<span class="hl-prim">thread_position_in_grid</span>]]
+) {
+    <span class="hl-kw">if</span> (gid &gt;= <span class="hl-num">4096</span>u) <span class="hl-kw">return</span>;
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_1 = in_buf[<span class="hl-num">6144</span>];
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_2 = in_buf[(<span class="hl-num">6144</span> + <span class="hl-num">1</span>)];
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_3 = in_buf[(<span class="hl-num">6144</span> + <span class="hl-num">2</span>)];
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_4 = in_buf[((<span class="hl-num">6144</span> + <span class="hl-num">2</span>) + <span class="hl-num">1</span>)];
+    <span class="hl-kw">const</span> <span class="hl-kw">bool</span> v_5 = (in_buf[(((<span class="hl-num">6144</span> + <span class="hl-num">2</span>) + <span class="hl-num">1</span>) + <span class="hl-num">1</span>)] != <span class="hl-num">0.0f</span>);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_6 = (v_1 * v_1);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_7 = (v_2 / v_6);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_8 = <span class="hl-prim">sqrt</span>(<span class="hl-prim">max</span>(<span class="hl-num">0.0f</span>, v_7));
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_9 = (v_1 * <span class="hl-num">3.14159274f</span>);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_10 = (v_8 / v_9);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_11 = (v_10 * <span class="hl-num">0.5f</span>);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_12 = in_buf[(<span class="hl-num">6149</span> + (((<span class="hl-kw">int</span>)gid)) * <span class="hl-num">2</span>)];
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_13 = in_buf[((<span class="hl-num">6149</span> + (((<span class="hl-kw">int</span>)gid)) * <span class="hl-num">2</span>) + <span class="hl-num">1</span>)];
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_14 = (v_4 - v_12);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_15 = (v_14 * <span class="hl-num">4.0f</span>);
+    <span class="hl-kw">const</span> <span class="hl-kw">bool</span> v_16 = (v_15 &lt; <span class="hl-num">40.0f</span>);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_17 = ((v_16) ? v_15 : <span class="hl-num">40.0f</span>);
+    <span class="hl-kw">const</span> <span class="hl-kw">bool</span> v_18 = (v_17 &gt; <span class="hl-num">-40.0f</span>);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_19 = ((v_18) ? v_17 : <span class="hl-num">-40.0f</span>);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_20 = <span class="hl-prim">exp</span>(v_19);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_21 = (v_20 + <span class="hl-num">1.0f</span>);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_22 = (<span class="hl-num">1.0f</span> / v_21);
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_23 = (v_22 * v_11);
+    <span class="hl-kw">float</span> acc_24 = <span class="hl-num">0.0f</span>;
+    <span class="hl-kw">for</span> (<span class="hl-kw">int</span> ri_25 = <span class="hl-num">0</span>; ri_25 &lt; <span class="hl-num">1024</span>; ri_25++) {
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_26 = in_buf[(<span class="hl-num">0</span> + (ri_25) * <span class="hl-num">4</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_27 = in_buf[((<span class="hl-num">0</span> + (ri_25) * <span class="hl-num">4</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_28 = in_buf[((<span class="hl-num">0</span> + (ri_25) * <span class="hl-num">4</span>) + <span class="hl-num">2</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_29 = in_buf[(((<span class="hl-num">0</span> + (ri_25) * <span class="hl-num">4</span>) + <span class="hl-num">2</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_30 = in_buf[(<span class="hl-num">4096</span> + (ri_25) * <span class="hl-num">2</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_31 = in_buf[((<span class="hl-num">4096</span> + (ri_25) * <span class="hl-num">2</span>) + <span class="hl-num">1</span>)];
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_32 = (v_27 + v_29);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_33 = (v_26 + v_28);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_34 = ((v_5) ? v_33 : v_26);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_35 = ((v_5) ? v_32 : v_27);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_36 = ((v_5) ? v_33 : v_28);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_37 = ((v_5) ? v_32 : v_29);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_38 = (v_30 * v_30);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_39 = (v_38 + v_7);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_40 = <span class="hl-prim">sqrt</span>(<span class="hl-prim">max</span>(<span class="hl-num">0.0f</span>, v_7));
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_41 = <span class="hl-prim">sqrt</span>(<span class="hl-prim">max</span>(<span class="hl-num">0.0f</span>, v_39));
+        <span class="hl-cmt">// ... [super-Gaussian filter &amp; complex phasor dot product in registers] ...</span>
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_65 = (v_53 * v_60);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_66 = (v_65 - v_64);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_67 = (v_60 * v_52);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_68 = (v_53 * v_61);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_69 = (v_68 + v_67);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_70 = (v_54 * v_63);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_71 = (v_55 * v_62);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_72 = (v_71 - v_70);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_73 = (v_62 * v_54);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_74 = (v_55 * v_63);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_75 = (v_74 + v_73);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_76 = (v_75 + v_69);
+        <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_77 = (acc_24 + v_76);
+        acc_24 = v_77;
+    }
+    <span class="hl-kw">const</span> <span class="hl-kw">float</span> v_78 = (acc_24 * v_23);
+    out_buf[(((<span class="hl-kw">int</span>)gid) * <span class="hl-num">1</span>)] = v_78;
+}</pre>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="k5:hydro">
+      <div class="code-pane" style="margin-bottom:1.75rem;">
+        <div class="code-head">
+          <span class="lang-tag">Goya 2-DOF Hydrostatics &middot; goya_hydro/hydrostatics.goya (Green&rsquo;s Theorem via Cyclic Rotate)</span>
+          <span class="meta-tag emerald">27.8&times; compression &middot; 3.28M 2-DOF equilibrium solves/sec on Apple M1</span>
+        </div>
+        <pre class="code-body"><span class="hl-cmt"># Cyclic polygon hydrostatic section via Green&#x27;s theorem (hydrostatics.goya)</span>
+<span class="hl-kw">:</span> <span class="hl-def">unit-vec</span>   <span class="hl-prim">dup</span> <span class="hl-prim">cos</span> <span class="hl-prim">swap</span> <span class="hl-prim">sin</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">cross</span>      <span class="hl-word">unpair-under</span> <span class="hl-prim">unpair</span> <span class="hl-prim">swap</span> <span class="hl-word">swap-under</span> <span class="hl-prim">*</span> <span class="hl-word">mul-under</span> <span class="hl-prim">-</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">clamp-pt</span>   <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-word">snd</span> <span class="hl-word">pos?</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">swap-under</span> <span class="hl-prim">swap</span> <span class="hl-prim">select</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">adj-pairs</span>  <span class="hl-prim">dup</span> <span class="hl-num">0</span> <span class="hl-num">1</span> <span class="hl-prim">slice</span> <span class="hl-prim">swap</span> <span class="hl-num">1</span> <span class="hl-num">0</span> <span class="hl-prim">slice</span> <span class="hl-kw">;</span>
+
+<span class="hl-kw">:</span> <span class="hl-def">section-hydro</span>
+  <span class="hl-brk">[</span> <span class="hl-prim">swap</span> <span class="hl-word">unit-vec</span> <span class="hl-word">swap-pair</span> <span class="hl-brk">[</span> <span class="hl-prim">unpair</span> <span class="hl-brk">[</span> <span class="hl-word">rot-cw</span> <span class="hl-prim">unpair</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">-</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-prim">curry</span> <span class="hl-prim">map</span>
+    <span class="hl-prim">dup</span> <span class="hl-num">1</span> <span class="hl-prim">rotate</span> <span class="hl-brk">[</span> <span class="hl-word">x-intercept</span> <span class="hl-num">0.0</span> <span class="hl-prim">pair</span> <span class="hl-word">unpair-under</span>
+      <span class="hl-prim">dup</span> <span class="hl-brk">[</span> <span class="hl-word">clamp-pt</span> <span class="hl-brk">]</span> <span class="hl-word">dip-swap</span> <span class="hl-brk">[</span> <span class="hl-word">clamp-pt</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span>
+      <span class="hl-word">pack-keep</span> <span class="hl-word">unzip-pair</span> <span class="hl-prim">+</span> <span class="hl-word">add-pair</span> <span class="hl-brk">[</span> <span class="hl-prim">unpair</span> <span class="hl-word">cross</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span>
+      <span class="hl-word">dup-under</span> <span class="hl-word">scale-head</span> <span class="hl-prim">*</span> <span class="hl-word">pair2</span> <span class="hl-brk">]</span> <span class="hl-prim">zip</span>
+    <span class="hl-word">zero3</span> <span class="hl-brk">[</span> <span class="hl-word">vadd3</span> <span class="hl-brk">]</span> <span class="hl-prim">reduce</span> <span class="hl-brk">]</span> <span class="hl-word">keep-top</span>
+  <span class="hl-word">swap-unpair</span> <span class="hl-brk">[</span> <span class="hl-num">0.5</span> <span class="hl-prim">*</span> <span class="hl-prim">dup</span> <span class="hl-word">mul-under</span> <span class="hl-prim">swap</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span>
+  <span class="hl-prim">unpair</span> <span class="hl-brk">[</span> <span class="hl-num">6.0</span> <span class="hl-prim">/</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-num">6.0</span> <span class="hl-prim">/</span> <span class="hl-word">swap-under</span> <span class="hl-prim">+</span> <span class="hl-prim">pair</span>
+  <span class="hl-word">pack-keep</span> <span class="hl-prim">drop</span> <span class="hl-word">pos?</span> <span class="hl-prim">swap</span> <span class="hl-word">zero3</span> <span class="hl-prim">select</span> <span class="hl-kw">;</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 6: COMPLETE 51-SLOC / 1,011-LEXEME GOYA SOURCE                -->
+  <!-- ===================================================================== -->
+  <section id="full-source">
+    <h2>6. Complete 51-Line <code class="inline">kochin.goya</code> Hydrodynamics Engine (1,011 Lexemes)</h2>
+    <p>
+      Below is the entire MDL-compressed Goya source file implementing all five hydrodynamics milestones
+      (<code class="inline">@k1_quad_gauss9</code> through <code class="inline">@k5_kelvin_wake</code>). Every one of the
+      46 dictionary words strictly earns positive lexeme savings (<code class="inline">NetSaved &ge; +1</code> after
+      <code class="inline">./goya prune</code>), expanding <strong>5.0&times;</strong> to 5,058 primitive operations.
+    </p>
+    <div class="code-pane">
+      <div class="code-head">
+        <span class="lang-tag">goya_kochin/kochin.goya &mdash; Full Corpus (46 Dictionary Words + 5 Entrypoints)</span>
+        <span class="meta-tag emerald">712 dict + 299 entry = 1,011 lexemes (expanded: 5,058)</span>
+      </div>
+      <pre class="code-body"><span class="hl-cmt"># === Dictionary ===</span>
+<span class="hl-kw">:</span> <span class="hl-def">over</span> <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">swap</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">swapd</span> <span class="hl-brk">[</span> <span class="hl-prim">swap</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">-rot</span> <span class="hl-prim">swap</span> <span class="hl-word">swapd</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">rot</span> <span class="hl-word">swapd</span> <span class="hl-prim">swap</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">dip_swap</span> <span class="hl-prim">dip</span> <span class="hl-prim">swap</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">dup2</span> <span class="hl-word">over</span> <span class="hl-word">over</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">snd</span> <span class="hl-prim">unpair</span> <span class="hl-prim">swap</span> <span class="hl-prim">drop</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">unpaird</span> <span class="hl-brk">[</span> <span class="hl-prim">unpair</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">paird</span> <span class="hl-brk">[</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">muld</span> <span class="hl-brk">[</span> <span class="hl-prim">*</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">rpair</span> <span class="hl-prim">swap</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">pack3</span> <span class="hl-prim">pair</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">pack3d</span> <span class="hl-brk">[</span> <span class="hl-word">pack3</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">unpack3</span> <span class="hl-prim">unpair</span> <span class="hl-prim">unpair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">unpack3d</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">unpair2</span> <span class="hl-word">unpaird</span> <span class="hl-prim">unpair</span> <span class="hl-word">swapd</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">dip_pair</span> <span class="hl-prim">dip</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">pair_map</span> <span class="hl-word">unpaird</span> <span class="hl-prim">dup</span> <span class="hl-word">swapd</span> <span class="hl-prim">i</span> <span class="hl-brk">[</span> <span class="hl-prim">i</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">pair_with</span> <span class="hl-prim">curry</span> <span class="hl-word">pair_map</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">-rotd</span> <span class="hl-brk">[</span> <span class="hl-word">-rot</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">pair_zip</span> <span class="hl-brk">[</span> <span class="hl-word">unpair2</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">dup</span> <span class="hl-word">-rotd</span> <span class="hl-prim">i</span> <span class="hl-brk">[</span> <span class="hl-prim">i</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">c_add</span> <span class="hl-brk">[</span> <span class="hl-prim">+</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_add</span> <span class="hl-word">unpair2</span> <span class="hl-word">c_add</span> <span class="hl-brk">[</span> <span class="hl-prim">+</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">c_scale</span> <span class="hl-brk">[</span> <span class="hl-prim">*</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_scale</span> <span class="hl-word">unpaird</span> <span class="hl-prim">dup</span> <span class="hl-word">swapd</span> <span class="hl-word">c_scale</span> <span class="hl-word">muld</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">sq</span> <span class="hl-prim">dup</span> <span class="hl-prim">*</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_det_yz</span> <span class="hl-brk">[</span> <span class="hl-word">snd</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">snd</span> <span class="hl-word">unpair2</span> <span class="hl-word">-rot</span> <span class="hl-prim">*</span> <span class="hl-word">muld</span> <span class="hl-prim">-</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_cross_step</span> <span class="hl-word">dup2</span> <span class="hl-word">v3_det_yz</span> <span class="hl-word">-rot</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-word">swapd</span> <span class="hl-word">rpair</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">unpack3</span> <span class="hl-word">swapd</span> <span class="hl-word">rpair</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_fma2</span> <span class="hl-brk">[</span> <span class="hl-word">unpaird</span> <span class="hl-word">v3_scale</span> <span class="hl-word">v3_add</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">v3_sum_diff</span> <span class="hl-prim">unpair</span> <span class="hl-word">dup2</span> <span class="hl-word">v3_add</span> <span class="hl-word">-rot</span> <span class="hl-prim">swap</span> <span class="hl-num">-1.0</span> <span class="hl-word">v3_scale</span> <span class="hl-word">v3_add</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">cis</span> <span class="hl-prim">dup</span> <span class="hl-prim">cos</span> <span class="hl-prim">swap</span> <span class="hl-prim">sin</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">unpair_dip</span> <span class="hl-brk">[</span> <span class="hl-prim">unpair</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">dip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">c_exp</span> <span class="hl-brk">[</span> <span class="hl-prim">exp</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-word">cis</span> <span class="hl-prim">swap</span> <span class="hl-word">c_scale</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">c_mul</span> <span class="hl-word">dup2</span> <span class="hl-word">unpair2</span> <span class="hl-prim">*</span> <span class="hl-word">muld</span> <span class="hl-prim">-</span> <span class="hl-word">-rot</span> <span class="hl-word">unpair2</span> <span class="hl-word">-rot</span> <span class="hl-prim">*</span> <span class="hl-word">muld</span> <span class="hl-prim">+</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">cp_add</span> <span class="hl-brk">[</span> <span class="hl-word">c_add</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">sum_cp</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-num">0.0</span> <span class="hl-prim">dup</span> <span class="hl-prim">pair</span> <span class="hl-prim">dup</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">curry</span> <span class="hl-prim">reduce</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">pair_diff</span> <span class="hl-prim">unpair</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-prim">-</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">hollow_transfer</span> <span class="hl-prim">*</span> <span class="hl-num">0.5</span> <span class="hl-prim">*</span> <span class="hl-prim">dup</span> <span class="hl-num">-1.0</span> <span class="hl-prim">*</span> <span class="hl-prim">swap</span> <span class="hl-prim">dup</span> <span class="hl-word">sq</span> <span class="hl-prim">dup</span> <span class="hl-num">0.04</span> <span class="hl-prim">&lt;</span> <span class="hl-prim">swap</span> <span class="hl-prim">dup</span> <span class="hl-num">-1.0</span> <span class="hl-num">15120.0</span> <span class="hl-prim">/</span> <span class="hl-prim">*</span> <span class="hl-num">1.0</span> <span class="hl-num">280.0</span> <span class="hl-prim">/</span> <span class="hl-prim">+</span> <span class="hl-word">over</span> <span class="hl-prim">*</span> <span class="hl-num">-0.1</span> <span class="hl-prim">+</span> <span class="hl-prim">*</span> <span class="hl-num">1.0</span> <span class="hl-prim">+</span> <span class="hl-word">swapd</span> <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-prim">dup</span> <span class="hl-word">cis</span> <span class="hl-prim">unpair</span> <span class="hl-word">-rot</span> <span class="hl-prim">*</span> <span class="hl-prim">-</span> <span class="hl-num">3.0</span> <span class="hl-prim">*</span> <span class="hl-prim">swap</span> <span class="hl-prim">dup</span> <span class="hl-word">sq</span> <span class="hl-prim">*</span> <span class="hl-brk">[</span> <span class="hl-word">over</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-num">1.0</span> <span class="hl-prim">swap</span> <span class="hl-prim">select</span> <span class="hl-prim">/</span> <span class="hl-brk">]</span> <span class="hl-word">dip_swap</span> <span class="hl-prim">select</span> <span class="hl-word">rpair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">sum_sq2</span> <span class="hl-word">sq</span> <span class="hl-prim">swap</span> <span class="hl-word">sq</span> <span class="hl-prim">+</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">seg_phase</span> <span class="hl-word">paird</span> <span class="hl-brk">[</span> <span class="hl-word">unpair2</span> <span class="hl-word">unpair2</span> <span class="hl-prim">*</span> <span class="hl-word">muld</span> <span class="hl-prim">pair</span> <span class="hl-word">muld</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-num">1.0</span> <span class="hl-num">-1.0</span> <span class="hl-prim">pair</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3d</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-prim">*</span> <span class="hl-prim">+</span> <span class="hl-num">-1.0</span> <span class="hl-prim">*</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">rpair</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-prim">dup</span> <span class="hl-word">pair_diff</span> <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-prim">unpair</span> <span class="hl-word">c_add</span> <span class="hl-num">0.5</span> <span class="hl-word">c_scale</span> <span class="hl-word">c_exp</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-word">c_exp</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-word">pair_diff</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">dup</span> <span class="hl-brk">[</span> <span class="hl-prim">unpair</span> <span class="hl-num">-1.0</span> <span class="hl-prim">*</span> <span class="hl-prim">pair</span> <span class="hl-word">c_mul</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">unpair</span> <span class="hl-word">sum_sq2</span> <span class="hl-prim">dup</span> <span class="hl-num">0.0001</span> <span class="hl-prim">&lt;</span> <span class="hl-prim">dup</span> <span class="hl-word">rot</span> <span class="hl-num">1.0</span> <span class="hl-prim">swap</span> <span class="hl-prim">select</span> <span class="hl-word">swapd</span> <span class="hl-brk">[</span> <span class="hl-prim">/</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-word">swapd</span> <span class="hl-prim">select</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">pmul_sum_diff</span> <span class="hl-brk">[</span> <span class="hl-prim">*</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-prim">unpair</span> <span class="hl-word">dup2</span> <span class="hl-prim">+</span> <span class="hl-word">-rot</span> <span class="hl-prim">-</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">max</span> <span class="hl-word">dup2</span> <span class="hl-prim">&gt;</span> <span class="hl-word">-rot</span> <span class="hl-prim">select</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">sym_fold</span> <span class="hl-word">over</span> <span class="hl-prim">unpair</span> <span class="hl-word">c_add</span> <span class="hl-prim">dup</span> <span class="hl-prim">pair</span> <span class="hl-word">rot</span> <span class="hl-prim">select</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">wave_disp</span> <span class="hl-word">over</span> <span class="hl-word">sq</span> <span class="hl-word">over</span> <span class="hl-prim">+</span> <span class="hl-prim">swap</span> <span class="hl-prim">sqrt</span> <span class="hl-word">rot</span> <span class="hl-prim">pair</span> <span class="hl-word">over</span> <span class="hl-prim">sqrt</span> <span class="hl-word">c_scale</span> <span class="hl-word">dup2</span> <span class="hl-prim">unpair</span> <span class="hl-prim">drop</span> <span class="hl-prim">/</span> <span class="hl-word">rot</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">kochin_mode</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-word">swapd</span> <span class="hl-prim">unpair</span> <span class="hl-prim">swap</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">swap</span> <span class="hl-word">wave_disp</span> <span class="hl-word">swapd</span> <span class="hl-word">over</span> <span class="hl-prim">unpair</span> <span class="hl-prim">swap</span> <span class="hl-prim">/</span> <span class="hl-brk">[</span> <span class="hl-word">unpaird</span> <span class="hl-word">pack3</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">rot</span> <span class="hl-prim">pair</span> <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-word">-rot</span> <span class="hl-word">unpaird</span> <span class="hl-prim">dup</span> <span class="hl-prim">unpair</span> <span class="hl-prim">drop</span> <span class="hl-word">rot</span> <span class="hl-word">hollow_transfer</span> <span class="hl-word">swapd</span> <span class="hl-prim">unpair</span> <span class="hl-word">muld</span> <span class="hl-word">pack3</span> <span class="hl-word">swapd</span> <span class="hl-brk">[</span> <span class="hl-word">unpaird</span> <span class="hl-word">swapd</span> <span class="hl-prim">unpair</span> <span class="hl-word">swapd</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-word">unpack3</span> <span class="hl-brk">[</span> <span class="hl-word">paird</span> <span class="hl-word">swapd</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">swap</span> <span class="hl-num">0.5</span> <span class="hl-prim">&gt;</span> <span class="hl-prim">swap</span> <span class="hl-num">1.0</span> <span class="hl-num">0.0</span> <span class="hl-prim">pair</span> <span class="hl-prim">select</span> <span class="hl-word">paird</span> <span class="hl-brk">[</span> <span class="hl-word">rot</span> <span class="hl-prim">dup</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-prim">pair</span> <span class="hl-prim">swap</span> <span class="hl-word">-rotd</span> <span class="hl-prim">unpair</span> <span class="hl-prim">unpair</span> <span class="hl-word">paird</span> <span class="hl-word">rot</span> <span class="hl-prim">swap</span> <span class="hl-prim">pair</span> <span class="hl-word">rot</span> <span class="hl-prim">unpair</span> <span class="hl-word">rot</span> <span class="hl-word">unpair2</span> <span class="hl-prim">*</span> <span class="hl-word">muld</span> <span class="hl-prim">-</span> <span class="hl-brk">[</span> <span class="hl-word">pmul_sum_diff</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">[</span> <span class="hl-word">rpair</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-prim">unpair</span> <span class="hl-word">-rot</span> <span class="hl-word">unpair2</span> <span class="hl-word">unpair2</span> <span class="hl-word">unpaird</span> <span class="hl-word">swapd</span> <span class="hl-prim">*</span> <span class="hl-prim">dup</span> <span class="hl-num">-45.0</span> <span class="hl-prim">&gt;</span> <span class="hl-word">-rot</span> <span class="hl-prim">exp</span> <span class="hl-prim">*</span> <span class="hl-num">0.0</span> <span class="hl-prim">select</span> <span class="hl-word">muld</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-prim">*</span> <span class="hl-prim">swap</span> <span class="hl-prim">-</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">[</span> <span class="hl-word">dup2</span> <span class="hl-prim">+</span> <span class="hl-word">-rot</span> <span class="hl-prim">-</span> <span class="hl-prim">pair</span> <span class="hl-num">-1.0</span> <span class="hl-word">c_scale</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">cis</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">c_scale</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-word">cp_add</span> <span class="hl-brk">]</span> <span class="hl-word">sum_cp</span> <span class="hl-brk">]</span> <span class="hl-word">dip_swap</span> <span class="hl-brk">[</span> <span class="hl-word">c_mul</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-word">cp_add</span> <span class="hl-brk">]</span> <span class="hl-word">sum_cp</span> <span class="hl-prim">swap</span> <span class="hl-prim">dup</span> <span class="hl-word">snd</span> <span class="hl-word">snd</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3d</span> <span class="hl-prim">unpair</span> <span class="hl-word">swapd</span> <span class="hl-brk">[</span> <span class="hl-prim">*</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-prim">dup</span> <span class="hl-prim">unpair</span> <span class="hl-num">-1.0</span> <span class="hl-prim">swap</span> <span class="hl-word">muld</span> <span class="hl-word">pack3</span> <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-word">snd</span> <span class="hl-word">snd</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">over</span> <span class="hl-word">snd</span> <span class="hl-word">snd</span> <span class="hl-word">over</span> <span class="hl-word">snd</span> <span class="hl-word">snd</span> <span class="hl-word">max</span> <span class="hl-brk">]</span> <span class="hl-word">dip_swap</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">*</span> <span class="hl-num">-45.0</span> <span class="hl-prim">&gt;</span> <span class="hl-brk">[</span> <span class="hl-word">seg_phase</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">swapd</span> <span class="hl-brk">[</span> <span class="hl-word">c_mul</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-brk">[</span> <span class="hl-word">over</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">cp_add</span> <span class="hl-word">rot</span> <span class="hl-prim">select</span> <span class="hl-brk">]</span> <span class="hl-prim">curry</span> <span class="hl-prim">reduce</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-kw">;</span>
+<span class="hl-kw">:</span> <span class="hl-def">curry_map</span> <span class="hl-prim">curry</span> <span class="hl-prim">map</span> <span class="hl-kw">;</span>
+
+<span class="hl-cmt"># === Solutions ===</span>
+<span class="hl-entry">@k1_quad_gauss9</span> <span class="hl-prim">pair</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-word">paird</span> <span class="hl-prim">unpair</span> <span class="hl-word">rpair</span> <span class="hl-prim">pair</span> <span class="hl-brk">[</span> <span class="hl-word">v3_sum_diff</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-prim">unpair</span> <span class="hl-word">unpair2</span> <span class="hl-prim">pair</span> <span class="hl-word">paird</span> <span class="hl-prim">pair</span> <span class="hl-brk">[</span> <span class="hl-word">v3_sum_diff</span> <span class="hl-brk">[</span> <span class="hl-num">0.25</span> <span class="hl-word">v3_scale</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-brk">]</span> <span class="hl-word">dip_swap</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-word">-rot</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">dup</span> <span class="hl-brk">[</span> <span class="hl-word">snd</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-word">-rot</span> <span class="hl-prim">swap</span> <span class="hl-word">v3_fma2</span> <span class="hl-prim">dup</span> <span class="hl-word">snd</span> <span class="hl-brk">[</span> <span class="hl-word">rpair</span> <span class="hl-prim">swap</span> <span class="hl-word">v3_fma2</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">unpaird</span> <span class="hl-word">v3_cross_step</span> <span class="hl-word">v3_cross_step</span> <span class="hl-word">v3_det_yz</span> <span class="hl-word">sum_sq2</span> <span class="hl-prim">swap</span> <span class="hl-word">sq</span> <span class="hl-prim">+</span> <span class="hl-num">1e-30</span> <span class="hl-prim">+</span> <span class="hl-prim">sqrt</span> <span class="hl-word">rot</span> <span class="hl-prim">*</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-word">curry_map</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">[</span> <span class="hl-prim">dup</span> <span class="hl-num">0.0</span> <span class="hl-brk">[</span> <span class="hl-word">snd</span> <span class="hl-prim">+</span> <span class="hl-brk">]</span> <span class="hl-prim">reduce</span> <span class="hl-num">1e-20</span> <span class="hl-word">max</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">rpair</span> <span class="hl-brk">[</span> <span class="hl-word">unpair2</span> <span class="hl-prim">/</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3d</span> <span class="hl-prim">-</span> <span class="hl-num">0.0</span> <span class="hl-word">dup2</span> <span class="hl-prim">&lt;</span> <span class="hl-word">-rot</span> <span class="hl-prim">select</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-word">pack3</span> <span class="hl-brk">]</span> <span class="hl-word">curry_map</span> <span class="hl-brk">]</span> <span class="hl-word">curry_map</span> <span class="hl-kw">;</span>
+<span class="hl-entry">@k2_hollow_and_segment</span> <span class="hl-word">over</span> <span class="hl-prim">unpair</span> <span class="hl-prim">drop</span> <span class="hl-prim">swap</span> <span class="hl-word">hollow_transfer</span> <span class="hl-brk">[</span> <span class="hl-word">seg_phase</span> <span class="hl-brk">]</span> <span class="hl-word">dip_swap</span> <span class="hl-prim">pair</span> <span class="hl-kw">;</span>
+<span class="hl-entry">@k3_kochin_spectrum</span> <span class="hl-word">pack3d</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-word">kochin_mode</span> <span class="hl-prim">unpair</span> <span class="hl-prim">drop</span> <span class="hl-brk">]</span> <span class="hl-word">curry_map</span> <span class="hl-kw">;</span>
+<span class="hl-entry">@k4_wave_resistance</span> <span class="hl-brk">[</span> <span class="hl-word">paird</span> <span class="hl-brk">[</span> <span class="hl-word">unpack3</span> <span class="hl-word">rot</span> <span class="hl-word">sq</span> <span class="hl-prim">/</span> <span class="hl-prim">dup</span> <span class="hl-prim">dup</span> <span class="hl-prim">sqrt</span> <span class="hl-prim">*</span> <span class="hl-word">rot</span> <span class="hl-prim">*</span> <span class="hl-num">3.14159265</span> <span class="hl-prim">/</span> <span class="hl-prim">swap</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-word">unpack3</span> <span class="hl-word">pack3d</span> <span class="hl-prim">pair</span> <span class="hl-word">swapd</span> <span class="hl-brk">[</span> <span class="hl-word">unpaird</span> <span class="hl-word">pack3</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-prim">pair</span> <span class="hl-brk">]</span> <span class="hl-word">dip_swap</span> <span class="hl-brk">[</span> <span class="hl-word">unpaird</span> <span class="hl-brk">[</span> <span class="hl-word">swapd</span> <span class="hl-word">kochin_mode</span> <span class="hl-prim">unpair</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-word">rot</span> <span class="hl-prim">swap</span> <span class="hl-word">sym_fold</span> <span class="hl-brk">[</span> <span class="hl-prim">unpair</span> <span class="hl-word">sum_sq2</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-prim">unpair</span> <span class="hl-prim">+</span> <span class="hl-num">0.5</span> <span class="hl-prim">*</span> <span class="hl-prim">*</span> <span class="hl-prim">*</span> <span class="hl-brk">]</span> <span class="hl-word">curry_map</span> <span class="hl-num">0.0</span> <span class="hl-brk">[</span> <span class="hl-prim">+</span> <span class="hl-brk">]</span> <span class="hl-prim">reduce</span> <span class="hl-prim">*</span> <span class="hl-kw">;</span>
+<span class="hl-entry">@k5_kelvin_wake</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-prim">unpair</span> <span class="hl-word">over</span> <span class="hl-word">sq</span> <span class="hl-prim">/</span> <span class="hl-prim">dup</span> <span class="hl-prim">sqrt</span> <span class="hl-word">rot</span> <span class="hl-num">3.14159265</span> <span class="hl-prim">*</span> <span class="hl-prim">/</span> <span class="hl-num">0.5</span> <span class="hl-prim">*</span> <span class="hl-prim">swap</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-word">unpack3</span> <span class="hl-prim">swap</span> <span class="hl-word">-rotd</span> <span class="hl-word">pack3d</span> <span class="hl-word">rot</span> <span class="hl-prim">pair</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">rot</span> <span class="hl-prim">swap</span> <span class="hl-word">sym_fold</span> <span class="hl-prim">swap</span> <span class="hl-prim">unpair</span> <span class="hl-prim">swap</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-brk">[</span> <span class="hl-word">wave_disp</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-prim">/</span> <span class="hl-word">sq</span> <span class="hl-word">sq</span> <span class="hl-num">-1.0</span> <span class="hl-prim">*</span> <span class="hl-prim">exp</span> <span class="hl-prim">*</span> <span class="hl-word">rot</span> <span class="hl-prim">*</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-word">c_scale</span> <span class="hl-brk">]</span> <span class="hl-word">pair_with</span> <span class="hl-brk">]</span> <span class="hl-word">dip_pair</span> <span class="hl-brk">]</span> <span class="hl-prim">curry</span> <span class="hl-prim">zip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-word">paird</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-brk">[</span> <span class="hl-prim">swap</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-brk">[</span> <span class="hl-word">over</span> <span class="hl-prim">unpair</span> <span class="hl-prim">drop</span> <span class="hl-prim">-</span> <span class="hl-num">4.0</span> <span class="hl-prim">*</span> <span class="hl-num">40.0</span> <span class="hl-word">dup2</span> <span class="hl-prim">&lt;</span> <span class="hl-word">-rot</span> <span class="hl-prim">select</span> <span class="hl-num">-40.0</span> <span class="hl-word">max</span> <span class="hl-prim">exp</span> <span class="hl-num">1.0</span> <span class="hl-prim">+</span> <span class="hl-num">1.0</span> <span class="hl-prim">swap</span> <span class="hl-prim">/</span> <span class="hl-brk">]</span> <span class="hl-word">unpair_dip</span> <span class="hl-prim">*</span> <span class="hl-brk">[</span> <span class="hl-num">0.0</span> <span class="hl-prim">swap</span> <span class="hl-brk">[</span> <span class="hl-word">unpaird</span> <span class="hl-word">pmul_sum_diff</span> <span class="hl-brk">[</span> <span class="hl-word">cis</span> <span class="hl-brk">]</span> <span class="hl-word">pair_map</span> <span class="hl-brk">[</span> <span class="hl-word">c_mul</span> <span class="hl-word">snd</span> <span class="hl-brk">]</span> <span class="hl-word">pair_zip</span> <span class="hl-prim">unpair</span> <span class="hl-prim">+</span> <span class="hl-prim">+</span> <span class="hl-brk">]</span> <span class="hl-prim">curry</span> <span class="hl-prim">reduce</span> <span class="hl-brk">]</span> <span class="hl-prim">dip</span> <span class="hl-prim">*</span> <span class="hl-brk">]</span> <span class="hl-word">curry_map</span> <span class="hl-kw">;</span></pre>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="container">
+    Built with <strong>Goy &amp; Goya</strong> &mdash; Concatenative MDL AST Compression &amp; Symbolic Pull-Array C99 / Apple Metal Compiler.
+  </div>
+</footer>
+
+<script>
+// Tab switcher for 3-way code showcases
+function switchTab(group, name, btn) {
+  document.querySelectorAll('[data-tab-group="' + group + '"] .tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('[data-tab-panel^="' + group + ':"]').forEach(p => {
+    p.classList.toggle('active', p.getAttribute('data-tab-panel') === group + ':' + name);
+  });
+}
+
+// Real Apple M1 Metal GPU 64x64 Kelvin Wake Field (zeta in mm, x in [-4, 24] m, y in [0, 10] m)
+const WAKE_NX = 64, WAKE_NY = 64;
+const WAKE_X0 = -4.0, WAKE_X1 = 24.0;
+const WAKE_Y_MAX = 10.0;
+const ZETA_MM = [-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.0,-0.0,-0.0,-0.0,-0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.0,-0.0,-0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.003,0.003,0.003,0.003,0.003,0.003,0.002,0.002,0.002,0.002,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.024,0.024,0.023,0.021,0.019,0.016,0.013,0.012,0.011,0.009,0.008,0.007,0.006,0.005,0.004,0.003,0.003,0.003,0.002,0.002,0.002,0.002,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.164,0.162,0.155,0.143,0.124,0.103,0.085,0.074,0.064,0.053,0.044,0.036,0.029,0.024,0.02,0.017,0.015,0.013,0.011,0.01,0.009,0.008,0.007,0.006,0.006,0.005,0.005,0.005,0.004,0.004,0.004,0.004,0.004,0.004,0.003,0.003,0.003,0.003,0.003,0.003,0.003,0.003,0.003,0.003,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.001,1.043,1.028,0.98,0.892,0.763,0.63,0.533,0.457,0.379,0.304,0.242,0.193,0.155,0.126,0.104,0.086,0.073,0.063,0.054,0.048,0.042,0.038,0.035,0.032,0.029,0.027,0.025,0.024,0.023,0.022,0.021,0.02,0.019,0.018,0.018,0.017,0.016,0.016,0.015,0.015,0.015,0.014,0.014,0.014,0.013,0.013,0.013,0.012,0.012,0.012,0.011,0.011,0.011,0.011,0.01,0.01,0.01,0.01,0.009,0.009,0.009,0.009,0.008,0.008,5.738,5.65,5.367,4.839,4.111,3.445,2.973,2.519,2.015,1.574,1.23,0.964,0.763,0.612,0.498,0.411,0.345,0.294,0.254,0.223,0.198,0.178,0.162,0.148,0.137,0.128,0.121,0.114,0.108,0.103,0.099,0.095,0.092,0.089,0.086,0.083,0.081,0.079,0.077,0.075,0.073,0.071,0.069,0.068,0.066,0.065,0.063,0.062,0.06,0.059,0.058,0.056,0.055,0.054,0.052,0.051,0.05,0.049,0.048,0.047,0.046,0.045,0.043,0.042,20.206,19.883,18.819,16.878,14.44,12.401,10.861,9.099,7.144,5.515,4.281,3.33,2.615,2.084,1.687,1.387,1.16,0.985,0.85,0.744,0.66,0.593,0.54,0.496,0.459,0.429,0.404,0.382,0.364,0.348,0.334,0.322,0.311,0.301,0.291,0.283,0.275,0.268,0.261,0.255,0.249,0.243,0.237,0.232,0.227,0.221,0.217,0.212,0.207,0.203,0.198,0.194,0.189,0.185,0.181,0.177,0.173,0.169,0.165,0.161,0.158,0.154,0.15,0.147,33.959,33.387,31.497,28.272,24.676,21.83,19.276,16.049,12.59,9.751,7.594,5.928,4.666,3.724,3.018,2.485,2.078,1.766,1.524,1.333,1.183,1.062,0.965,0.885,0.82,0.765,0.719,0.68,0.646,0.617,0.592,0.569,0.549,0.531,0.514,0.499,0.485,0.471,0.459,0.447,0.436,0.426,0.416,0.406,0.397,0.388,0.379,0.37,0.362,0.354,0.346,0.338,0.331,0.323,0.316,0.309,0.302,0.295,0.288,0.281,0.275,0.268,0.262,0.256,36.54,35.881,33.79,30.601,27.558,25.117,22.256,18.555,14.796,11.649,9.188,7.266,5.782,4.656,3.8,3.147,2.644,2.254,1.948,1.706,1.513,1.357,1.231,1.126,1.04,0.967,0.906,0.854,0.809,0.769,0.735,0.704,0.677,0.652,0.63,0.61,0.591,0.573,0.557,0.541,0.527,0.513,0.5,0.487,0.475,0.464,0.453,0.442,0.431,0.421,0.411,0.402,0.392,0.383,0.374,0.365,0.357,0.348,0.34,0.332,0.324,0.316,0.308,0.301,34.005,33.354,31.459,29.044,27.209,25.468,22.622,19.07,15.667,12.669,10.196,8.223,6.656,5.432,4.483,3.745,3.168,2.713,2.353,2.064,1.831,1.641,1.485,1.355,1.247,1.155,1.077,1.01,0.952,0.901,0.857,0.817,0.782,0.75,0.721,0.695,0.671,0.648,0.627,0.608,0.59,0.573,0.556,0.541,0.526,0.512,0.499,0.486,0.473,0.461,0.45,0.438,0.427,0.417,0.406,0.396,0.386,0.377,0.368,0.358,0.349,0.341,0.332,0.324,29.604,29.032,27.599,26.305,25.745,24.634,22.021,18.973,16.197,13.551,11.19,9.236,7.628,6.327,5.29,4.464,3.806,3.279,2.854,2.51,2.228,1.996,1.803,1.641,1.505,1.389,1.289,1.203,1.129,1.063,1.005,0.954,0.908,0.867,0.83,0.796,0.765,0.736,0.709,0.685,0.662,0.64,0.62,0.601,0.583,0.565,0.549,0.533,0.518,0.504,0.49,0.477,0.464,0.452,0.44,0.428,0.417,0.406,0.395,0.385,0.375,0.365,0.356,0.346,24.197,23.787,23.049,23.015,23.547,22.953,20.833,18.547,16.523,14.366,12.224,10.344,8.729,7.366,6.243,5.325,4.578,3.969,3.469,3.059,2.719,2.436,2.198,1.997,1.826,1.68,1.554,1.445,1.349,1.265,1.191,1.125,1.066,1.013,0.965,0.921,0.881,0.844,0.811,0.779,0.75,0.723,0.698,0.674,0.652,0.631,0.61,0.591,0.573,0.556,0.54,0.524,0.509,0.494,0.48,0.466,0.453,0.441,0.429,0.417,0.405,0.394,0.383,0.373,18.182,18.031,18.166,19.34,20.651,20.509,19.165,17.819,16.588,15.025,13.218,11.479,9.901,8.505,7.309,6.304,5.466,4.769,4.189,3.704,3.299,2.957,2.668,2.422,2.211,2.029,1.871,1.734,1.614,1.508,1.414,1.33,1.255,1.188,1.127,1.071,1.021,0.975,0.932,0.893,0.857,0.823,0.791,0.762,0.734,0.708,0.684,0.661,0.639,0.618,0.598,0.579,0.561,0.544,0.528,0.512,0.497,0.482,0.468,0.454,0.441,0.429,0.416,0.405,11.92,12.112,13.192,15.339,17.091,17.413,17.074,16.756,16.308,15.412,14.058,12.543,11.063,9.679,8.439,7.361,6.439,5.656,4.993,4.431,3.956,3.551,3.205,2.908,2.653,2.431,2.238,2.069,1.92,1.789,1.672,1.568,1.475,1.391,1.315,1.246,1.184,1.126,1.073,1.025,0.98,0.939,0.9,0.864,0.83,0.799,0.769,0.741,0.715,0.69,0.667,0.644,0.623,0.603,0.583,0.565,0.547,0.53,0.514,0.498,0.483,0.468,0.455,0.441,5.775,6.354,8.303,11.056,12.969,13.824,14.607,15.315,15.618,15.42,14.621,13.43,12.121,10.808,9.567,8.445,7.457,6.597,5.857,5.22,4.674,4.204,3.799,3.449,3.145,2.88,2.648,2.445,2.265,2.106,1.964,1.837,1.723,1.621,1.528,1.444,1.368,1.298,1.234,1.175,1.12,1.07,1.023,0.98,0.939,0.902,0.866,0.833,0.801,0.772,0.744,0.717,0.692,0.669,0.646,0.624,0.604,0.584,0.565,0.547,0.53,0.513,0.498,0.482,0.096,1.035,3.618,6.552,8.464,9.937,11.809,13.458,14.472,14.965,14.794,14.03,12.977,11.809,10.624,9.499,8.473,7.557,6.751,6.046,5.433,4.9,4.436,4.032,3.678,3.368,3.096,2.856,2.643,2.454,2.285,2.134,1.998,1.875,1.764,1.664,1.572,1.488,1.412,1.341,1.276,1.216,1.16,1.109,1.06,1.016,0.974,0.934,0.897,0.863,0.83,0.799,0.77,0.742,0.716,0.691,0.667,0.644,0.623,0.602,0.582,0.563,0.545,0.528,-4.822,-3.634,-0.791,1.936,3.808,5.942,8.728,11.171,12.852,13.996,14.483,14.242,13.537,12.592,11.533,10.459,9.435,8.491,7.639,6.881,6.21,5.619,5.1,4.643,4.241,3.887,3.573,3.295,3.048,2.828,2.631,2.454,2.295,2.151,2.02,1.902,1.794,1.695,1.605,1.522,1.446,1.375,1.31,1.249,1.193,1.14,1.091,1.045,1.002,0.962,0.924,0.888,0.854,0.822,0.792,0.763,0.736,0.71,0.685,0.662,0.639,0.618,0.597,0.578,-8.774,-7.528,-4.871,-2.627,-0.743,2.005,5.429,8.473,10.763,12.495,13.625,13.977,13.71,13.073,12.216,11.257,10.285,9.351,8.483,7.69,6.977,6.34,5.772,5.268,4.821,4.424,4.07,3.755,3.474,3.222,2.996,2.793,2.61,2.444,2.293,2.156,2.031,1.917,1.812,1.716,1.627,1.546,1.47,1.4,1.335,1.274,1.217,1.164,1.115,1.068,1.025,0.984,0.945,0.908,0.874,0.841,0.81,0.781,0.753,0.726,0.701,0.677,0.653,0.631,-11.677,-10.607,-8.562,-6.926,-4.949,-1.742,1.994,5.424,8.238,10.482,12.196,13.173,13.422,13.173,12.597,11.824,10.963,10.086,9.236,8.438,7.703,7.034,6.43,5.887,5.401,4.965,4.575,4.225,3.911,3.629,3.375,3.145,2.938,2.75,2.578,2.423,2.28,2.15,2.031,1.921,1.82,1.726,1.64,1.56,1.485,1.416,1.351,1.291,1.234,1.182,1.132,1.085,1.041,1.0,0.961,0.924,0.889,0.856,0.824,0.794,0.766,0.739,0.713,0.689,-13.575,-12.904,-11.778,-10.728,-8.62,-5.204,-1.47,2.122,5.334,8.003,10.214,11.798,12.616,12.825,12.606,12.093,11.408,10.641,9.853,9.084,8.353,7.674,7.049,6.48,5.963,5.496,5.074,4.694,4.35,4.04,3.759,3.504,3.273,3.063,2.872,2.697,2.538,2.391,2.257,2.133,2.019,1.914,1.816,1.726,1.642,1.564,1.491,1.423,1.36,1.3,1.244,1.192,1.143,1.096,1.052,1.011,0.972,0.935,0.9,0.866,0.835,0.804,0.776,0.748,-14.63,-14.506,-14.412,-13.823,-11.633,-8.312,-4.842,-1.302,2.139,5.134,7.736,9.86,11.262,11.983,12.185,12.002,11.559,10.961,10.285,9.584,8.891,8.226,7.601,7.021,6.487,5.999,5.553,5.148,4.779,4.444,4.139,3.862,3.609,3.379,3.168,2.976,2.799,2.637,2.488,2.351,2.224,2.107,1.998,1.898,1.804,1.717,1.636,1.56,1.489,1.423,1.361,1.302,1.248,1.196,1.147,1.101,1.058,1.017,0.978,0.941,0.906,0.873,0.841,0.811,-15.076,-15.521,-16.346,-16.054,-13.935,-11.009,-7.994,-4.699,-1.23,1.97,4.849,7.405,9.363,10.62,11.292,11.501,11.364,10.995,10.483,9.895,9.276,8.657,8.057,7.486,6.95,6.453,5.994,5.572,5.185,4.83,4.506,4.209,3.938,3.689,3.461,3.252,3.059,2.882,2.719,2.569,2.43,2.301,2.182,2.071,1.968,1.872,1.783,1.699,1.621,1.548,1.48,1.415,1.355,1.298,1.244,1.194,1.146,1.101,1.058,1.017,0.979,0.942,0.908,0.875,-15.169,-16.058,-17.486,-17.356,-15.53,-13.243,-10.806,-7.919,-4.633,-1.371,1.666,4.519,6.953,8.739,9.906,10.551,10.777,10.695,10.402,9.975,9.471,8.932,8.384,7.846,7.329,6.838,6.378,5.95,5.553,5.186,4.848,4.537,4.25,3.986,3.743,3.519,3.313,3.123,2.947,2.784,2.634,2.494,2.365,2.244,2.132,2.028,1.93,1.839,1.754,1.674,1.599,1.529,1.463,1.401,1.342,1.287,1.235,1.186,1.139,1.095,1.053,1.013,0.976,0.94,-15.125,-16.204,-17.8,-17.757,-16.463,-14.967,-13.172,-10.82,-7.915,-4.759,-1.684,1.319,4.108,6.372,8.03,9.137,9.769,10.024,10.0,9.782,9.437,9.015,8.552,8.073,7.596,7.132,6.686,6.265,5.868,5.498,5.153,4.833,4.536,4.261,4.007,3.772,3.554,3.352,3.165,2.992,2.831,2.682,2.543,2.413,2.293,2.18,2.075,1.977,1.885,1.799,1.718,1.642,1.571,1.504,1.44,1.38,1.324,1.271,1.22,1.173,1.127,1.084,1.044,1.005,-15.067,-16.024,-17.338,-17.378,-16.8,-16.14,-15.013,-13.282,-10.92,-8.05,-5.066,-2.056,0.933,3.584,5.696,7.262,8.323,8.954,9.246,9.283,9.139,8.873,8.529,8.139,7.727,7.309,6.897,6.497,6.113,5.75,5.407,5.086,4.785,4.505,4.244,4.001,3.774,3.564,3.369,3.187,3.017,2.859,2.712,2.575,2.447,2.327,2.216,2.111,2.013,1.92,1.834,1.753,1.676,1.604,1.536,1.472,1.412,1.355,1.3,1.249,1.201,1.155,1.111,1.069,-15.007,-15.558,-16.244,-16.401,-16.612,-16.741,-16.279,-15.216,-13.505,-11.095,-8.341,-5.46,-2.437,0.468,2.962,4.956,6.447,7.477,8.118,8.449,8.548,8.476,8.285,8.015,7.695,7.348,6.988,6.626,6.271,5.927,5.597,5.283,4.986,4.707,4.444,4.198,3.967,3.752,3.551,3.363,3.187,3.023,2.869,2.726,2.591,2.465,2.348,2.237,2.133,2.036,1.944,1.858,1.777,1.701,1.629,1.561,1.496,1.436,1.378,1.324,1.272,1.223,1.177,1.132,-14.857,-14.83,-14.733,-15.041,-15.976,-16.775,-16.953,-16.566,-15.556,-13.75,-11.373,-8.741,-5.85,-2.852,-0.084,2.275,4.169,5.599,6.609,7.265,7.64,7.798,7.795,7.676,7.476,7.223,6.938,6.634,6.323,6.012,5.707,5.411,5.127,4.856,4.598,4.354,4.125,3.908,3.705,3.514,3.335,3.166,3.008,2.86,2.721,2.591,2.468,2.353,2.245,2.143,2.047,1.957,1.872,1.792,1.716,1.644,1.576,1.512,1.452,1.394,1.34,1.288,1.239,1.193,-14.464,-13.864,-13.054,-13.507,-14.973,-16.282,-17.047,-17.307,-16.995,-15.89,-14.031,-11.762,-9.148,-6.233,-3.33,-0.7,1.541,3.348,4.728,5.727,6.404,6.821,7.037,7.099,7.048,6.915,6.726,6.5,6.251,5.989,5.722,5.455,5.194,4.94,4.695,4.461,4.237,4.025,3.824,3.634,3.454,3.285,3.125,2.975,2.833,2.7,2.574,2.456,2.344,2.239,2.14,2.046,1.958,1.874,1.795,1.721,1.65,1.583,1.52,1.46,1.403,1.349,1.298,1.249,-13.682,-12.692,-11.437,-11.975,-13.695,-15.335,-16.603,-17.448,-17.787,-17.419,-16.197,-14.396,-12.18,-9.518,-6.642,-3.863,-1.36,0.775,2.505,3.845,4.838,5.537,5.997,6.267,6.391,6.404,6.335,6.207,6.038,5.841,5.627,5.403,5.175,4.948,4.725,4.507,4.296,4.094,3.9,3.715,3.539,3.372,3.214,3.064,2.922,2.788,2.661,2.541,2.427,2.32,2.219,2.123,2.033,1.947,1.866,1.789,1.716,1.647,1.581,1.519,1.46,1.404,1.351,1.3,-12.428,-11.356,-10.048,-10.573,-12.247,-14.035,-15.688,-17.027,-17.94,-18.28,-17.774,-16.537,-14.811,-12.552,-9.875,-7.09,-4.435,-2.049,-0.014,1.65,2.958,3.949,4.672,5.172,5.493,5.675,5.748,5.739,5.669,5.554,5.407,5.239,5.058,4.868,4.676,4.483,4.292,4.106,3.925,3.751,3.583,3.422,3.269,3.122,2.983,2.85,2.724,2.605,2.491,2.384,2.282,2.185,2.093,2.006,1.924,1.846,1.771,1.701,1.634,1.57,1.51,1.452,1.397,1.345,-10.727,-9.914,-8.954,-9.37,-10.743,-12.505,-14.394,-16.109,-17.496,-18.464,-18.694,-18.1,-16.931,-15.191,-12.876,-10.244,-7.567,-5.031,-2.759,-0.813,0.791,2.073,3.065,3.81,4.348,4.718,4.953,5.082,5.129,5.114,5.051,4.953,4.83,4.689,4.537,4.379,4.216,4.054,3.892,3.734,3.579,3.429,3.284,3.145,3.011,2.883,2.761,2.644,2.532,2.426,2.325,2.229,2.138,2.051,1.968,1.889,1.815,1.743,1.676,1.611,1.55,1.491,1.436,1.383,-8.725,-8.435,-8.127,-8.385,-9.295,-10.871,-12.828,-14.78,-16.53,-18.007,-18.928,-19.024,-18.458,-17.313,-15.501,-13.18,-10.627,-8.061,-5.644,-3.478,-1.615,-0.062,1.196,2.19,2.956,3.529,3.943,4.228,4.41,4.51,4.545,4.532,4.48,4.401,4.3,4.185,4.059,3.928,3.793,3.656,3.52,3.386,3.254,3.126,3.001,2.881,2.765,2.654,2.547,2.444,2.346,2.252,2.163,2.077,1.995,1.917,1.843,1.772,1.705,1.64,1.579,1.52,1.464,1.411,-6.655,-6.992,-7.463,-7.588,-7.997,-9.258,-11.108,-13.146,-15.134,-16.982,-18.491,-19.277,-19.342,-18.826,-17.621,-15.758,-13.478,-11.017,-8.565,-6.264,-4.199,-2.411,-0.905,0.332,1.328,2.113,2.718,3.173,3.504,3.734,3.883,3.967,4.0,3.992,3.954,3.892,3.813,3.72,3.619,3.511,3.4,3.286,3.173,3.06,2.949,2.839,2.733,2.63,2.53,2.433,2.34,2.251,2.165,2.082,2.003,1.927,1.855,1.786,1.719,1.656,1.595,1.537,1.481,1.428,-4.785,-5.66,-6.829,-6.923,-6.913,-7.768,-9.355,-11.325,-13.417,-15.495,-17.443,-18.863,-19.562,-19.677,-19.136,-17.852,-15.986,-13.769,-11.407,-9.072,-6.883,-4.912,-3.194,-1.732,-0.514,0.483,1.284,1.918,2.409,2.782,3.057,3.251,3.38,3.457,3.492,3.493,3.469,3.424,3.364,3.292,3.211,3.125,3.034,2.941,2.848,2.754,2.66,2.569,2.478,2.39,2.305,2.222,2.141,2.064,1.989,1.917,1.847,1.781,1.717,1.655,1.596,1.54,1.486,1.434,-3.345,-4.505,-6.113,-6.314,-6.058,-6.479,-7.679,-9.437,-11.496,-13.664,-15.881,-17.822,-19.125,-19.848,-19.978,-19.355,-18.026,-16.189,-14.049,-11.794,-9.574,-7.493,-5.612,-3.959,-2.538,-1.339,-0.343,0.473,1.132,1.656,2.066,2.382,2.618,2.79,2.907,2.982,3.021,3.032,3.021,2.992,2.949,2.895,2.833,2.765,2.694,2.619,2.542,2.465,2.388,2.312,2.236,2.162,2.089,2.019,1.95,1.883,1.818,1.756,1.695,1.637,1.581,1.527,1.475,1.425,-2.466,-3.582,-5.263,-5.693,-5.405,-5.433,-6.176,-7.601,-9.49,-11.619,-13.934,-16.234,-18.072,-19.354,-20.121,-20.192,-19.494,-18.158,-16.368,-14.316,-12.172,-10.066,-8.089,-6.292,-4.701,-3.319,-2.14,-1.146,-0.319,0.361,0.915,1.359,1.712,1.987,2.197,2.353,2.465,2.54,2.585,2.606,2.607,2.592,2.564,2.527,2.482,2.431,2.375,2.317,2.256,2.194,2.131,2.068,2.006,1.944,1.883,1.823,1.765,1.708,1.653,1.599,1.547,1.497,1.448,1.401,-2.156,-2.922,-4.305,-5.009,-4.888,-4.632,-4.912,-5.916,-7.514,-9.485,-11.743,-14.214,-16.47,-18.244,-19.579,-20.327,-20.312,-19.572,-18.25,-16.523,-14.568,-12.535,-10.541,-8.663,-6.947,-5.415,-4.072,-2.913,-1.923,-1.088,-0.39,0.189,0.664,1.049,1.359,1.605,1.797,1.944,2.053,2.13,2.182,2.212,2.224,2.222,2.208,2.185,2.155,2.118,2.077,2.033,1.986,1.937,1.887,1.837,1.786,1.736,1.686,1.636,1.587,1.54,1.493,1.448,1.403,1.36,-2.297,-2.531,-3.334,-4.244,-4.424,-4.044,-3.921,-4.464,-5.672,-7.378,-9.451,-11.902,-14.417,-16.592,-18.403,-19.762,-20.436,-20.353,-19.595,-18.305,-16.653,-14.8,-12.879,-10.994,-9.211,-7.573,-6.098,-4.794,-3.655,-2.672,-1.832,-1.119,-0.519,-0.018,0.397,0.739,1.018,1.242,1.421,1.562,1.67,1.75,1.808,1.847,1.869,1.879,1.877,1.867,1.849,1.826,1.798,1.766,1.732,1.695,1.657,1.617,1.577,1.537,1.497,1.456,1.417,1.377,1.338,1.3,-2.693,-2.384,-2.478,-3.424,-3.937,-3.61,-3.2,-3.295,-4.053,-5.402,-7.191,-9.452,-12.039,-14.495,-16.674,-18.542,-19.86,-20.453,-20.324,-19.567,-18.325,-16.757,-15.009,-13.2,-11.42,-9.729,-8.165,-6.747,-5.481,-4.365,-3.391,-2.548,-1.825,-1.207,-0.683,-0.242,0.128,0.436,0.691,0.9,1.07,1.207,1.315,1.399,1.462,1.509,1.541,1.56,1.57,1.571,1.565,1.553,1.536,1.516,1.492,1.466,1.439,1.409,1.379,1.348,1.316,1.284,1.252,1.221,-3.126,-2.425,-1.86,-2.611,-3.376,-3.254,-2.713,-2.426,-2.719,-3.644,-5.073,-7.015,-9.479,-12.069,-14.499,-16.747,-18.618,-19.862,-20.389,-20.232,-19.492,-18.31,-16.833,-15.191,-13.492,-11.814,-10.212,-8.721,-7.358,-6.131,-5.039,-4.077,-3.235,-2.504,-1.872,-1.33,-0.866,-0.471,-0.136,0.146,0.383,0.58,0.743,0.877,0.986,1.074,1.143,1.196,1.236,1.265,1.284,1.295,1.299,1.297,1.291,1.281,1.267,1.25,1.232,1.212,1.19,1.167,1.144,1.119,-3.415,-2.575,-1.554,-1.892,-2.737,-2.903,-2.397,-1.84,-1.702,-2.17,-3.189,-4.724,-6.892,-9.445,-11.998,-14.486,-16.782,-18.604,-19.775,-20.251,-20.082,-19.374,-18.261,-16.878,-15.343,-13.751,-12.173,-10.657,-9.237,-7.929,-6.742,-5.676,-4.728,-3.89,-3.155,-2.513,-1.954,-1.471,-1.055,-0.696,-0.39,-0.128,0.094,0.282,0.44,0.572,0.682,0.773,0.847,0.906,0.954,0.99,1.018,1.038,1.051,1.058,1.061,1.059,1.054,1.047,1.036,1.024,1.01,0.995,-3.463,-2.746,-1.558,-1.357,-2.058,-2.502,-2.176,-1.494,-1.005,-1.021,-1.601,-2.686,-4.424,-6.764,-9.305,-11.891,-14.458,-16.745,-18.5,-19.605,-20.044,-19.877,-19.213,-18.177,-16.892,-15.463,-13.976,-12.494,-11.062,-9.711,-8.458,-7.312,-6.273,-5.342,-4.511,-3.775,-3.126,-2.556,-2.057,-1.621,-1.243,-0.915,-0.631,-0.386,-0.175,0.005,0.159,0.29,0.401,0.495,0.573,0.639,0.692,0.736,0.771,0.798,0.819,0.835,0.845,0.852,0.855,0.854,0.852,0.847,-3.262,-2.856,-1.799,-1.07,-1.417,-2.031,-1.973,-1.32,-0.597,-0.212,-0.35,-0.975,-2.205,-4.169,-6.553,-9.101,-11.778,-14.382,-16.624,-18.311,-19.36,-19.774,-19.622,-19.012,-18.057,-16.871,-15.546,-14.161,-12.773,-11.424,-10.142,-8.944,-7.838,-6.83,-5.917,-5.096,-4.363,-3.71,-3.131,-2.62,-2.169,-1.773,-1.426,-1.122,-0.857,-0.626,-0.425,-0.25,-0.1,0.031,0.143,0.239,0.321,0.391,0.45,0.5,0.541,0.575,0.603,0.626,0.643,0.657,0.667,0.673,-2.88,-2.849,-2.148,-1.05,-0.906,-1.509,-1.73,-1.24,-0.423,0.274,0.55,0.367,-0.333,-1.794,-3.875,-6.259,-8.888,-11.642,-14.236,-16.419,-18.041,-19.043,-19.445,-19.321,-18.77,-17.901,-16.813,-15.592,-14.306,-13.01,-11.741,-10.527,-9.383,-8.321,-7.344,-6.452,-5.645,-4.916,-4.263,-3.679,-3.158,-2.695,-2.285,-1.921,-1.6,-1.316,-1.067,-0.847,-0.655,-0.486,-0.338,-0.208,-0.095,0.003,0.088,0.162,0.226,0.281,0.328,0.368,0.402,0.431,0.454,0.474,-2.424,-2.703,-2.461,-1.255,-0.601,-0.988,-1.415,-1.179,-0.409,0.477,1.106,1.33,1.132,0.245,-1.399,-3.499,-5.94,-8.672,-11.457,-14.014,-16.134,-17.695,-18.661,-19.063,-18.974,-18.49,-17.708,-16.717,-15.597,-14.409,-13.202,-12.012,-10.865,-9.776,-8.758,-7.814,-6.946,-6.154,-5.434,-4.783,-4.197,-3.67,-3.198,-2.775,-2.398,-2.062,-1.763,-1.497,-1.261,-1.051,-0.866,-0.701,-0.556,-0.427,-0.314,-0.214,-0.126,-0.049,0.019,0.078,0.13,0.175,0.215,0.249,-1.996,-2.431,-2.617,-1.594,-0.543,-0.544,-1.033,-1.076,-0.475,0.464,1.351,1.928,2.172,1.867,0.763,-0.945,-3.077,-5.625,-8.429,-11.21,-13.717,-15.772,-17.279,-18.219,-18.631,-18.585,-18.17,-17.475,-16.582,-15.56,-14.467,-13.347,-12.235,-11.154,-10.122,-9.148,-8.239,-7.397,-6.623,-5.915,-5.269,-4.683,-4.153,-3.675,-3.243,-2.855,-2.507,-2.194,-1.914,-1.663,-1.438,-1.238,-1.058,-0.898,-0.755,-0.628,-0.514,-0.413,-0.323,-0.243,-0.172,-0.109,-0.053,-0.003,-1.662,-2.076,-2.551,-1.942,-0.716,-0.25,-0.622,-0.896,-0.547,0.313,1.339,2.195,2.801,3.029,2.522,1.298,-0.431,-2.656,-5.307,-8.144,-10.898,-13.346,-15.337,-16.798,-17.723,-18.152,-18.155,-17.812,-17.204,-16.406,-15.48,-14.479,-13.445,-12.409,-11.395,-10.418,-9.49,-8.618,-7.804,-7.05,-6.356,-5.719,-5.137,-4.606,-4.124,-3.687,-3.29,-2.932,-2.608,-2.316,-2.052,-1.814,-1.6,-1.407,-1.234,-1.078,-0.937,-0.811,-0.697,-0.595,-0.504,-0.422,-0.348,-0.281,-1.435,-1.692,-2.264,-2.174,-1.048,-0.159,-0.244,-0.634,-0.563,0.106,1.139,2.182,3.063,3.727,3.816,3.144,1.889,0.095,-2.247,-4.967,-7.808,-10.519,-12.904,-14.835,-16.258,-17.175,-17.629,-17.684,-17.415,-16.894,-16.188,-15.356,-14.446,-13.495,-12.534,-11.585,-10.665,-9.784,-8.95,-8.166,-7.436,-6.758,-6.132,-5.556,-5.028,-4.545,-4.104,-3.702,-3.335,-3.003,-2.7,-2.426,-2.177,-1.951,-1.746,-1.56,-1.392,-1.24,-1.102,-0.977,-0.864,-0.762,-0.669,-0.585,-1.286,-1.33,-1.815,-2.199,-1.425,-0.275,0.031,-0.318,-0.489,-0.081,0.834,1.954,3.02,4.002,4.623,4.534,3.801,2.51,0.605,-1.837,-4.595,-7.418,-10.076,-12.396,-14.272,-15.665,-16.581,-17.065,-17.175,-16.979,-16.544,-15.929,-15.188,-14.365,-13.496,-12.61,-11.726,-10.862,-10.029,-9.234,-8.483,-7.777,-7.119,-6.506,-5.94,-5.417,-4.935,-4.493,-4.087,-3.716,-3.376,-3.066,-2.783,-2.524,-2.288,-2.073,-1.877,-1.698,-1.535,-1.387,-1.251,-1.128,-1.015,-0.913,-1.161,-1.022,-1.294,-1.981,-1.719,-0.556,0.15,-0.0,-0.318,-0.192,0.505,1.584,2.743,3.919,4.959,5.436,5.249,4.497,3.119,1.098,-1.413,-4.184,-6.973,-9.57,-11.826,-13.653,-15.022,-15.945,-16.462,-16.629,-16.506,-16.154,-15.628,-14.975,-14.238,-13.449,-12.635,-11.817,-11.01,-10.225,-9.471,-8.754,-8.075,-7.438,-6.842,-6.286,-5.771,-5.294,-4.853,-4.446,-4.072,-3.728,-3.411,-3.121,-2.855,-2.61,-2.386,-2.181,-1.993,-1.82,-1.662,-1.518,-1.385,-1.263,-1.009,-0.775,-0.798,-1.55,-1.821,-0.91,0.091,0.258,-0.072,-0.194,0.225,1.151,2.308,3.565,4.879,5.851,6.205,6.0,5.195,3.702,1.585,-0.97,-3.732,-6.473,-9.006,-11.2,-12.984,-14.336,-15.269,-15.822,-16.046,-15.995,-15.725,-15.284,-14.718,-14.064,-13.354,-12.612,-11.858,-11.107,-10.372,-9.66,-8.978,-8.329,-7.714,-7.137,-6.595,-6.09,-5.619,-5.182,-4.777,-4.402,-4.055,-3.735,-3.439,-3.167,-2.916,-2.685,-2.472,-2.275,-2.095,-1.928,-1.775,-1.634,-0.795,-0.572,-0.392,-0.985,-1.67,-1.22,-0.123,0.401,0.203,-0.081,0.047,0.731,1.792,3.032,4.466,5.814,6.669,6.99,6.765,5.866,4.263,2.074,-0.502,-3.238,-5.922,-8.388,-10.524,-12.27,-13.609,-14.557,-15.148,-15.428,-15.449,-15.257,-14.9,-14.418,-13.845,-13.21,-12.539,-11.849,-11.155,-10.47,-9.801,-9.156,-8.537,-7.948,-7.391,-6.866,-6.372,-5.911,-5.48,-5.078,-4.704,-4.357,-4.035,-3.736,-3.46,-3.203,-2.966,-2.747,-2.544,-2.357,-2.183,-2.023];
+
+// Real 1,024-mode Havelock Wave-Resistance Spectrum (subsampled 2x -> 512 points)
+const SPEC_SIGMA = [0.01,0.0104,0.011,0.012,0.0132,0.0147,0.0165,0.0185,0.0207,0.0231,0.0258,0.0286,0.0317,0.035,0.0385,0.0422,0.0462,0.0503,0.0546,0.059,0.0637,0.0686,0.0736,0.0789,0.0843,0.0899,0.0957,0.1017,0.1078,0.1141,0.1206,0.1273,0.1341,0.1412,0.1483,0.1557,0.1632,0.1709,0.1788,0.1868,0.195,0.2034,0.2119,0.2206,0.2294,0.2384,0.2476,0.2569,0.2664,0.276,0.2858,0.2958,0.3059,0.3162,0.3266,0.3372,0.3479,0.3588,0.3698,0.381,0.3924,0.4039,0.4155,0.4273,0.4393,0.4514,0.4637,0.4761,0.4886,0.5013,0.5141,0.5271,0.5403,0.5536,0.567,0.5806,0.5943,0.6081,0.6222,0.6363,0.6506,0.665,0.6796,0.6943,0.7092,0.7242,0.7394,0.7547,0.7701,0.7857,0.8014,0.8172,0.8332,0.8494,0.8656,0.8821,0.8986,0.9153,0.9321,0.9491,0.9662,0.9834,1.0008,1.0183,1.0359,1.0537,1.0716,1.0897,1.1079,1.1262,1.1447,1.1633,1.182,1.2008,1.2198,1.239,1.2582,1.2776,1.2971,1.3168,1.3366,1.3565,1.3766,1.3968,1.4171,1.4375,1.4581,1.4788,1.4997,1.5206,1.5417,1.563,1.5843,1.6058,1.6275,1.6492,1.6711,1.6931,1.7152,1.7375,1.7599,1.7824,1.8051,1.8278,1.8508,1.8738,1.8969,1.9202,1.9436,1.9672,1.9909,2.0146,2.0386,2.0626,2.0868,2.1111,2.1355,2.1601,2.1847,2.2095,2.2345,2.2595,2.2847,2.31,2.3354,2.3609,2.3866,2.4124,2.4383,2.4644,2.4905,2.5168,2.5432,2.5698,2.5964,2.6232,2.6501,2.6771,2.7043,2.7315,2.7589,2.7864,2.8141,2.8418,2.8697,2.8977,2.9258,2.9541,2.9824,3.0109,3.0395,3.0682,3.0971,3.126,3.1551,3.1843,3.2136,3.2431,3.2726,3.3023,3.3321,3.3621,3.3921,3.4223,3.4525,3.4829,3.5134,3.5441,3.5748,3.6057,3.6367,3.6678,3.699,3.7304,3.7618,3.7934,3.8251,3.8569,3.8889,3.9209,3.9531,3.9854,4.0178,4.0503,4.0829,4.1157,4.1485,4.1815,4.2146,4.2478,4.2812,4.3146,4.3482,4.3819,4.4156,4.4496,4.4836,4.5177,4.552,4.5864,4.6208,4.6554,4.6902,4.725,4.7599,4.795,4.8302,4.8655,4.9009,4.9364,4.972,5.0078,5.0436,5.0796,5.1157,5.1519,5.1882,5.2247,5.2612,5.2979,5.3346,5.3715,5.4085,5.4456,5.4829,5.5202,5.5576,5.5952,5.6329,5.6707,5.7086,5.7466,5.7847,5.8229,5.8613,5.8997,5.9383,5.977,6.0158,6.0547,6.0937,6.1328,6.1721,6.2114,6.2509,6.2905,6.3302,6.37,6.4099,6.4499,6.49,6.5303,6.5706,6.6111,6.6517,6.6923,6.7331,6.774,6.8151,6.8562,6.8974,6.9388,6.9802,7.0218,7.0635,7.1052,7.1471,7.1891,7.2312,7.2735,7.3158,7.3582,7.4008,7.4435,7.4862,7.5291,7.5721,7.6152,7.6584,7.7017,7.7451,7.7886,7.8323,7.876,7.9199,7.9639,8.0079,8.0521,8.0964,8.1408,8.1853,8.2299,8.2746,8.3195,8.3644,8.4094,8.4546,8.4999,8.5452,8.5907,8.6363,8.682,8.7278,8.7737,8.8197,8.8658,8.912,8.9583,9.0048,9.0513,9.098,9.1447,9.1916,9.2386,9.2856,9.3328,9.3801,9.4275,9.475,9.5226,9.5703,9.6182,9.6661,9.7141,9.7623,9.8105,9.8589,9.9073,9.9559,10.0046,10.0533,10.1022,10.1512,10.2003,10.2495,10.2988,10.3482,10.3977,10.4473,10.497,10.5469,10.5968,10.6468,10.697,10.7472,10.7976,10.848,10.8986,10.9492,11.0,11.0509,11.1019,11.1529,11.2041,11.2554,11.3068,11.3583,11.4099,11.4616,11.5134,11.5653,11.6174,11.6695,11.7217,11.774,11.8265,11.879,11.9317,11.9844,12.0372,12.0902,12.1433,12.1964,12.2497,12.303,12.3565,12.4101,12.4637,12.5175,12.5714,12.6254,12.6795,12.7337,12.7879,12.8423,12.8968,12.9514,13.0061,13.0609,13.1158,13.1709,13.226,13.2812,13.3365,13.3919,13.4474,13.5031,13.5588,13.6146,13.6705,13.7266,13.7827,13.8389,13.8953,13.9517,14.0082,14.0649,14.1216,14.1785,14.2354,14.2925,14.3496,14.4069,14.4642,14.5217,14.5792,14.6369,14.6946,14.7525,14.8105,14.8685,14.9267,14.9849,15.0433,15.1018,15.1603,15.219,15.2778,15.3366,15.3956,15.4547,15.5138,15.5731,15.6325,15.6919,15.7515,15.8112,15.871,15.9308,15.9908,16.0509,16.111,16.1713,16.2317,16.2922,16.3527,16.4134,16.4742,16.535,16.596,16.6571,16.7183,16.7795,16.8409,16.9024,16.9639,17.0256,17.0874,17.1492,17.2112,17.2733,17.3354,17.3977,17.4601,17.5225,17.5851,17.6478,17.7105,17.7734,17.8364,17.8994,17.9626];
+const SPEC_DRW   = [16.8502,16.851,16.8525,16.855,16.8584,16.863,16.8689,16.8765,16.886,16.8977,16.9119,16.9291,16.9495,16.9735,17.0017,17.0345,17.0722,17.1154,17.1646,17.2202,17.2829,17.3531,17.4315,17.5185,17.6148,17.7209,17.8375,17.9651,18.1044,18.256,18.4205,18.5985,18.7907,18.9976,19.2199,19.4582,19.713,19.985,20.2747,20.5826,20.9092,21.2549,21.6203,22.0055,22.4111,22.8371,23.2839,23.7514,24.2398,24.7489,25.2787,25.8287,26.3986,26.9879,27.5959,28.2218,28.8645,29.523,30.196,30.8816,31.5788,32.2853,32.9991,33.718,34.4394,35.1607,35.8791,36.5914,37.2943,37.9846,38.6585,39.3124,39.9422,40.5441,41.1139,41.6475,42.1406,42.589,42.9886,43.3352,43.6248,43.8535,44.0176,44.1136,44.1383,44.0888,43.9625,43.7573,43.4715,43.1038,42.6534,42.1203,41.5047,40.8076,40.0306,39.1759,38.2463,37.2452,36.1766,35.0451,33.8558,32.6144,31.327,30.0001,28.6407,27.2557,25.8528,24.4392,23.0227,21.6106,20.2105,18.8295,17.4744,16.1519,14.8679,13.6281,12.4373,11.3001,10.22,9.2,8.2423,7.3485,6.5193,5.7549,5.0545,4.4171,3.8406,3.323,2.8612,2.4522,2.0925,1.7783,1.506,1.2715,1.0709,0.9006,0.7568,0.6359,0.5349,0.4508,0.3808,0.3226,0.2742,0.2338,0.1999,0.1714,0.1472,0.1266,0.1092,0.0943,0.0818,0.0714,0.0629,0.0561,0.051,0.0474,0.0451,0.044,0.0439,0.0446,0.0458,0.0474,0.0491,0.0507,0.0521,0.0531,0.0536,0.0536,0.053,0.0519,0.0504,0.0484,0.0462,0.0438,0.0415,0.0393,0.0374,0.0359,0.0348,0.0342,0.0341,0.0343,0.0349,0.0356,0.0364,0.037,0.0374,0.0372,0.0365,0.0351,0.0331,0.0304,0.0273,0.0238,0.0203,0.0169,0.0138,0.0114,0.0097,0.0089,0.0088,0.0095,0.0107,0.0121,0.0135,0.0146,0.0151,0.0148,0.0137,0.0119,0.0096,0.0071,0.0047,0.0028,0.0016,0.0012,0.0017,0.003,0.0047,0.0065,0.0079,0.0088,0.0089,0.0082,0.0068,0.005,0.0032,0.0016,0.0005,0.0,0.0002,0.0007,0.0014,0.002,0.0022,0.0021,0.0017,0.0011,0.0005,0.0001,0.0,0.0002,0.0006,0.001,0.0013,0.0014,0.0013,0.0011,0.0008,0.0005,0.0004,0.0003,0.0003,0.0003,0.0002,0.0001,0.0001,0.0002,0.0005,0.0007,0.0009,0.0009,0.0008,0.0005,0.0003,0.0001,0.0,0.0001,0.0002,0.0003,0.0003,0.0002,0.0002,0.0001,0.0001,0.0002,0.0002,0.0002,0.0001,0.0001,0.0,0.0001,0.0001,0.0001,0.0001,0.0,0.0,0.0001,0.0001,0.0001,0.0001,0.0001,0.0001,0.0002,0.0002,0.0001,0.0,0.0,0.0001,0.0002,0.0003,0.0002,0.0001,0.0,0.0001,0.0002,0.0003,0.0002,0.0001,0.0,0.0,0.0002,0.0002,0.0001,0.0,0.0,0.0001,0.0001,0.0001,0.0,0.0,0.0001,0.0001,0.0,0.0,0.0,0.0001,0.0001,0.0,0.0,0.0001,0.0001,0.0001,0.0,0.0,0.0,0.0,0.0,0.0,0.0001,0.0001,0.0001,0.0001,0.0001,0.0,0.0,0.0,0.0,0.0,0.0001,0.0001,0.0002,0.0001,0.0001,0.0001,0.0001,0.0,0.0,0.0,0.0001,0.0001,0.0002,0.0002,0.0001,0.0001,0.0,0.0,0.0,0.0,0.0,0.0,0.0001,0.0001,0.0,0.0,0.0001,0.0001,0.0001,0.0,0.0,0.0,0.0,0.0,0.0001,0.0002,0.0002,0.0,0.0,0.0001,0.0001,0.0,0.0001,0.0002,0.0002,0.0001,0.0,0.0,0.0001,0.0001,0.0002,0.0001,0.0,0.0001,0.0001,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0001,0.0001,0.0,0.0,0.0002,0.0002,0.0,0.0,0.0001,0.0,0.0,0.0,0.0,0.0,0.0001,0.0,0.0,0.0,0.0001,0.0,0.0,0.0,0.0001,0.0,0.0,0.0002,0.0001,0.0,0.0001,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0001,0.0001,0.0,0.0001,0.0,0.0,0.0,0.0001,0.0,0.0,0.0001,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0001,0.0,0.0,0.0001,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0001,0.0,0.0001,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0];
+
+function sampleWakeMM(x, absY) {
+  const fx = Math.max(0, Math.min(WAKE_NX - 1.0001, ((x - WAKE_X0) / (WAKE_X1 - WAKE_X0)) * (WAKE_NX - 1)));
+  const fy = Math.max(0, Math.min(WAKE_NY - 1.0001, (absY / WAKE_Y_MAX) * (WAKE_NY - 1)));
+  const ix = Math.floor(fx), iy = Math.floor(fy);
+  const tx = fx - ix, ty = fy - iy;
+  const i00 = ZETA_MM[ix * WAKE_NY + iy];
+  const i10 = ZETA_MM[(ix + 1) * WAKE_NY + iy];
+  const i01 = ZETA_MM[ix * WAKE_NY + (iy + 1)];
+  const i11 = ZETA_MM[(ix + 1) * WAKE_NY + (iy + 1)];
+  return (1 - tx) * ((1 - ty) * i00 + ty * i01) + tx * ((1 - ty) * i10 + ty * i11);
+}
+
+// Diverging ocean-wave colormap (-20.5 mm -> +36.5 mm, centered at 0 mm)
+function wakeColorRGB(zmm) {
+  if (zmm < 0) {
+    const t = Math.min(1, Math.max(0, -zmm / 20.5));
+    // 0 -> slate/white (241,245,249), 0.45 -> sky (2,132,199), 1.0 -> deep navy (8,47,73)
+    if (t < 0.45) {
+      const u = t / 0.45;
+      return [
+        Math.round(241 + u * (14 - 241)),
+        Math.round(245 + u * (145 - 245)),
+        Math.round(249 + u * (212 - 249))
+      ];
+    } else {
+      const u = (t - 0.45) / 0.55;
+      return [
+        Math.round(14 + u * (8 - 14)),
+        Math.round(145 + u * (47 - 145)),
+        Math.round(212 + u * (73 - 212))
+      ];
+    }
+  } else {
+    const t = Math.min(1, Math.max(0, zmm / 36.5));
+    // 0 -> (241,245,249), 0.45 -> amber (245,158,11), 1.0 -> crimson crest (185,28,28)
+    if (t < 0.45) {
+      const u = t / 0.45;
+      return [
+        Math.round(241 + u * (245 - 241)),
+        Math.round(245 + u * (158 - 245)),
+        Math.round(249 + u * (11 - 249))
+      ];
+    } else {
+      const u = (t - 0.45) / 0.55;
+      return [
+        Math.round(245 + u * (185 - 245)),
+        Math.round(158 + u * (28 - 158)),
+        Math.round(11 + u * (28 - 11))
+      ];
+    }
+  }
+}
+
+function renderWakeCanvas() {
+  const canvas = document.getElementById('wake-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const padL = 46, padR = 16, padT = 16, padB = 34;
+  const pw = W - padL - padR, ph = H - padT - padB;
+
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(0, 0, W, H);
+
+  const img = ctx.createImageData(pw, ph);
+  const data = img.data;
+  for (let py = 0; py < ph; py++) {
+    const yPhys = WAKE_Y_MAX * (1 - 2 * (py / (ph - 1)));
+    const absY = Math.abs(yPhys);
+    for (let px = 0; px < pw; px++) {
+      const xPhys = WAKE_X0 + (WAKE_X1 - WAKE_X0) * (px / (pw - 1));
+      const z = sampleWakeMM(xPhys, absY);
+      const rgb = wakeColorRGB(z);
+      const off = (py * pw + px) * 4;
+      data[off] = rgb[0];
+      data[off + 1] = rgb[1];
+      data[off + 2] = rgb[2];
+      data[off + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, padL, padT);
+
+  const xToPx = x => padL + ((x - WAKE_X0) / (WAKE_X1 - WAKE_X0)) * pw;
+  const yToPy = y => padT + ((WAKE_Y_MAX - y) / (2 * WAKE_Y_MAX)) * ph;
+
+  // Centerline y = 0
+  ctx.save();
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(padL, yToPy(0));
+  ctx.lineTo(padL + pw, yToPy(0));
+  ctx.stroke();
+  ctx.restore();
+
+  // Optional +/- 19.47 deg Kelvin cusp rays from bow/source centroid (x = 4.0 m)
+  if (document.getElementById('toggle-cusp').checked) {
+    const tanKelvin = 1.0 / Math.sqrt(8.0); // tan(19.4712 deg) = 0.35355
+    const xOrigin = 0.5;
+    const dxMax = WAKE_X1 - xOrigin;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    [-1, 1].forEach(sgn => {
+      ctx.beginPath();
+      ctx.moveTo(xToPx(xOrigin), yToPy(0));
+      ctx.lineTo(xToPx(WAKE_X1), yToPy(sgn * dxMax * tanKelvin));
+      ctx.stroke();
+    });
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillText('19.47° Kelvin cusp', xToPx(15.2), yToPy(5.8));
+    ctx.restore();
+  }
+
+  // Optional 8m boat hull + main/aft submerged hydrofoils (x in [0, 8],船 bow at x=0..8? Note: wake propagates toward +x!)
+  if (document.getElementById('toggle-hull').checked) {
+    ctx.save();
+    // In fixture: transom x=0, bow/aft foil x=0..8, wake propagates downstream toward +x
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    // Smooth demihull mirrored silhouette x in [0, 8], half-beam 0.95 m
+    for (let i = 0; i <= 32; i++) {
+      const u = i / 32;
+      const x = u * 8.0;
+      const b = 0.95 * Math.sin(0.5 * Math.PI * (1.0 - 0.82 * u * u));
+      const px = xToPx(x), py = yToPy(b);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    for (let i = 32; i >= 0; i--) {
+      const u = i / 32;
+      const x = u * 8.0;
+      const b = -0.95 * Math.sin(0.5 * Math.PI * (1.0 - 0.82 * u * u));
+      ctx.lineTo(xToPx(x), yToPy(b));
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Hydrofoils at x = 2.6..2.92 and x = 6.1..6.42, span y in [-0.8, 0.8]
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2.4;
+    [2.76, 6.26].forEach(xf => {
+      ctx.beginPath();
+      ctx.moveTo(xToPx(xf), yToPy(-0.85));
+      ctx.lineTo(xToPx(xf), yToPy(0.85));
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  // Axes ticks & labels
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(padL, padT, pw, ph);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '11px "JetBrains Mono", Menlo, monospace';
+  ctx.textAlign = 'center';
+  for (let x = -4; x <= 24; x += 4) {
+    const px = xToPx(x);
+    ctx.fillText(x + 'm', px, H - 12);
+  }
+  ctx.textAlign = 'right';
+  for (let y = -10; y <= 10; y += 5) {
+    const py = yToPy(y);
+    ctx.fillText((y > 0 ? '+' : '') + y + 'm', padL - 6, py + 4);
+  }
+}
+
+function renderSpectrumCanvas() {
+  const canvas = document.getElementById('spec-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const padL = 50, padR = 16, padT = 20, padB = 34;
+  const pw = W - padL - padR, ph = H - padT - padB;
+
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(0, 0, W, H);
+
+  const maxSig = 8.0; // 99.9% of wave energy lives in sigma in [0, 8]
+  let maxY = 0;
+  for (let i = 0; i < SPEC_DRW.length; i++) {
+    if (SPEC_SIGMA[i] <= maxSig && SPEC_DRW[i] > maxY) maxY = SPEC_DRW[i];
+  }
+  maxY *= 1.08;
+
+  const sToPx = s => padL + (s / maxSig) * pw;
+  const vToPy = v => padT + ph - (v / maxY) * ph;
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.lineWidth = 1;
+  for (let g = 0; g <= 4; g++) {
+    const py = padT + (g / 4) * ph;
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(padL + pw, py); ctx.stroke();
+  }
+
+  // Filled area under dRw/dsigma
+  const grad = ctx.createLinearGradient(0, padT, 0, padT + ph);
+  grad.addColorStop(0, 'rgba(56, 189, 248, 0.50)');
+  grad.addColorStop(1, 'rgba(56, 189, 248, 0.02)');
+
+  ctx.beginPath();
+  ctx.moveTo(sToPx(0), vToPy(0));
+  for (let i = 0; i < SPEC_SIGMA.length; i++) {
+    if (SPEC_SIGMA[i] > maxSig) break;
+    ctx.lineTo(sToPx(SPEC_SIGMA[i]), vToPy(SPEC_DRW[i]));
+  }
+  ctx.lineTo(sToPx(maxSig), vToPy(0));
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Stroke curve
+  ctx.beginPath();
+  for (let i = 0; i < SPEC_SIGMA.length; i++) {
+    if (SPEC_SIGMA[i] > maxSig) break;
+    const px = sToPx(SPEC_SIGMA[i]), py = vToPy(SPEC_DRW[i]);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(padL, padT, pw, ph);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '11px "JetBrains Mono", Menlo, monospace';
+  ctx.textAlign = 'center';
+  for (let s = 0; s <= 8; s += 2) {
+    ctx.fillText('σ=' + s, sToPx(s), H - 12);
+  }
+  ctx.textAlign = 'right';
+  for (let g = 0; g <= 4; g++) {
+    const val = maxY * (1 - g / 4);
+    ctx.fillText(val.toFixed(0) + ' N', padL - 6, padT + (g / 4) * ph + 4);
+  }
+}
+
+document.getElementById('toggle-cusp').addEventListener('change', renderWakeCanvas);
+document.getElementById('toggle-hull').addEventListener('change', renderWakeCanvas);
+
+const wakeCanvas = document.getElementById('wake-canvas');
+wakeCanvas.addEventListener('mousemove', e => {
+  const rect = wakeCanvas.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (wakeCanvas.width / rect.width);
+  const cy = (e.clientY - rect.top) * (wakeCanvas.height / rect.height);
+  const padL = 46, padR = 16, padT = 16, padB = 34;
+  const pw = wakeCanvas.width - padL - padR, ph = wakeCanvas.height - padT - padB;
+  if (cx < padL || cx > padL + pw || cy < padT || cy > padT + ph) return;
+  const x = WAKE_X0 + ((cx - padL) / pw) * (WAKE_X1 - WAKE_X0);
+  const y = WAKE_Y_MAX * (1 - 2 * ((cy - padT) / ph));
+  const z = sampleWakeMM(x, Math.abs(y));
+  document.getElementById('wake-readout').textContent =
+    'x = ' + x.toFixed(2) + ' m, y = ' + (y >= 0 ? '+' : '') + y.toFixed(2) + ' m → ζ = ' + (z >= 0 ? '+' : '') + z.toFixed(2) + ' mm';
+});
+
+renderWakeCanvas();
+renderSpectrumCanvas();
+</script>
+</body>
+</html>

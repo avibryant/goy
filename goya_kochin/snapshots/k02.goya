@@ -1,0 +1,26 @@
+# === Dictionary ===
+: over [ dup ] dip swap ;
+: swapd [ swap ] dip ;
+: -rot swap swapd ;
+: snd unpair swap drop ;
+: unpaird [ unpair ] dip ;
+: paird [ pair ] dip ;
+: muld [ * ] dip ;
+: rpair swap pair ;
+: unpair2 unpaird unpair swapd ;
+: pair_map unpaird dup swapd i [ i ] dip pair ;
+: c_add unpair2 + [ + ] dip pair ;
+: v3_add unpair2 c_add [ + ] dip pair ;
+: c_scale [ * ] curry pair_map ;
+: v3_scale unpaird dup swapd c_scale muld pair ;
+: sq_sum2 dup * swap dup * + ;
+: v3_det_yz [ snd ] dip snd unpair2 -rot * muld - ;
+: v3_cross_step over over v3_det_yz -rot [ unpair unpair swapd rpair pair ] dip unpair unpair swapd rpair pair ;
+: v3_fma2 [ unpaird v3_scale v3_add ] curry pair_map ;
+: v3_sum_diff unpair over over v3_add -rot swap -1.0 v3_scale v3_add pair ;
+: c_sub unpair2 - [ - ] dip pair ;
+: c_exp unpair [ exp ] dip dup cos swap sin pair swap c_scale ;
+
+# === Solutions ===
+@k1_quad_gauss9 pair [ unpair [ [ unpair unpair paird unpair rpair pair [ v3_sum_diff ] pair_map unpair unpair2 pair paird pair [ v3_sum_diff [ 0.25 v3_scale ] pair_map ] pair_map ] dip swap ] dip [ [ [ unpair unpair -rot ] dip dup [ snd ] pair_map -rot swap v3_fma2 dup snd [ rpair swap v3_fma2 ] dip unpaird v3_cross_step v3_cross_step v3_det_yz sq_sum2 swap dup * + 1e-30 + sqrt swapd swap * pair ] curry map ] dip [ dup 0.0 [ snd + ] reduce 1e-20 over over > -rot select ] dip rpair [ unpair2 / [ [ unpair unpair ] dip - 0.0 over over < -rot select ] dip pair pair pair ] curry map ] curry map ;
+@k2_hollow_and_segment over unpair drop * 0.5 * dup -1.0 * swap dup dup * dup 0.04 < swap dup -1.0 15120.0 / * 1.0 280.0 / + over * -0.1 + * 1.0 + swapd [ dup dup sin swap dup cos * - 3.0 * swap dup dup * * [ over ] dip 1.0 swap select / ] dip swap select rpair [ paird [ unpair2 unpair2 * muld pair muld pair ] curry pair_map ] dip swap 1.0 -1.0 pair swap [ swap [ [ unpair unpair ] dip swap [ * + -1.0 * ] dip rpair ] curry pair_map dup unpair swap c_sub [ dup unpair c_add 0.5 c_scale c_exp swap [ c_exp ] pair_map unpair swap c_sub ] dip dup [ swap over over unpair2 * muld + -rot unpair2 -rot * muld - pair ] dip unpair sq_sum2 dup 0.0001 < dup swapd swap 1.0 swap select 1.0 swap / swapd c_scale swapd select ] curry pair_map pair ;

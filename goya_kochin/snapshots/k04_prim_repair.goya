@@ -1,0 +1,47 @@
+# === Dictionary ===
+: w1 [ swap ] dip ;
+: w2 [ unpair ] dip ;
+: w3 w2 unpair w1 ;
+: w4 swap w1 ;
+: w5 dip pair ;
+: w6 [ w4 ] dip ;
+: w7 [ w3 ] dip dup w6 i [ i ] w5 ;
+: w8 w2 dup w1 i [ i ] w5 ;
+: w9 dip swap ;
+: w10 [ dup ] ;
+: w11 w10 w9 ;
+: w12 [ * ] ;
+: w13 w11 w11 ;
+: w14 * w12 dip ;
+: w15 w13 w3 w14 - w4 w3 w4 w14 + pair ;
+: w16 w1 swap ;
+: w17 [ + ] ;
+: w18 [ pair ] dip ;
+: w19 curry w8 ;
+: w20 dup * ;
+: w21 w20 swap w20 + ;
+: w22 unpair unpair ;
+: w23 dup cos swap sin pair ;
+: w24 w12 w19 ;
+: w25 unpair [ exp ] dip w23 swap w24 ;
+: w26 w12 w5 ;
+: w27 unpair swap [ - ] w7 ;
+: w28 [ w18 [ w3 w3 * w26 w26 ] w19 1.0 -1.0 pair swap [ swap [ [ w22 ] w9 [ * + -1.0 * ] w9 pair ] w19 dup w27 [ dup unpair w17 w7 0.5 w24 w25 swap [ w25 ] w8 w27 ] dip dup [ unpair -1.0 * pair w15 ] dip unpair w21 dup 0.0001 < dup w16 1.0 swap select w1 [ / ] w19 w1 select ] w19 ] dip ;
+: w29 unpair swap drop ;
+: w30 [ w11 ] dip ;
+: w31 swap pair ;
+: w32 * 0.5 * dup -1.0 * swap dup w20 dup 0.04 < swap dup -1.0 15120.0 / * 1.0 280.0 / + w11 * -0.1 + * 1.0 + w1 [ dup dup w23 unpair w4 * - 3.0 * swap dup w20 * w30 1.0 swap select / ] w9 select w31 ;
+: w33 [ [ 0.0 dup pair dup pair ] dip ] dip curry reduce ;
+: w34 [ w17 w7 ] w7 ;
+: w35 pair pair ;
+: w36 [ swap [ w22 w1 unpair swap ] dip w10 dip dup w20 w16 + w16 sqrt w4 w18 dup sqrt w30 dup [ w24 ] dip [ swap w2 w35 ] dip w16 unpair w16 pair swap [ / ] w19 w10 w5 swap w16 unpair w16 dup unpair drop w16 w32 w1 unpair w26 pair w1 [ w2 w1 unpair w1 [ w22 w22 [ w18 w1 pair ] dip ] w9 0.5 > swap 1.0 0.0 pair select w18 unpair [ w16 dup ] w5 swap w6 w22 w18 w16 w31 w16 unpair w16 w3 w14 - [ w12 w7 unpair w13 + w4 - pair ] dip [ w31 ] w19 [ [ unpair w4 w3 w3 w2 w1 * dup -45.0 > w4 exp * 0.0 select w12 dip [ [ * swap - ] dip ] dip [ w13 + w4 - pair -1.0 w24 ] dip [ [ w23 ] dip w24 ] w19 w34 ] w33 ] w9 [ w15 ] w7 w34 ] w33 swap [ [ w22 ] dip unpair w1 w12 w7 dup unpair -1.0 swap w26 pair [ dup w29 w29 [ [ w11 w29 w29 w11 w29 w29 w13 > w4 select ] w9 ] dip * -45.0 > w28 ] dip w1 [ w15 ] w7 w30 w34 w16 select ] curry reduce ] ;
+: w37 w2 dup w1 w24 w26 w3 w17 w7 w17 w5 ;
+: w38 [ w29 ] dip w29 w3 w4 w14 - ;
+: w39 w13 w38 w4 [ w22 w16 w35 ] dip w22 w16 w35 ;
+: w40 unpair w13 w3 w17 w7 w17 w5 swap w16 -1.0 w37 pair ;
+
+# === Solutions ===
+@k1_quad_gauss9 pair [ unpair [ [ w22 w18 unpair swap w35 [ w40 ] w8 unpair w3 pair w18 pair [ w40 [ 0.25 w2 dup w1 w24 w26 ] w8 ] w8 ] w9 ] dip [ [ [ w22 w4 ] dip dup [ w29 ] w8 swap w16 [ w2 w37 ] w19 dup w29 [ w31 swap [ w2 w37 ] w19 ] dip w2 w39 w39 w38 w21 swap w20 + 1e-30 + sqrt w16 * pair ] curry map ] dip [ dup 0.0 [ w29 + ] reduce 1e-20 w13 > w4 select ] w9 pair [ w3 / [ [ w22 ] dip - 0.0 w13 < w4 select ] w5 w35 ] curry map ] curry map ;
+@k2_hollow_and_segment w11 unpair drop swap w32 w28 w31 ;
+@k3_kochin_spectrum [ w35 ] w9 w36 curry map ;
+@k4_wave_resistance [ unpair [ w22 w16 w20 / dup dup sqrt * w16 * 3.14159265 / swap ] dip w10 dip w22 [ w35 ] dip w16 w31 [ w6 ] dip [ w35 ] w5 ] w9 [ w2 w1 w10 dip unpair w36 dip unpair w16 dup unpair w17 w7 unpair w21 swap [ unpair w21 ] w8 unpair + 0.5 * select w1 [ w20 w11 + swap / sqrt ] dip * * ] curry map 0.0 w17 reduce * ;

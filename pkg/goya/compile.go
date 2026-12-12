@@ -230,6 +230,9 @@ func (c *compiler) materializeArray(v SymVal) (SymVal, error) {
 	n := v.Arr.Len
 	elemShape := v.Arr.ElemShape
 	stride := FlatCount(elemShape)
+	if c.target == TargetMetal && n*stride > 64 {
+		return v, nil
+	}
 	buf := c.fresh("arr")
 	c.emit("float %s[%d];", buf, n*stride)
 	idx := c.fresh("mi")
@@ -561,7 +564,7 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		st.push(c.letScalar(KindInt, fmt.Sprintf("euclid_mod(%s, %s)", a.Expr, b.Expr)))
 		return nil
 
-	case "sin", "cos":
+	case "sin", "cos", "exp":
 		x, err := st.pop(name)
 		if err != nil {
 			return err
@@ -704,49 +707,71 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		if len(tSt.items) != len(fSt.items) {
 			return fmt.Errorf("branch: stack height mismatch %d vs %d", len(tSt.items), len(fSt.items))
 		}
-		// Declare phi variables for all scalars across resulting stack items.
+		// Merge resulting stack items recursively, creating phi variables only for modified scalars
+		// and passing untouched arrays (including arrays nested inside pairs) straight through.
 		var outItems []SymVal
-		var tLeaves, fLeaves []SymVal
-		var phiVars []string
-		var phiKinds []Kind
-		for i := range tSt.items {
-			if tSt.items[i].Kind == KindArray && fSt.items[i].Kind == KindArray && tSt.items[i].Arr == fSt.items[i].Arr {
-				outItems = append(outItems, tSt.items[i])
-				continue
+		var tAssigns, fAssigns []string
+		var mergeSym func(tv, fv SymVal) (SymVal, error)
+		mergeSym = func(tv, fv SymVal) (SymVal, error) {
+			if tv.Kind == KindQuot || fv.Kind == KindQuot {
+				return SymVal{}, fmt.Errorf("branch: quotation cannot cross branch boundary")
 			}
-			if !tSt.items[i].Shape.Equal(fSt.items[i].Shape) {
-				return fmt.Errorf("branch: item %d shape mismatch %s vs %s",
-					i, tSt.items[i].Shape.String(), fSt.items[i].Shape.String())
-			}
-			if tSt.items[i].Kind == KindArray {
-				return fmt.Errorf("branch: returning arrays from branch arms not supported (use select inside map)")
-			}
-			var tl, fl []SymVal
-			flattenScalars(tSt.items[i], &tl)
-			flattenScalars(fSt.items[i], &fl)
-			pIdx := len(phiVars)
-			for j := range tl {
+			if (tv.Kind == KindFloat || tv.Kind == KindInt) && (fv.Kind == KindFloat || fv.Kind == KindInt) && tv.Kind != fv.Kind {
 				pv := c.fresh("phi")
-				c.emit("%s %s;", c.cType(tl[j].Kind), pv)
-				phiVars = append(phiVars, pv)
-				phiKinds = append(phiKinds, tl[j].Kind)
-				tLeaves = append(tLeaves, tl[j])
-				fLeaves = append(fLeaves, fl[j])
+				c.emit("float %s;", pv)
+				tAssigns = append(tAssigns, fmt.Sprintf("%s = %s;", pv, c.asF32Expr(tv)))
+				fAssigns = append(fAssigns, fmt.Sprintf("%s = %s;", pv, c.asF32Expr(fv)))
+				return SymVal{Kind: KindFloat, Shape: ScalarShape(KindFloat), Expr: pv}, nil
 			}
-			outItems = append(outItems, unflattenScalars(tSt.items[i].Shape, phiVars, phiKinds, &pIdx))
+			if !tv.Shape.Equal(fv.Shape) {
+				return SymVal{}, fmt.Errorf("branch: shape mismatch %s vs %s", tv.Shape.String(), fv.Shape.String())
+			}
+			switch tv.Kind {
+			case KindArray:
+				if tv.Arr == fv.Arr {
+					return tv, nil
+				}
+				return SymVal{}, fmt.Errorf("branch: returning distinct arrays from branch arms not supported (use select inside map)")
+			case KindPair:
+				l, err := mergeSym(*tv.Left, *fv.Left)
+				if err != nil {
+					return SymVal{}, err
+				}
+				r, err := mergeSym(*tv.Right, *fv.Right)
+				if err != nil {
+					return SymVal{}, err
+				}
+				return SymVal{Kind: KindPair, Shape: PairShape(l.Shape, r.Shape), Left: &l, Right: &r}, nil
+			default:
+				if tv.Kind == fv.Kind && tv.Expr == fv.Expr {
+					return tv, nil
+				}
+				pv := c.fresh("phi")
+				c.emit("%s %s;", c.cType(tv.Kind), pv)
+				tAssigns = append(tAssigns, fmt.Sprintf("%s = %s;", pv, tv.Expr))
+				fAssigns = append(fAssigns, fmt.Sprintf("%s = %s;", pv, fv.Expr))
+				return SymVal{Kind: tv.Kind, Shape: tv.Shape, Expr: pv}, nil
+			}
+		}
+		for i := range tSt.items {
+			mv, err := mergeSym(tSt.items[i], fSt.items[i])
+			if err != nil {
+				return err
+			}
+			outItems = append(outItems, mv)
 		}
 		c.emit("if (%s) {", cond.Expr)
 		c.lines = append(c.lines, tLines...)
 		c.indent++
-		for j, pv := range phiVars {
-			c.emit("%s = %s;", pv, tLeaves[j].Expr)
+		for _, asgn := range tAssigns {
+			c.emit("%s", asgn)
 		}
 		c.indent--
 		c.emit("} else {")
 		c.lines = append(c.lines, fLines...)
 		c.indent++
-		for j, pv := range phiVars {
-			c.emit("%s = %s;", pv, fLeaves[j].Expr)
+		for _, asgn := range fAssigns {
+			c.emit("%s", asgn)
 		}
 		c.indent--
 		c.emit("}")

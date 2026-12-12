@@ -1,0 +1,18 @@
+# === Dictionary ===
+: w1 [ swap ] dip ;
+: w2 [ unpair ] dip ;
+: w3 dip pair ;
+: w4 w2 dup w1 i [ i ] w3 ;
+: w5 [ dup ] dip swap [ dup ] dip swap ;
+: w6 unpair swap drop ;
+: w7 swap w1 ;
+: w8 unpair w1 ;
+: w9 [ w6 ] dip w6 w2 w8 w7 * [ * ] dip - ;
+: w10 w8 w2 w8 + [ + ] w3 [ + ] w3 ;
+: w11 w2 dup w1 [ * ] curry w4 [ * ] w3 ;
+: w12 w10 w7 swap -1.0 w11 w2 w10 ;
+: w13 w5 w9 w7 [ unpair w8 swap pair pair ] dip unpair w8 swap pair pair ;
+: w14 swap [ w2 w11 w2 w10 ] curry w4 ;
+
+# === Solutions ===
+@k1_quad_gauss9 pair [ unpair [ [ unpair unpair [ pair ] dip unpair swap pair pair [ unpair w5 w2 w12 pair ] w4 unpair w2 w8 pair [ pair ] w3 [ unpair w5 w2 w12 pair [ 0.25 w11 ] w4 ] w4 ] dip swap ] dip [ [ [ unpair unpair w7 ] dip dup [ w6 ] w4 w7 w14 dup w6 [ swap pair w14 ] dip w2 w13 w13 w9 dup * swap dup * + swap dup * + 1e-30 + sqrt w1 swap * pair ] curry map ] dip [ dup 0.0 [ w6 + ] reduce 1e-20 w5 > w7 select ] dip swap pair [ w2 w8 / [ [ unpair unpair ] dip - 0.0 w5 < w7 select ] w3 pair pair ] curry map ] curry map ;

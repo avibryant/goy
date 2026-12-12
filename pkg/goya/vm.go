@@ -230,7 +230,7 @@ var GoyaPrimitives = []goy.PrimitiveInfo{
 	{"i", "comb", "[Q] -- ...", "Execute quotation [Q]"},
 	{"curry", "comb", "x [Q] -- [x Q]", "Capture data value x onto the front of quotation [Q]"},
 
-	// Scalar Math, Comparison & Branchless Select (12)
+	// Scalar Math, Comparison & Branchless Select (13)
 	{"+", "arith", "a b -- (a+b)", "Addition (i32+i32 -> i32, else f32)"},
 	{"-", "arith", "a b -- (a-b)", "Subtraction (i32-i32 -> i32, else f32)"},
 	{"*", "arith", "a b -- (a*b)", "Multiplication (i32*i32 -> i32, else f32)"},
@@ -238,6 +238,7 @@ var GoyaPrimitives = []goy.PrimitiveInfo{
 	{"%", "arith", "a b -- (a%b)", "Euclidean integer remainder"},
 	{"sin", "math", "x -- sin(x)", "Sine in radians (f32)"},
 	{"cos", "math", "x -- cos(x)", "Cosine in radians (f32)"},
+	{"exp", "math", "x -- exp(x)", "Natural exponential e^x (f32)"},
 	{"sqrt", "math", "x -- sqrt(x)", "Square root (f32, clamps tiny [-1e-7, 0] to 0)"},
 	{"=", "cmp", "a b -- bool", "Scalar equality"},
 	{"<", "cmp", "a b -- bool", "Scalar less-than"},
@@ -636,6 +637,12 @@ func (vm *VM) execWord(name string) error {
 			return err
 		}
 		return vm.push(FloatVal(float32(math.Cos(float64(x.AsF32())))))
+	case "exp":
+		x, err := vm.popNum("exp")
+		if err != nil {
+			return err
+		}
+		return vm.push(FloatVal(float32(math.Exp(float64(x.AsF32())))))
 	case "sqrt":
 		x, err := vm.popNum("sqrt")
 		if err != nil {

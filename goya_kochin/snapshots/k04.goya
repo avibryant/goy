@@ -1,0 +1,48 @@
+# === Dictionary ===
+: dupd [ dup ] dip ;
+: over dupd swap ;
+: overd [ over ] dip ;
+: swapd [ swap ] dip ;
+: -rot swap swapd ;
+: -rotd [ -rot ] dip ;
+: rot swapd swap ;
+: dip_swap dip swap ;
+: dup2 over over ;
+: snd unpair swap drop ;
+: unpaird [ unpair ] dip ;
+: paird [ pair ] dip ;
+: muld [ * ] dip ;
+: rpair swap pair ;
+: pack3d [ pair pair ] dip ;
+: unpack3 unpair unpair ;
+: unpack3d [ unpack3 ] dip ;
+: unpair2 unpaird unpair swapd ;
+: pair_both i [ i ] dip pair ;
+: pair_map unpaird dup swapd pair_both ;
+: pair_with curry pair_map ;
+: pair_zip [ unpair2 ] dip dup -rotd pair_both ;
+: c_add [ + ] pair_zip ;
+: v3_add unpair2 c_add [ + ] dip pair ;
+: c_scale [ * ] pair_with ;
+: v3_scale unpaird dup swapd c_scale muld pair ;
+: sq dup * ;
+: v3_det_yz [ snd ] dip snd unpair2 -rot * muld - ;
+: v3_cross_step dup2 v3_det_yz -rot [ unpack3 swapd rpair pair ] dip unpack3 swapd rpair pair ;
+: v3_fma2 [ unpaird v3_scale v3_add ] pair_with ;
+: v3_sum_diff unpair dup2 v3_add -rot swap -1.0 v3_scale v3_add pair ;
+: cis dup cos swap sin pair ;
+: c_exp unpair [ exp ] dip cis swap c_scale ;
+: c_mul dup2 unpair2 * muld - -rot unpair2 -rot * muld + pair ;
+: cp_add [ c_add ] pair_zip ;
+: sum_cp [ [ 0.0 dup pair dup pair ] dip ] dip curry reduce ;
+: pair_diff unpair swap [ - ] pair_zip ;
+: hollow_transfer * 0.5 * dup -1.0 * swap dup sq dup 0.04 < swap dup -1.0 15120.0 / * 1.0 280.0 / + over * -0.1 + * 1.0 + swapd [ dup dup cis unpair -rot * - 3.0 * swap dup sq * overd 1.0 swap select / ] dip_swap select rpair ;
+: c_abs2 unpair sq swap sq + ;
+: seg_phase paird [ unpair2 unpair2 * muld pair muld pair ] pair_with 1.0 -1.0 pair swap [ swap [ unpack3d swap [ * + -1.0 * ] dip rpair ] pair_with dup pair_diff [ dup unpair c_add 0.5 c_scale c_exp swap [ c_exp ] pair_map pair_diff ] dip dup [ unpair -1.0 * pair c_mul ] dip c_abs2 dup 0.0001 < dup rot 1.0 swap select swapd [ / ] pair_with swapd select ] pair_with ;
+: kochin_mode swap [ unpack3 swapd unpair swap ] dip dupd dup sq rot + rot sqrt -rot paird dup sqrt overd dup [ c_scale ] dip [ swap unpaird pair pair ] dip rot unpair rot pair swap [ / ] pair_with dupd pair -rot swap unpair rot dup unpair drop rot hollow_transfer swapd unpair muld pair pair swapd [ unpaird swapd unpair swapd [ unpack3 unpack3 [ paird swapd pair ] dip ] dip swap 0.5 > swap 1.0 0.0 pair select paird unpair [ rot dup ] dip pair swap -rotd unpair unpair paird rot swap pair rot unpair rot unpair2 * muld - [ [ * ] pair_zip unpair dup2 + -rot - pair ] dip [ rpair ] pair_with [ [ unpair -rot unpair2 unpair2 unpaird swapd * dup -45.0 > -rot exp * 0.0 select muld [ [ * swap - ] dip ] dip [ dup2 + -rot - pair -1.0 c_scale ] dip [ [ cis ] dip c_scale ] pair_with cp_add ] sum_cp ] dip_swap [ c_mul ] pair_zip cp_add ] sum_cp swap [ unpack3d unpair swapd [ * ] pair_zip dup unpair -1.0 swap muld pair pair [ dup snd snd [ [ over snd snd over snd snd dup2 > -rot select ] dip_swap ] dip * -45.0 > [ seg_phase ] dip ] dip swapd [ c_mul ] pair_zip overd cp_add rot select ] curry reduce ;
+
+# === Solutions ===
+@k1_quad_gauss9 pair [ unpair [ [ unpack3 paird unpair rpair pair [ v3_sum_diff ] pair_map unpair unpair2 pair paird pair [ v3_sum_diff [ 0.25 v3_scale ] pair_map ] pair_map ] dip_swap ] dip [ [ [ unpack3 -rot ] dip dup [ snd ] pair_map -rot swap v3_fma2 dup snd [ rpair swap v3_fma2 ] dip unpaird v3_cross_step v3_cross_step v3_det_yz sq swap sq + swap sq + 1e-30 + sqrt rot * pair ] curry map ] dip [ dup 0.0 [ snd + ] reduce 1e-20 dup2 > -rot select ] dip rpair [ unpair2 / [ unpack3d - 0.0 dup2 < -rot select ] dip pair pair pair ] curry map ] curry map ;
+@k2_hollow_and_segment over unpair drop swap hollow_transfer [ seg_phase ] dip_swap pair ;
+@k3_kochin_spectrum pack3d swap [ kochin_mode ] curry map ;
+@k4_wave_resistance [ unpair [ unpack3 rot sq / dup dup sqrt * rot * 3.14159265 / swap ] dip dupd unpack3 pack3d rot rpair [ -rotd ] dip pack3d pair ] dip_swap [ unpaird swapd dupd unpair [ kochin_mode ] dip unpair rot dup unpair c_add c_abs2 swap [ c_abs2 ] pair_map unpair + 0.5 * select swapd [ sq over + swap / sqrt ] dip * * ] curry map 0.0 [ + ] reduce * ;
