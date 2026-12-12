@@ -1,6 +1,6 @@
 # 3D Hydrodynamics & CFD Experiments in Laminate — A Plain-English Guide to Speed & Physics Quality
 
-> **Interactive Visualizations:** Open [`docs/cfd.html`](cfd.html) (GitHub Pages Part II) to explore live Apple M1 GPU outputs—2D Kelvin ship wakes, wave-cancelled hull optimization, 3D turbulent hydrofoil stall slices, `128³` (`2.10M`-cell) swirling-sphere interface recovery, `573k`-cell MARIN dam-break sensor traces, and `1.11M`-cell breaking waves & strut air-ventilation pockets.
+> **Interactive Visualizations:** Open [`docs/cfd.html`](cfd.html) (GitHub Pages Part II) to explore live Apple M1 GPU outputs—including an **interactive 3D orbitable WebGL MARIN dam-break player**, 2D Kelvin ship wakes, wave-cancelled hull optimization, 3D turbulent hydrofoil stall slices, `128³` (`2.10M`-cell) swirling-sphere interface recovery, `573k`-cell MARIN dam-break sensor traces, and `1.11M`-cell breaking waves & strut air-ventilation pockets.
 > **Language & Compiler Guide:** For Laminate's 34 primitives, routing sigils, `SymVal` symbolic compiler, `./lam grad` reverse-mode AD, and `W_dyn` agent pipeline, see [`README.md`](../README.md) and [`docs/index.html`](index.html).
 
 ---
@@ -76,7 +76,47 @@ All benchmarks below were measured on **one fanless 2020 base Apple M1 laptop** 
 
 ---
 
-## 4. Reproducing or Inspecting Individual Solvers
+## 4. 3D MARIN Dam-Break Animation & Speed vs. OpenFOAM (`interFoam`)
+
+![3D MARIN Dam-Break Animation (interfoam.lam, 89 SLOC / 2,501 tokens on Apple M1 GPU)](dambreak_3d.gif)
+
+*Above: 51-frame volumetric 3D Surface-Nets ($\alpha = 0.50$) free-surface reconstruction of `lam_interfoam/interfoam.lam` (`89` SLOC / `2,501` tokens) simulating the **MARIN / Kleefsman et al. (2005)** `3.22 m × 1.00 m × 1.00 m` 3D dam-break tank (`112 × 40 × 46 = 206,080` 3D cells, `1,600` physical steps = `40,000` Metal GPU kernel dispatches covering `t = 0.00 .. 1.44 s` in **`19.34 s` pure Apple M1 GPU time**), showing gravity collapse past wave probes `H4` (cyan) and `H2` (green), 3D slamming impact on the golden instrumented box (`P1`), 3D horseshoe splash crown & dry wake cavity, far-wall runup, and overturning return wave. Open [`docs/cfd.html#dambreak-3d`](cfd.html#dambreak-3d) to orbit, zoom, and scrub this 3D mesh interactively in WebGL.*
+
+### Head-to-Head Speed Comparison: Laminate (`interfoam.lam`, 89 SLOC / 2,501 tokens) vs. OpenFOAM (`interFoam`)
+
+To compare across different mesh sizes and step counts fairly, CFD solvers report **MCUPS** (*Million Cell-Updates Per Second*, where 1 cell-update = **one complete physical two-phase PIMPLE/PISO time step** of a 3D cell, including all internal VOF sub-cycles and Pressure-Poisson iterations—distinct from raw sub-kernel dispatches `MDUPS`) alongside end-to-end wall-clock runtime:
+
+| Solver & Hardware Platform | Mesh & Case (`833:1` Water–Air Dam-Break / Free-Surface) | Wall-Clock Time | Physical Step Throughput (`MCUPS`) |Logical Bandwidth & Relative Speed |
+|---|---|---:|---:|---:|
+| **Laminate (`interfoam.lam`)** · **Apple M1 Laptop GPU** (`68.25 GB/s`, ~15 W) | `102,400` cells · 3D Dam-Break + Obstacle (`480` steps = `0.72 s`, 17 disp/step) | **`0.81 s`** (`1.69 ms`/step) | **`60.4 MCUPS`** (`1,027 MDUPS`) | `82.2 GB/s` (SLC-assisted) · **`30.7×` 1-core C99 · `~65×` 4c M1 OpenFOAM** |
+| **Laminate (`interfoam.lam`)** · **Apple M1 Laptop GPU** | `221,184` cells · 3D Free-Surface Hydrofoil + Strut (`320` steps, 17 disp/step) | **`1.68 s`** (`5.24 ms`/step) | **`42.2 MCUPS`** (`717 MDUPS`) | **`57.4 GB/s` (`84.1%` DRAM)** · **`19.0×` 1-core C99 · `~47×` 4c M1 OpenFOAM** |
+| **Laminate (`interfoam.lam`)** · **Apple M1 Laptop GPU** | `206,080` cells · 3D MARIN Animation (`1,600` steps = `1.44 s`, 25 disp/step) | **`19.34 s`** (`12.09 ms`/step) | **`17.0 MCUPS`** (`425.7 MDUPS`) | `34.1 GB/s` (`50.0%` DRAM) · **`~19×–35×` 4-core M1 OpenFOAM** |
+| **Laminate (`interfoam.lam`)** · **Apple M1 Laptop GPU** | `573,440` cells · 3D MARIN Sensor Benchmark (`2,000` steps = `1.25 s`, 27 disp/step) | **`71.48 s`** (`35.74 ms`/step) | **`16.1 MCUPS`** (`433.2 MDUPS`) | **`34.7 GB/s` (`50.8%` DRAM)** · **`13.3×` 1-core C99 · `~18×–35×` 4c M1 OpenFOAM** |
+| **Laminate (`interfoam.lam`)** · **Apple M1 Laptop GPU** | `1,105,920` cells · 3D Hydrofoil Wave-Breaking & Ventilation (`480` steps, 21 disp/step) | **`29.1 s`** (`60.6 ms`/step) | **`18.2 MCUPS`** (`382.1 MDUPS`) | **`30.6 GB/s` (`44.8%` DRAM)** · **`13.7×` 1-core C99 · `~20×–40×` 4c M1 OpenFOAM** |
+| **Laminate (`interfoam.lam`)** · **1 CPU Core** (`clang -O3` C99 on Apple M1) | `102k–1.11M` cells · Exact same 2-pass MULES + 3D CICSAM + Poisson | `52.1–830 ms`/step | **`1.20–2.22 MCUPS`** / core | **`~8×–15×` faster per CPU core** than OpenFOAM C++ |
+| **OpenFOAM `interFoam`** (~1M+ SLOC C++) · **Apple M1 CPU** (`mpirun -np 4` P-cores) | Unstructured `fvMesh` (`lduMatrix` + MULES + GAMG/PCG, `f64`) | ~25–45 s (`102k`) · ~20–35 min (`573k`) | **`~0.45–0.90 MCUPS`** (`~0.12–0.23`/core) | `1.0×` laptop CPU baseline |
+| **OpenFOAM v2412 `interFoam`** · **26-Core Intel Xeon Platinum 8480+** (~350 W server)\* | `4,894,216` cells · Published Kleefsman MARIN 3D Dam-Break (`6.0 s` flow) | **`5 h 37 m` (`20,220 s`)** | **`~2.9–3.6 MCUPS`** (`~0.11–0.14`/core) | Fanless M1 GPU is **`4.5×–17×` higher `MCUPS`** than 26 Xeon cores |
+| **GPU Unstructured `interFoam` (`brae`)** · **1 × NVIDIA H100 PCIe** (`2,000 GB/s` HBM, ~350 W)\* | `4,894,216` cells · Same Kleefsman MARIN 3D Dam-Break (`6.0 s` flow) | **`28 min` (`1,680 s`)** | **`~35–43 MCUPS`** (`11.9×` 26-core Xeon) | M1 (`68 GB/s`) hits **`38%–140%` of H100 `MCUPS`** on **`1/29th` the bandwidth** |
+
+*\*Published external reference: SPHERIC Test 2 / Kleefsman et al. (2005) `4.89M`-cell 3D MARIN dam-break benchmark comparing OpenFOAM v2412 (`26 ×` Intel Xeon Platinum 8480+) and `brae` unstructured GPU `interFoam` (`1 ×` NVIDIA H100 PCIe).*
+
+### Why Is Laminate `18×–65×` Faster on the Same Laptop (and Competitive With Datacenter Hardware)?
+
+1. **Zero Sparse-Matrix Indirection (`shift3d` Constant Offsets vs. `lduMatrix` Owner/Neighbour Pointers):** OpenFOAM treats every grid—even a simple rectangular wave tank—as an arbitrary unstructured polyhedral graph (`owner[]` and `neighbour[]` face-lookup tables + `lduMatrix` sparse CSR/LDU off-diagonal arrays). That pointer chasing starves CPU/GPU caches (which is why even an NVIDIA H100 with `2,000 GB/s` HBM gets ~35–43 MCUPS on unstructured `interFoam`). Laminate's `shift3d(dx, dy, dz)` compiles to compile-time constant stride arithmetic (`in[idx + stride]`) with zero index tables, letting a `68.25 GB/s` fanless M1 laptop sustain **`45%–84%` of DRAM bandwidth** on `0.22M–1.11M`-cell grids (and `82.2 GB/s` cache-assisted on `102k` cells).
+2. **`SymVal` Register Fusion vs. Heap-Allocated Operator Fields:** In OpenFOAM C++, operator-overloaded expressions like `fvc::div(phi, U) - fvc::laplacian(nuEff, U)` allocate, populate, and re-read whole-mesh `tmp<volVectorField>` heap buffers for each sub-operator. Laminate unboxes the entire 10-variable cell tuple into GPU registers—reading `40 B` and writing `40 B` per cell (`0` temporary buffers, `0` stack spills).
+3. **Compact `f32` Cell State & `W_dyn`-Reduced Zero-Division 3D CICSAM:** Storing `10 × f32` (`40 B/cell`) cuts memory traffic in half relative to `f64` fields + `f64` sparse matrix coefficients while preserving `0.0002%–0.054%` volume conservation, and `./lam stats` `W_dyn` optimization eliminated all NVD divisions and `sqrt` calls from 3D CICSAM.
+
+### Honest Engineering Trade-Offs: What OpenFOAM `interFoam` Gives You That 89-Line `interfoam.lam` Trades Away
+
+Speed on structured grids is not a free lunch—OpenFOAM pays its `lduMatrix` indirection tax to buy three capabilities that an 89-line (`2,501`-token) single-grid Cartesian solver deliberately omits:
+
+- **Body-Fitted Unstructured Polyhedral / Prism Boundary-Layer Meshes & Dynamic AMR:** OpenFOAM's `snappyHexMesh` and `dynamicRefineFvMesh` wrap complex curved ship hulls with wall-normal prism layers ($y^+ \approx 1$) and adaptively split octree cells right along the water–air surface. `interfoam.lam` uses a uniform Cartesian grid with immersed-solid masking (`mask = 0`), which is well suited for wave tanks, green-water slamming, and submerged appendages at $\Delta x = 2\text{–}3\text{ cm}$ but stair-steps thin curved boundary layers unless refined globally.
+- **Algebraic Multigrid (`GAMG` / `PCG`) vs. Fixed Heavy-Ball Jacobi Sweeps & Explicit Velocity Clamping:** OpenFOAM solves the variable-density elliptic Poisson equation globally to `1e-8..1e-10` tolerances using hierarchical `GAMG` coarse-grid agglomeration ($O(N)$ scaling to 50M+ cells and large implicit Courant numbers). Laminate runs a fixed `12–20` matrix-free Heavy-Ball damped-Jacobi sweeps per step (`0.08–1.1 ms`/sweep on M1 GPU) paired with a `±7.5 m/s` per-axis velocity clamp in `@if5_vel_correct` (`12.99 m/s` 3D speed ceiling). As seen in the `573k`-cell MARIN run, `20` local sweeps capture `H2` wave-front arrival timing accurately at explicit `dt = 0.625 ms`, but under-relax long-wavelength hydrostatic drainage at reservoir probe `H4` and over-predict the `P1` impact pressure spike (`8.485 kPa` vs. `4.45 kPa` digitized reference); matching full elliptic behavior at `0.5M–10M+` cells would require adding geometric multigrid (`restrict3d` / `prolong3d`).
+- **Implicit Turbulence, Moving 6-DOF Meshes & Industrial BC Ecosystem:** OpenFOAM includes hundreds of boundary conditions, implicit viscous solvers, cavitation/phase-change models, and 6-DOF rigid-body mesh motion (`sixDoFRigidBodyMotion`) accumulated over 20+ years.
+
+---
+
+## 5. Reproducing or Inspecting Individual Solvers
 
 Every `.lam` solver has a deterministic verification suite (`problems.json`), pre-emitted Apple Metal compute shader (`generated_*.metal`), and detailed engineering writeup (`RESULTS.md`):
 

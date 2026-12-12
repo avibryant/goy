@@ -18,7 +18,13 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gh_pages_lang import SHARED_SITE_BANNER_CSS, render_site_bar, build_language_page
-from gh_pages_cfd_intro import CFD_EXTRA_CSS, CFD_HERO_AND_INTRO_HTML
+from gh_pages_cfd_intro import (
+    CFD_EXTRA_CSS,
+    CFD_HERO_AND_INTRO_HTML,
+    DB3D_PLAYER_HTML,
+    OPENFOAM_SECTION_HTML,
+    DB3D_PLAYER_JS,
+)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KOCHIN_DIR = os.path.join(ROOT, "lam_kochin")
@@ -70,6 +76,8 @@ with open(os.path.join(IF_DIR, "marin_highres_results.json")) as f:
     if_marin_raw = json.load(f)
 with open(os.path.join(IF_DIR, "ventilation_1m_results.json")) as f:
     if_vent1m_raw = json.load(f)
+with open(os.path.join(IF_DIR, "dambreak_3d_anim.json")) as f:
+    db3d_anim_raw = json.load(f)
 
 with open(os.path.join(VOF_DIR, "vof3d.lam")) as f:
     vof3d_lam_src = f.read().strip()
@@ -2141,6 +2149,8 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       device-resident Metal pipeline sustaining <strong>1.03 GDUPS</strong> and <strong>84.1% of Apple M1 DRAM bandwidth roofline</strong>.
     </div>
 
+{DB3D_PLAYER_HTML}
+
     <div class="card" style="margin-bottom:1.25rem; overflow-x:auto;">
       <div class="viz-title" style="margin-bottom:0.65rem;">Apple M1 3D Two-Phase <code class="inline">interFoam</code> Benchmarks (833.3:1 Water/Air Density Ratio, 17 GPU PIMPLE/MULES/Poisson Dispatches per Physical Step)</div>
       <table class="bench-table">
@@ -2502,6 +2512,8 @@ CFD_HTML_PAGE = f"""<!DOCTYPE html>
       </div>
     </div>
   </section>
+
+{OPENFOAM_SECTION_HTML}
 
   <div class="doc-bridge">
     <div>
@@ -3875,6 +3887,9 @@ vofVentC.addEventListener('mousemove', e => {{
 renderVofLeveque();
 renderVofMarin();
 renderVofVent1M();
+
+const DB3D_ANIM = {json.dumps(db3d_anim_raw, separators=(",", ":"))};
+{DB3D_PLAYER_JS}
 </script>
 </body>
 </html>
