@@ -489,6 +489,483 @@ EX4_GOYA_K5 = """# Goya: goya_kochin/kochin.goya (@k5_kelvin_wake: hoisted on C9
 EX4_METAL_K5 = "\n".join(k5_metal_lines[15:62] + ["        // ... [super-Gaussian filter & complex phasor dot product in registers] ..."] + k5_metal_lines[85:103])
 
 
+def hl_cli(text: str) -> str:
+    """Syntax-highlights ./goya deterministic CLI sessions cleanly."""
+    out = []
+    for raw in text.splitlines():
+        esc = html.escape(raw)
+        if raw.startswith("$ "):
+            out.append(f'<span class="hl-entry">{esc}</span>')
+        elif raw.startswith("#"):
+            out.append(f'<span class="hl-cmt">{esc}</span>')
+        elif "PASS" in raw or raw.startswith("Extracted ") or raw.startswith("Pruned ") or raw.startswith("Compiled "):
+            out.append(f'<span class="hl-def">{esc}</span>')
+        elif "UNPROFITABLE" in raw or raw.startswith("NOTE:"):
+            out.append(f'<span class="hl-brk">{esc}</span>')
+        elif "Re-Pair floor:" in raw or "Summary:" in raw or "TOTAL CORPUS:" in raw:
+            out.append(f'<span class="hl-prim">{esc}</span>')
+        else:
+            out.append(esc)
+    return "\n".join(out)
+
+
+WORKED_S1_GOYA = """# Stage 1: Naive independent primitive solutions (188 lexemes, 0 dict words)
+
+# M1: Recomputes cos/sin inside per-vertex map; hand-wires 2D rotation terms
+@w1_heel_pts
+  [ dup cos swap sin pair
+    [ dup ] dip swap [ dup ] dip swap
+    [ unpair ] dip unpair [ swap ] dip * [ * ] dip -
+    [ [ unpair ] dip unpair swap [ swap ] dip * [ * ] dip + ] dip
+    swap pair ] curry map ;
+
+# M2: Reversed (sin, cos) pair + two separate scalar map+reduce passes for Re & Im
+@w2_wave_energy
+  [ dup sin swap cos pair
+    [ dup ] dip swap [ dup ] dip swap
+    [ unpair ] dip unpair swap [ swap ] dip * [ * ] dip -
+    [ [ unpair ] dip unpair [ swap ] dip * [ * ] dip + ] dip
+    swap pair ] zip
+  dup [ unpair drop ] map 0.0 [ + ] reduce dup *
+  swap [ unpair swap drop ] map 0.0 [ + ] reduce dup * + ;
+
+# M3: Inline real-only phase projection a*cos(kx*x + ky*y) - b*sin(kx*x + ky*y)
+@w3_wake_field
+  swap [ swap [ 0.0 ] dip
+    [ [ unpair ] dip [ unpair ] dip unpair [ swap ] dip * [ * ] dip +
+      [ unpair ] dip dup cos [ sin * ] dip swap [ * ] dip - +
+    ] curry reduce ] curry map ;"""
+
+WORKED_S1_CLI = """$ ./goya check -corpus naive_raw.goya -problems problems.json -all
+  PASS  @w1_heel_pts              2/2 tests  (55 lexemes) [vm]
+  PASS  @w2_wave_energy           2/2 tests  (82 lexemes) [vm]
+  PASS  @w3_wake_field            1/1 tests  (51 lexemes) [vm]
+
+Summary: 3/3 passed | Dict: 0 lexemes (0 words) | TOTAL: 188 lexemes
+
+$ ./goya suggest -corpus naive_raw.goya -limit 5
+Current total: 188 lexemes (Dict: 0, Entrypoints: 188)
+
+  ID   KIND  OCCS  COST NET_SAVE  DEFINITION
+  #1   span     5    12      +28  [ swap ] dip * [ * ] dip
+  #2   span     5    11      +24  [ swap ] dip * [ * ]
+  #3   span     3    17      +22  [ unpair ] dip unpair [ swap ] dip * [ * ] dip
+  #4   span     3    16      +20  [ unpair ] dip unpair [ swap ] dip * [ * ]
+  #5   span     7     7      +14  [ unpair ] dip
+
+Incremental Re-Pair floor:     135 lexemes (-53)
+From-Primitives Re-Pair floor: 135 lexemes (-53)
+# ^ Blind syntax compression stalls at 135 lexemes because @w1, @w2, @w3
+#   disagree on (cos,sin) vs (sin,cos), 2-pass vs tuple reduce, & inline Re()."""
+
+WORKED_S2_GOYA = """# Stage 2: Agent-driven algebraic alignment (still 0 dict words = 233 primitives!)
+# Agent recognizes SO(2) hull rotation == U(1) complex phasor multiplication:
+#   1. Hoists cis(phi) = (cos, sin) out of @w1's vertex loop (faster + cleaner!)
+#   2. Unifies @w2 onto (cos, sin) + single-pass complex tuple reduction
+#   3. Expresses @w3 via the exact same dot-product + cis + c_mul pipeline
+
+@w1_heel_pts
+  dup cos swap sin pair
+  [ [ dup ] dip swap [ dup ] dip swap
+    [ unpair ] dip unpair [ swap ] dip * [ * ] dip -
+    [ [ unpair ] dip unpair swap [ swap ] dip * [ * ] dip + ] dip
+    swap pair ] curry map ;
+
+@w2_wave_energy
+  [ dup cos swap sin pair
+    [ dup ] dip swap [ dup ] dip swap
+    [ unpair ] dip unpair [ swap ] dip * [ * ] dip -
+    [ [ unpair ] dip unpair swap [ swap ] dip * [ * ] dip + ] dip
+    swap pair ] zip
+  0.0 dup pair [ [ unpair ] dip unpair [ swap ] dip + [ + ] dip pair ] reduce
+  dup [ unpair ] dip unpair [ swap ] dip * [ * ] dip + ;
+
+@w3_wake_field
+  swap [ swap [ 0.0 ] dip
+    [ [ unpair ] dip [ unpair ] dip unpair [ swap ] dip * [ * ] dip +
+      dup cos swap sin pair
+      [ dup ] dip swap [ dup ] dip swap
+      [ unpair ] dip unpair [ swap ] dip * [ * ] dip -
+      [ [ unpair ] dip unpair swap [ swap ] dip * [ * ] dip + ] dip
+      swap pair unpair drop + ] curry reduce ] curry map ;"""
+
+WORKED_S2_CLI = """$ ./goya check -corpus unified_raw.goya -problems problems.json -all
+  PASS  @w1_heel_pts              2/2 tests  (55 lexemes) [vm]
+  PASS  @w2_wave_energy           2/2 tests  (91 lexemes) [vm]
+  PASS  @w3_wake_field            1/1 tests  (87 lexemes) [vm]
+
+Summary: 3/3 passed | Dict: 0 lexemes | TOTAL: 233 lexemes (expanded: 233)
+
+$ ./goya suggest -corpus unified_raw.goya -limit 4
+Current total: 233 lexemes (Dict: 0, Entrypoints: 233)
+
+  ID   KIND  OCCS  COST NET_SAVE  DEFINITION                          SITES
+  #1   span     3    49      +86  [ dup ] dip swap ... swap pair      [@w1, @w2, @w3]
+  #2   span     3    48      +84  [ dup ] dip swap ... dip swap       [@w1, @w2, @w3]
+  #3   span     3     8       +4  dup cos swap sin pair               [@w1, @w2, @w3]
+
+Incremental Re-Pair floor:     112 lexemes (-121)
+From-Primitives Re-Pair floor: 112 lexemes (-121)
+# ^ Even though raw primitives expanded (188 -> 233), aligning the algebra
+#   immediately unlocked a +86 NetSaved complex-multiply span across all 3 tasks!"""
+
+WORKED_S3_GOYA = """# Stage 3: Final compressed corpus after semantic extraction + ./goya prune
+# 4 domain words (54 lexemes) + 3 entrypoints (52 lexemes) = 106 total lexemes!
+
+# === Dictionary ===
+: unpair2  [ unpair ] dip unpair [ swap ] dip ;
+: pmul2    unpair2 * [ * ] dip ;
+: cis      dup cos swap sin pair ;
+: c_mul    [ dup ] dip swap [ dup ] dip swap pmul2 -
+           [ unpair swap pair pmul2 + ] dip swap pair ;
+
+# === Solutions ===
+@w1_heel_pts
+  cis [ c_mul ] curry map ;
+
+@w2_wave_energy
+  [ cis c_mul ] zip
+  0.0 dup pair [ unpair2 + [ + ] dip pair ] reduce
+  dup pmul2 + ;
+
+@w3_wake_field
+  swap [ swap [ 0.0 ] dip
+    [ [ unpair ] dip pmul2 + cis c_mul unpair drop + ] curry reduce
+  ] curry map ;"""
+
+WORKED_S3_CLI = """$ ./goya extract -corpus corpus.goya -problems problems.json -id 1 -name c_mul
+Extracted "c_mul": 233 -> 147 lexemes (-86)
+# Agent also extracts unpaird, unpair2, pmul, dot2, cis & expresses Im(c_mul) via dot2:
+$ ./goya prune -corpus corpus.goya -problems problems.json
+Pruned 2 words (unpaird, pmul): 110 -> 109 lexemes (-1)
+# Extracting candidate #1 (`unpair2 * [ * ] dip` as `pmul2`) + `goya prune` reaches 106:
+
+$ ./goya stats -corpus corpus.goya
+=== Goya Lexeme Ledger ===
+  Dictionary:            54 lexemes  (4 words)
+  Entrypoints:           52 lexemes  (3 problems)
+  TOTAL CORPUS:         106 lexemes  (-43.6% vs naive 188; -21.5% vs blind Re-Pair 135)
+  Expanded Primitives:  239 lexemes  (44.4% of expanded, -133 net)
+
+=== Dictionary Words ===
+  WORD         COST  USES NET_SAVE  BODY
+  unpair2        12     2       +4  [ unpair ] dip unpair [ swap ] dip
+  pmul2           9     4      +11  unpair2 * [ * ] dip
+  cis             8     3       +4  dup cos swap sin pair
+  c_mul          25     3      +38  [ dup ] dip swap ... swap pair"""
+
+WORKED_S4_METAL_W1 = """// Generated by: ./goya compile -corpus corpus.goya -entry w1_heel_pts
+// Notice: ALL `pair`, `unpair`, `dip`, `curry`, `unpair2`, `pmul2`, `cis`, `c_mul`
+// vanished on the compile-time SymVal stack -> 9 flat SSA float/int registers!
+kernel void goya_kernel(
+    device const float* in_buf [[buffer(0)]],
+    device float* out_buf [[buffer(1)]],
+    uint gid [[thread_position_in_grid]]
+) {
+    if (gid >= 4u) return;
+    const float v_1 = cos(in_buf[8]);
+    const float v_2 = sin(in_buf[8]);
+    const int   v_3 = (0 + (((int)gid)) * 2);
+    const float v_4 = (in_buf[(v_3 + 1)] * v_2);
+    const float v_5 = (in_buf[v_3] * v_1);
+    const float v_6 = (v_5 - v_4);
+    const float v_7 = (in_buf[(v_3 + 1)] * v_1);
+    const float v_8 = (in_buf[v_3] * v_2);
+    const float v_9 = (v_8 + v_7);
+    out_buf[(((int)gid) * 2)]     = v_6;
+    out_buf[((((int)gid) * 2) + 1)] = v_9;
+}"""
+
+WORKED_S4_METAL_W3 = """// Generated by: ./goya compile -corpus corpus.goya -entry w3_wake_field
+// Outer `curry map` -> Metal GPU grid (`gid`); inner `curry reduce` -> zero-spill
+// register loop (`acc_2`), dead-code-eliminating even the unused Im(c_mul) store!
+kernel void goya_kernel(
+    device const float* in_buf [[buffer(0)]],
+    device float* out_buf [[buffer(1)]],
+    uint gid [[thread_position_in_grid]]
+) {
+    if (gid >= 4u) return;
+    const int v_1 = (12 + (((int)gid)) * 2);
+    float acc_2 = 0.0f;
+    for (int ri_3 = 0; ri_3 < 3; ri_3++) {
+        const int   v_4  = (0 + (ri_3) * 4);
+        const float v_5  = (in_buf[((v_4 + 2) + 1)] * in_buf[(v_1 + 1)]);
+        const float v_6  = (in_buf[(v_4 + 2)] * in_buf[v_1]);
+        const float v_7  = (v_6 + v_5);
+        const float v_8  = cos(v_7);
+        const float v_9  = sin(v_7);
+        const float v_10 = (in_buf[(v_4 + 1)] * v_9);
+        const float v_11 = (in_buf[v_4] * v_8);
+        const float v_12 = (v_11 - v_10);
+        acc_2 = (acc_2 + v_12);
+    }
+    out_buf[(((int)gid) * 1)] = acc_2;
+}"""
+
+SVG_MDL_SPEED = """<svg class="diagram-svg" viewBox="0 0 1120 432" role="img" aria-label="Five causal pathways from MDL compression to runtime hardware performance">
+  <defs>
+    <linearGradient id="mdlLeftGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#0c4a6e"/>
+    </linearGradient>
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="arrEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#059669"/>
+    </marker>
+  </defs>
+
+  <!-- Column Headers -->
+  <text x="135" y="20" text-anchor="middle" font-size="11" font-weight="700" fill="#475569" letter-spacing="0.06em">INFORMATION-THEORETIC OBJECTIVE</text>
+  <text x="514" y="20" text-anchor="middle" font-size="11" font-weight="700" fill="#0369a1" letter-spacing="0.06em">STRUCTURAL TRANSFORMATION IN .GOYA AST</text>
+  <text x="938" y="20" text-anchor="middle" font-size="11" font-weight="700" fill="#047857" letter-spacing="0.06em">COMPILED HARDWARE CONSEQUENCE</text>
+
+  <!-- Left Objective Box -->
+  <rect x="18" y="52" width="234" height="340" rx="14" fill="url(#mdlLeftGrad)" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="135" y="86" text-anchor="middle" font-size="12" font-weight="700" fill="#38bdf8" letter-spacing="0.06em">STRICT MDL PRESSURE</text>
+  <text x="135" y="114" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#f8fafc">min L(Dict) + L(Prog|Dict)</text>
+  <line x1="38" y1="132" x2="232" y2="132" stroke="#1e3a5f" stroke-width="1"/>
+
+  <text x="36" y="160" font-size="12" fill="#e2e8f0" font-weight="600">&bull; 1 word ref = 1 lexeme</text>
+  <text x="48" y="178" font-size="11" fill="#94a3b8">(zero identifier-length tax)</text>
+  <text x="36" y="208" font-size="12" fill="#e2e8f0" font-weight="600">&bull; Def cost = len(body) + 3</text>
+  <text x="48" y="226" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#7dd3fc">NetSaved = u(k-1)-(k+3) &ge; 1</text>
+  <text x="36" y="256" font-size="12" fill="#e2e8f0" font-weight="600">&bull; Pure acyclic DAG macros</text>
+  <text x="48" y="274" font-size="11" fill="#94a3b8">(no named self-recursion)</text>
+  <text x="36" y="304" font-size="12" fill="#e2e8f0" font-weight="600">&bull; 34 parallel primitives</text>
+  <text x="48" y="322" font-size="11" fill="#94a3b8">pair/unpair + map/zip/reduce</text>
+  <rect x="32" y="344" width="206" height="30" rx="7" fill="rgba(52,211,153,0.14)" stroke="rgba(52,211,153,0.4)"/>
+  <text x="135" y="363" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="#6ee7b7">Shortest AST = Clean Algebra</text>
+
+  <!-- Bezier fan-out curves from Left Box to 5 Center Boxes -->
+  <path d="M 252 175 C 282 175, 276 66, 304 66" fill="none" stroke="#0284c7" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+  <path d="M 252 198 C 280 198, 280 144, 304 144" fill="none" stroke="#0284c7" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+  <path d="M 252 222 L 304 222" fill="none" stroke="#0284c7" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+  <path d="M 252 246 C 280 246, 280 300, 304 300" fill="none" stroke="#0284c7" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+  <path d="M 252 269 C 282 269, 276 378, 304 378" fill="none" stroke="#0284c7" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+
+  <!-- Row 1: Algebraic Reformulation -->
+  <rect x="310" y="34" width="408" height="64" rx="10" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1.4"/>
+  <text x="326" y="57" font-size="12.5" font-weight="700" fill="#0c4a6e">1. Algebraic Basis Sharing (Work Hoisting)</text>
+  <text x="326" y="77" font-size="11" fill="#334155">2D Walsh&ndash;Hadamard basis (<tspan font-family="JetBrains Mono, monospace">v3_sum_diff</tspan>) replaces 4-corner blends</text>
+  <line x1="718" y1="66" x2="766" y2="66" stroke="#059669" stroke-width="1.8" marker-end="url(#arrEmerald)"/>
+  <rect x="774" y="34" width="328" height="64" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.4"/>
+  <text x="790" y="57" font-size="12.5" font-weight="700" fill="#065f46">11.7&times; Faster Single-Core C99</text>
+  <text x="790" y="77" font-size="11" fill="#047857">7.9 &mu;s vs. 92.7 &mu;s Swift (4 register FMAs/node)</text>
+
+  <!-- Row 2: Zero-Cost Symbolic Tuples -->
+  <rect x="310" y="112" width="408" height="64" rx="10" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1.4"/>
+  <text x="326" y="135" font-size="12.5" font-weight="700" fill="#0c4a6e">2. Compile-Time Symbolic Tuple Factoring</text>
+  <text x="326" y="155" font-size="11" fill="#334155"><tspan font-family="JetBrains Mono, monospace">pair/unpair/dip/curry</tspan> run purely on compile-time <tspan font-family="JetBrains Mono, monospace">SymVal</tspan></text>
+  <line x1="718" y1="144" x2="766" y2="144" stroke="#059669" stroke-width="1.8" marker-end="url(#arrEmerald)"/>
+  <rect x="774" y="112" width="328" height="64" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.4"/>
+  <text x="790" y="135" font-size="12.5" font-weight="700" fill="#065f46">0 Heap Allocs &middot; 72,000&times; Boxed VM</text>
+  <text x="790" y="155" font-size="11" fill="#047857">SROA unboxes nested tuples to flat SSA floats</text>
+
+  <!-- Row 3: Whole-Kernel Fusion -->
+  <rect x="310" y="190" width="408" height="64" rx="10" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1.4"/>
+  <text x="326" y="213" font-size="12.5" font-weight="700" fill="#0c4a6e">3. Cross-Kernel Physics Unification</text>
+  <text x="326" y="233" font-size="11" fill="#334155">Shared <tspan font-family="JetBrains Mono, monospace">kochin_mode</tspan> (+206 saved) shrinks <tspan font-family="JetBrains Mono, monospace">@k3</tspan> to 8 lexemes</text>
+  <line x1="718" y1="222" x2="766" y2="222" stroke="#059669" stroke-width="1.8" marker-end="url(#arrEmerald)"/>
+  <rect x="774" y="190" width="328" height="64" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.4"/>
+  <text x="790" y="213" font-size="12.5" font-weight="700" fill="#065f46">3.08&times; Faster Fused Metal Kernel</text>
+  <text x="790" y="233" font-size="11" fill="#047857">1.18 ms GPU (eliminates GPU&harr;CPU wake split)</text>
+
+  <!-- Row 4: Pull-Array Streaming -->
+  <rect x="310" y="268" width="408" height="64" rx="10" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1.4"/>
+  <text x="326" y="291" font-size="12.5" font-weight="700" fill="#0c4a6e">4. Point-Free Parallel SOAC Pipelines</text>
+  <text x="326" y="311" font-size="11" fill="#334155"><tspan font-family="JetBrains Mono, monospace">map / zip / reduce / shift3d</tspan> beat verbose index loops</text>
+  <line x1="718" y1="300" x2="766" y2="300" stroke="#059669" stroke-width="1.8" marker-end="url(#arrEmerald)"/>
+  <rect x="774" y="268" width="328" height="64" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.4"/>
+  <text x="790" y="291" font-size="12.5" font-weight="700" fill="#065f46">25.2&times; Wake &middot; 321.7 MLUPS URANS</text>
+  <text x="790" y="311" font-size="11" fill="#047857">Lazy pull-arrays = 0 B local array spills on GPU</text>
+
+  <!-- Row 5: Adjoint Rediscovery -->
+  <rect x="310" y="346" width="408" height="64" rx="10" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1.4"/>
+  <text x="326" y="369" font-size="12.5" font-weight="700" fill="#0c4a6e">5. Primal + Adjoint Graph Deduplication</text>
+  <text x="326" y="389" font-size="11" fill="#334155"><tspan font-family="JetBrains Mono, monospace">goya grad + repair</tspan> shrinks 16,502 &rarr; 2,972 lexemes (5.55&times;)</text>
+  <line x1="718" y1="378" x2="766" y2="378" stroke="#059669" stroke-width="1.8" marker-end="url(#arrEmerald)"/>
+  <rect x="774" y="346" width="328" height="64" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.4"/>
+  <text x="790" y="369" font-size="12.5" font-weight="700" fill="#065f46">763&times;&ndash;1,512&times; 3D Mesh Gradients</text>
+  <text x="790" y="389" font-size="11" fill="#047857">10.10 ms for 3,072 partials &middot; tight GPU I-cache</text>
+</svg>"""
+
+SVG_AGENT_LOOP = """<svg class="diagram-svg" viewBox="0 0 1040 426" role="img" aria-label="Agent-driven vs deterministic steps in the Goya authoring workflow">
+  <defs>
+    <marker id="arrWorkflow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrLoop" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+  </defs>
+
+  <!-- Legend -->
+  <rect x="20" y="10" width="16" height="16" rx="4" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.6"/>
+  <text x="44" y="22" font-size="11.8" font-weight="700" fill="#5b21b6">Agent-Driven (LLM Mathematical Formulation, Cross-Task Alignment &amp; Naming)</text>
+
+  <rect x="555" y="10" width="16" height="16" rx="4" fill="#ecfeff" stroke="#0284c7" stroke-width="1.6"/>
+  <text x="579" y="22" font-size="11.8" font-weight="700" fill="#0369a1">Deterministic Engine (./goya AST Miner, Verifier, AD &amp; GPU Compiler)</text>
+
+  <!-- Top Swimlane: Agent-Driven -->
+  <rect x="16" y="42" width="1008" height="148" rx="12" fill="#faf5ff" stroke="#ddd6fe" stroke-width="1.2"/>
+  <text x="32" y="64" font-size="10.5" font-weight="700" fill="#6d28d9" letter-spacing="0.07em">AGENT-DRIVEN SEMANTIC LAYER</text>
+
+  <!-- Step 2 (Agent) -->
+  <rect x="172" y="76" width="242" height="98" rx="10" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.8"/>
+  <rect x="184" y="86" width="84" height="19" rx="9" fill="#ede9fe"/>
+  <text x="226" y="99" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="#6d28d9">2 &middot; AGENT</text>
+  <text x="184" y="121" font-size="12.5" font-weight="700" fill="#1e1b4b">Algorithmic &amp; SOAC Design</text>
+  <text x="184" y="140" font-size="11.1" fill="#475569">Select math basis, register tuples</text>
+  <text x="184" y="156" font-size="11.1" fill="#475569">(<tspan font-family="JetBrains Mono, monospace">pair/unpair</tspan>) &amp; <tspan font-family="JetBrains Mono, monospace">map/zip/reduce</tspan></text>
+
+  <!-- Step 4 (Agent) -->
+  <rect x="458" y="76" width="248" height="98" rx="10" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.8"/>
+  <rect x="470" y="86" width="84" height="19" rx="9" fill="#ede9fe"/>
+  <text x="512" y="99" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="#6d28d9">4 &middot; AGENT</text>
+  <text x="470" y="121" font-size="12.5" font-weight="700" fill="#1e1b4b">Algebraic Alignment</text>
+  <text x="470" y="140" font-size="11.1" fill="#475569">Rewrite <tspan font-family="JetBrains Mono, monospace">@1..@k</tspan> into shared canonical</text>
+  <text x="470" y="156" font-size="11.1" fill="#475569">form so distinct tasks share ASTs</text>
+
+  <!-- Step 6a (Agent) -->
+  <rect x="750" y="76" width="254" height="98" rx="10" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.8"/>
+  <rect x="762" y="86" width="92" height="19" rx="9" fill="#ede9fe"/>
+  <text x="808" y="99" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="#6d28d9">6a &middot; AGENT</text>
+  <text x="762" y="121" font-size="12.5" font-weight="700" fill="#1e1b4b">Concept Choice &amp; Naming</text>
+  <text x="762" y="140" font-size="11.1" fill="#475569">Pick domain abstraction over noise;</text>
+  <text x="762" y="156" font-size="11.1" fill="#475569">coin semantic name (0 lexeme tax)</text>
+
+  <!-- Bottom Swimlane: Deterministic Toolchain -->
+  <rect x="16" y="232" width="1008" height="178" rx="12" fill="#f0f9ff" stroke="#bae6fd" stroke-width="1.2"/>
+  <text x="32" y="254" font-size="10.5" font-weight="700" fill="#0369a1" letter-spacing="0.07em">DETERMINISTIC ./GOYA TOOLCHAIN &amp; HARNESS LAYER</text>
+
+  <!-- Step 1 (Det) -->
+  <rect x="30" y="268" width="152" height="112" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
+  <rect x="40" y="278" width="112" height="19" rx="9" fill="#e0f2fe"/>
+  <text x="96" y="291" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#0369a1">1 &middot; HARNESS</text>
+  <text x="40" y="313" font-size="12.2" font-weight="700" fill="#0f172a">Blinded Reveal</text>
+  <text x="40" y="331" font-family="JetBrains Mono, monospace" font-size="10.4" fill="#0369a1">step_harness.py</text>
+  <text x="40" y="348" font-size="10.8" fill="#475569">Exposes <tspan font-family="JetBrains Mono, monospace">@k</tspan> fixtures;</text>
+  <text x="40" y="363" font-size="10.8" fill="#475569">hides future <tspan font-family="JetBrains Mono, monospace">k+1..N</tspan></text>
+
+  <!-- Step 3 (Det) -->
+  <rect x="214" y="268" width="188" height="112" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
+  <rect x="224" y="278" width="118" height="19" rx="9" fill="#e0f2fe"/>
+  <text x="283" y="291" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#0369a1">3 &middot; VERIFIER</text>
+  <text x="224" y="313" font-size="12.2" font-weight="700" fill="#0f172a">DAG &amp; Test Gate</text>
+  <text x="224" y="331" font-family="JetBrains Mono, monospace" font-size="10.4" fill="#0369a1">./goya check -all</text>
+  <text x="224" y="348" font-size="10.8" fill="#475569">Acyclic sort, Metal shapes</text>
+  <text x="224" y="363" font-size="10.8" fill="#475569">&amp; 1e-5 float parity</text>
+
+  <!-- Step 5 (Det) -->
+  <rect x="434" y="268" width="206" height="112" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
+  <rect x="444" y="278" width="124" height="19" rx="9" fill="#e0f2fe"/>
+  <text x="506" y="291" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#0369a1">5 &middot; AST MINER</text>
+  <text x="444" y="313" font-size="12.2" font-weight="700" fill="#0f172a">Pattern &amp; Floor Miner</text>
+  <text x="444" y="331" font-family="JetBrains Mono, monospace" font-size="10.4" fill="#0369a1">./goya suggest / stats</text>
+  <text x="444" y="348" font-size="10.8" fill="#475569">Mines <tspan font-family="JetBrains Mono, monospace">span</tspan> + <tspan font-family="JetBrains Mono, monospace">hole1/2</tspan></text>
+  <text x="444" y="363" font-size="10.8" fill="#475569">+ exact Re-Pair floors</text>
+
+  <!-- Step 6b (Det) -->
+  <rect x="672" y="268" width="170" height="112" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
+  <rect x="682" y="278" width="128" height="19" rx="9" fill="#e0f2fe"/>
+  <text x="746" y="291" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#0369a1">6b &middot; REFACTOR</text>
+  <text x="682" y="313" font-size="12.2" font-weight="700" fill="#0f172a">Safe AST Rewrite</text>
+  <text x="682" y="331" font-family="JetBrains Mono, monospace" font-size="10.4" fill="#0369a1">extract/inline/prune</text>
+  <text x="682" y="348" font-size="10.8" fill="#475569">Test-gated rewrite;</text>
+  <text x="682" y="363" font-size="10.8" fill="#475569">prunes NetSaved &le; 0</text>
+
+  <!-- Step 7 (Det) -->
+  <rect x="868" y="268" width="142" height="112" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+  <rect x="878" y="278" width="120" height="19" rx="9" fill="#d1fae5"/>
+  <text x="938" y="291" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#065f46">7 &middot; BACKEND</text>
+  <text x="878" y="313" font-size="12.2" font-weight="700" fill="#064e3b">AD &amp; GPU Code</text>
+  <text x="878" y="331" font-family="JetBrains Mono, monospace" font-size="10.4" fill="#047857">grad &amp; compile</text>
+  <text x="878" y="348" font-size="10.8" fill="#065f46">Auto-VJP + SymVal</text>
+  <text x="878" y="363" font-size="10.8" fill="#065f46">&rarr; C99 &amp; Metal GPU</text>
+
+  <!-- Connecting Sequence Arrows -->
+  <!-- 1 -> 2 -->
+  <path d="M 106 268 C 106 210, 220 215, 220 178" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
+  <!-- 2 -> 3 -->
+  <path d="M 308 174 L 308 262" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
+  <!-- 3 -> 4 -->
+  <path d="M 365 268 C 365 212, 515 212, 515 178" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
+  <!-- 4 -> 5 -->
+  <path d="M 565 174 L 565 262" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
+  <!-- 5 -> 6a -->
+  <path d="M 605 268 C 605 212, 815 212, 815 178" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
+  <!-- 6a -> 6b -->
+  <path d="M 795 174 L 765 262" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
+  <!-- Iterative refinement loop 6b -> 5 -->
+  <path d="M 720 380 C 690 404, 575 404, 545 383" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arrLoop)"/>
+  <text x="635" y="405" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0369a1">iterate until NetSaved fixed point</text>
+  <!-- 6b -> 7 -->
+  <line x1="842" y1="324" x2="862" y2="324" stroke="#059669" stroke-width="2" marker-end="url(#arrWorkflow)"/>
+</svg>"""
+
+SVG_WORKED_ESCAPE = """<svg class="diagram-svg" viewBox="0 0 1040 238" role="img" aria-label="Escaping the 135-lexeme local minimum down to 106 lexemes via agent algebraic alignment">
+  <defs>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#d97706"/>
+    </marker>
+    <marker id="arrViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#059669"/>
+    </marker>
+  </defs>
+
+  <!-- Origin: Stage 1 Naive Raw -->
+  <rect x="20" y="76" width="186" height="90" rx="11" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.8"/>
+  <text x="34" y="100" font-size="11" font-weight="700" fill="#475569">STAGE 1 &middot; NAIVE RAW</text>
+  <text x="34" y="126" font-family="JetBrains Mono, monospace" font-size="20" font-weight="700" fill="#0f172a">188 lexemes</text>
+  <text x="34" y="148" font-size="10.8" fill="#64748b">3 tasks written independently</text>
+
+  <!-- Upper Branch: Blind Mechanical Re-Pair -->
+  <path d="M 206 100 C 250 100, 260 56, 318 56" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arrAmber)"/>
+  <text x="256" y="62" text-anchor="middle" font-size="10.3" font-weight="700" fill="#b45309">blind ./goya repair</text>
+
+  <rect x="326" y="18" width="348" height="78" rx="11" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.8"/>
+  <text x="342" y="41" font-size="11" font-weight="700" fill="#b45309">SYNTACTIC LOCAL MINIMUM (STUCK)</text>
+  <text x="342" y="65" font-family="JetBrains Mono, monospace" font-size="17" font-weight="700" fill="#92400e">135 lexemes (&minus;28.2%)</text>
+  <text x="342" y="83" font-size="10.6" fill="#78350f">Factors plumbing; keeps per-pt sin/cos &amp; 2 passes</text>
+
+  <rect x="690" y="38" width="274" height="36" rx="18" fill="#fef3c7" stroke="#fcd34d"/>
+  <text x="827" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">Misses SO(2) rotation &cong; U(1) phasor</text>
+
+  <!-- Lower Branch: Agent Alignment + Deterministic Refactoring -->
+  <path d="M 206 142 C 242 142, 248 174, 282 174" fill="none" stroke="#7c3aed" stroke-width="2" marker-end="url(#arrViolet)"/>
+
+  <!-- Stage 2: Unified Raw -->
+  <rect x="290" y="128" width="234" height="92" rx="11" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.8"/>
+  <text x="304" y="150" font-size="10.8" font-weight="700" fill="#6d28d9">STAGE 2 &middot; AGENT ALIGNMENT</text>
+  <text x="304" y="174" font-family="JetBrains Mono, monospace" font-size="17" font-weight="700" fill="#4c1d95">233 primitives (+45)</text>
+  <text x="304" y="193" font-size="10.8" fill="#5b21b6">Unifies complex algebra &amp; hoists</text>
+  <text x="304" y="208" font-size="10.8" fill="#5b21b6"><tspan font-family="JetBrains Mono, monospace">cis(phi)</tspan> &rarr; unlocks +86 span!</text>
+
+  <line x1="524" y1="174" x2="570" y2="174" stroke="#059669" stroke-width="2" marker-end="url(#arrGreen)"/>
+
+  <!-- Stage 3: Compressed 106 -->
+  <rect x="578" y="128" width="236" height="92" rx="11" fill="#ecfdf5" stroke="#10b981" stroke-width="1.8"/>
+  <text x="592" y="150" font-size="10.6" font-weight="700" fill="#047857">STAGE 3 &middot; SUGGEST + EXTRACT + PRUNE</text>
+  <text x="592" y="174" font-family="JetBrains Mono, monospace" font-size="16.8" font-weight="700" fill="#064e3b">106 lexemes (&minus;43.6%)</text>
+  <text x="592" y="193" font-size="10.8" fill="#065f46">4 named words (<tspan font-family="JetBrains Mono, monospace">unpair2, pmul2,</tspan></text>
+  <text x="592" y="208" font-size="10.8" fill="#065f46"><tspan font-family="JetBrains Mono, monospace">cis, c_mul</tspan>) &middot; <tspan font-family="JetBrains Mono, monospace">@w1</tspan> = 6 lexemes</text>
+
+  <line x1="812" y1="174" x2="848" y2="174" stroke="#059669" stroke-width="2" marker-end="url(#arrGreen)"/>
+
+  <!-- Stage 4: Compiled Metal -->
+  <rect x="856" y="128" width="166" height="92" rx="11" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.8"/>
+  <text x="868" y="150" font-size="10.8" font-weight="700" fill="#0369a1">STAGE 4 &middot; COMPILE</text>
+  <text x="868" y="174" font-family="JetBrains Mono, monospace" font-size="16.5" font-weight="700" fill="#0c4a6e">9 SSA Floats</text>
+  <text x="868" y="193" font-size="10.8" fill="#334155">Zero-alloc <tspan font-family="JetBrains Mono, monospace">.metal</tspan>;</text>
+  <text x="868" y="208" font-size="10.8" fill="#334155">0 tuple ops at runtime</text>
+</svg>"""
+
+
 # ---------------------------------------------------------------------------
 # 4. Assemble Self-Contained HTML Report
 # ---------------------------------------------------------------------------
@@ -780,6 +1257,41 @@ HTML_PAGE = f"""<!DOCTYPE html>
   .badge-fast {{ background: #dcfce7; color: #166534; }}
   .badge-blue {{ background: #e0f2fe; color: #075985; }}
   .badge-amber {{ background: #fef3c7; color: #92400e; }}
+  .badge-purple {{ background: #ede9fe; color: #5b21b6; }}
+  .badge-win {{
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    background: #dcfce7;
+    color: #166534;
+  }}
+
+  .diagram-card {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1.15rem 1.25rem 1rem;
+    margin: 1.2rem 0 1.6rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    overflow-x: auto;
+  }}
+  .diagram-svg {{
+    width: 100%;
+    min-width: 760px;
+    height: auto;
+    display: block;
+    font-family: var(--font-sans);
+  }}
+  .diagram-caption {{
+    font-size: 0.81rem;
+    color: var(--ink-subtle);
+    margin-top: 0.65rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid var(--border);
+  }}
 
   /* Benchmark Bar Charts */
   .bar-group {{
@@ -1036,8 +1548,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
   <div class="container">
     <a href="#wake-viz">Live GPU Kelvin Wake</a>
     <a href="#journey">From Goy to Goya</a>
+    <a href="#mdl-performance">Why MDL = Speed</a>
+    <a href="#agent-workflow">Agent Loop &amp; Worked Example</a>
     <a href="#benchmarks">Chine vs. Goya Benchmarks</a>
-    <a href="#compression">MDL Compression</a>
+    <a href="#compression">MDL Trajectory</a>
     <a href="#code-examples">Source Comparisons</a>
     <a href="#full-source">51-Line Kochin</a>
     <a href="#adjoint-opt">Reverse-Mode AD &amp; Hull Opt</a>
@@ -1154,10 +1668,241 @@ HTML_PAGE = f"""<!DOCTYPE html>
   </section>
 
   <!-- ===================================================================== -->
-  <!-- SECTION 3: HEAD-TO-HEAD PERFORMANCE & PARITY BENCHMARKS               -->
+  <!-- SECTION 3: WHY MDL COMPRESSION LEADS TO BETTER PERFORMANCE            -->
+  <!-- ===================================================================== -->
+  <section id="mdl-performance">
+    <h2>3. Why Minimum Description Length (MDL) Compression Drives Faster Execution</h2>
+    <p>
+      At first glance, optimizing for <strong>source-code compactness</strong> and optimizing for <strong>GPU hardware throughput</strong>
+      sound orthogonal&mdash;or even adversarial, since traditional code-golf trades clarity and vectorizability for cryptic bit-hacks,
+      while micro-abstracting imperative code introduces function-call, closure, or tuple-boxing overhead.
+      Goya flips this relationship through three design invariants:
+    </p>
+    <div class="phase-grid">
+      <div class="phase-card">
+        <div class="step-tag">Invariant 1 &middot; Uniform Lexeme Metric</div>
+        <h4>Zero Naming Tax Rewards True Factoring</h4>
+        <p>
+          Every word reference costs <strong>1 lexeme regardless of identifier length</strong>, and a definition
+          <code class="inline">: name body... ;</code> costs <code class="inline">k + 3</code> lexemes
+          (<code class="inline">NetSaved = uses&middot;(k&minus;1) &minus; (k+3) &ge; 1</code>). The only way to shrink
+          <code class="inline">L(Dict) + L(Solutions)</code> is to eliminate redundant computation and unify shared mathematical structure.
+        </p>
+      </div>
+      <div class="phase-card">
+        <div class="step-tag">Invariant 2 &middot; Acyclic Symbolic Stack</div>
+        <h4>Zero-Cost Abstraction Boundaries</h4>
+        <p>
+          Disallowing named self-recursion turns the dictionary into a pure acyclic DAG. During compilation,
+          <code class="inline">pair</code>, <code class="inline">unpair</code>, <code class="inline">dup</code>,
+          <code class="inline">swap</code>, <code class="inline">dip</code>, <code class="inline">curry</code>, and
+          <code class="inline">shift3d</code> execute purely on an abstract compile-time stack (<code class="inline">SymVal</code>),
+          emitting <strong>zero runtime tuple instructions or heap allocations</strong>.
+        </p>
+      </div>
+      <div class="phase-card">
+        <div class="step-tag">Invariant 3 &middot; Parallel SOAC Vocabulary</div>
+        <h4>Point-Free Combinators Expose GPU Fusion</h4>
+        <p>
+          Imperative index arithmetic and mutable accumulators consume many lexemes. MDL pushes programs toward declarative
+          Second-Order Array Combinators (<code class="inline">map</code>, <code class="inline">zip</code>,
+          <code class="inline">reduce</code>) and branchless <code class="inline">select</code>, giving the compiler
+          exact producer&ndash;consumer visibility for kernel fusion and lazy pull-array register streaming.
+        </p>
+      </div>
+    </div>
+
+    <div class="diagram-card">
+      <div class="viz-title" style="margin-bottom:0.45rem;">Five Empirical Pathways From MDL Lexeme Pressure to Hardware Speedup</div>
+      {SVG_MDL_SPEED}
+      <div class="diagram-caption">
+        <strong>Generalization &amp; Scaling Bonus:</strong> MDL compression also accelerates <em>future</em> milestone authoring.
+        Once core physics operators are factored into the DAG, adding the entire Havelock wave-resistance solver (<code class="inline">K4</code>)
+        required only <strong>+68 net lexemes</strong> (+1,689 expanded primitives), keeping the reasoning context small and bug-resistant.
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 4: AGENT + DETERMINISTIC CO-DESIGN & WORKED EXAMPLE           -->
+  <!-- ===================================================================== -->
+  <section id="agent-workflow">
+    <h2>4. How an Agent Writes Goya: Deterministic Tooling vs. Agent-Driven Synthesis</h2>
+    <p>
+      Goya programs are neither hand-golfed nor compressed by a blind black-box optimizer. Instead, authoring runs as a
+      tight co-design loop between an <strong>LLM agent</strong> (responsible for mathematical formulation, cross-milestone
+      algebraic alignment, and semantic naming) and the <strong>deterministic <code class="inline">./goya</code> CLI engine</strong>
+      (responsible for test-gating, exhaustive AST span &amp; hole-combinator mining, DAG refactoring, reverse-mode AD, and
+      C99/Metal code generation).
+    </p>
+
+    <div class="diagram-card">
+      <div class="viz-title" style="margin-bottom:0.45rem;">Co-Design Architecture: Agent Semantic Decisions vs. Deterministic <code class="inline">./goya</code> Gates</div>
+      {SVG_AGENT_LOOP}
+      <div class="diagram-caption">
+        Every AST mutation (<code class="inline">extract</code>, <code class="inline">inline</code>, <code class="inline">prune</code>)
+        is executed deterministically by <code class="inline">./goya</code> and gated against <code class="inline">problems.json</code>,
+        preventing manual copy-paste regressions across call sites while leaving high-level mathematical insight to the agent.
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Pipeline Phase</th>
+            <th>Owner</th>
+            <th>Exact Operation &amp; Why Both Halves Matter</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1. Curriculum Reveal</strong></td>
+            <td><span class="badge badge-blue">Deterministic</span></td>
+            <td><code class="inline">step_harness.py reveal k</code> exposes milestone <code class="inline">@k</code> stack signature and float fixtures while keeping <code class="inline">k+1..N</code> hidden from the workspace (true online dictionary emergence).</td>
+          </tr>
+          <tr>
+            <td><strong>2. SOAC Formulation</strong></td>
+            <td><span class="badge badge-purple">Agent-Driven</span></td>
+            <td>Translates physics into unboxed <code class="inline">pair</code>/<code class="inline">unpair</code> tuples, parallel <code class="inline">map</code>/<code class="inline">zip</code>/<code class="inline">reduce</code> pipelines, and branchless <code class="inline">select</code> (e.g., inventing the 2D Walsh&ndash;Hadamard quad butterfly in <code class="inline">@k1</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>3. DAG, Shape &amp; Test Gate</strong></td>
+            <td><span class="badge badge-blue">Deterministic</span></td>
+            <td><code class="inline">./goya check -all</code> topologically sorts the dictionary, rejects recursion/cycles, validates static Metal GPU tensor shapes, and checks all test fixtures within <code class="inline">1e-5</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>4. Algebraic Alignment</strong></td>
+            <td><span class="badge badge-purple">Agent-Driven</span></td>
+            <td><em>Crucial step mechanical compressors cannot perform:</em> rewrites <code class="inline">@k</code> and earlier solutions <code class="inline">@1..@(k&minus;1)</code> into a common mathematical representation so latent shared physics become syntactically identical AST subtrees.</td>
+          </tr>
+          <tr>
+            <td><strong>5. Span &amp; Combinator Mining</strong></td>
+            <td><span class="badge badge-blue">Deterministic</span></td>
+            <td><code class="inline">./goya suggest</code> exhaustively mines balanced contiguous spans (&le;24 nodes) plus 1-hole/2-hole quotation combinators (<code class="inline">A [Q] B &rarr; [Q] fn</code> via <code class="inline">dip</code>), and computes exact greedy Re-Pair lookahead floors.</td>
+          </tr>
+          <tr>
+            <td><strong>6. Naming, Extract &amp; Prune</strong></td>
+            <td><span class="badge badge-purple">Agent</span> + <span class="badge badge-blue">Det.</span></td>
+            <td>Agent selects domain-meaningful candidates (or strategic <code class="inline">inline</code> moves to escape local minima) and coins expressive names; <code class="inline">./goya extract</code> &amp; <code class="inline">./goya prune</code> deterministically rewrite the AST and inline any word with <code class="inline">NetSaved &le; 0</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>7. Auto-Adjoint &amp; GPU Codegen</strong></td>
+            <td><span class="badge badge-fast">100% Deterministic</span></td>
+            <td><code class="inline">./goya grad</code> synthesizes pure <code class="inline">.goya</code> reverse-mode VJPs via stack duality; <code class="inline">./goya compile</code> evaluates <code class="inline">SymVal</code> combinators and fuses pull-arrays into C99 (<code class="inline">-O3</code>) &amp; Apple Metal (<code class="inline">.metal</code>).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Worked Example &mdash; Unifying 2D Hull Rotation &amp; Complex Wave Phasors (<code class="inline">188 &rarr; 233 &rarr; 106</code> Lexemes &rarr; 9 SSA Registers)</h3>
+    <p>
+      To see every step on a self-contained hydrodynamics example you can verify by hand, consider three progressive 2D milestones:
+      <strong>M1 (<code class="inline">@w1_heel_pts</code>)</strong> rotates hull section vertices <code class="inline">(y, z)</code> by heel angle <code class="inline">&phi;</code>;
+      <strong>M2 (<code class="inline">@w2_wave_energy</code>)</strong> modulates complex wave amplitudes <code class="inline">(re, im)</code> by phase shifts <code class="inline">&theta;<sub>m</sub></code> and returns coherent energy <code class="inline">|&Sigma; A<sub>m</sub>e<sup>i&theta;<sub>m</sub></sup>|&sup2;</code>; and
+      <strong>M3 (<code class="inline">@w3_wake_field</code>)</strong> reconstructs free-surface wave elevation <code class="inline">&zeta;(x, y) = &Sigma; Re(A<sub>m</sub>e<sup>i(k<sub>x</sub>x + k<sub>y</sub>y)</sup>)</code>.
+    </p>
+
+    <div class="diagram-card">
+      <div class="viz-title" style="margin-bottom:0.45rem;">Worked Example Trajectory: Blind Syntax Re-Pair vs. Agent Algebraic Alignment + Deterministic Refactoring</div>
+      {SVG_WORKED_ESCAPE}
+      <div class="diagram-caption">
+        Notice Stage 2: unifying all three tasks onto canonical <code class="inline">(cos, sin)</code> complex algebra temporarily
+        <em>increases</em> raw primitive count (<code class="inline">188 &rarr; 233</code>), which no greedy monotone compressor would do&mdash;yet
+        it immediately drops the compressed dictionary floor from <strong>135 down to 106 lexemes (&minus;43.6%)</strong> while hoisting
+        transcendentals out of <code class="inline">@w1</code>&rsquo;s inner loop.
+      </div>
+    </div>
+
+    <div class="tab-bar" data-tab-group="worked">
+      <button class="tab-btn active" onclick="switchTab('worked', 's1', this)">1. Naive Primitives (188 &rarr; 135 Ceiling)</button>
+      <button class="tab-btn" onclick="switchTab('worked', 's2', this)">2. Agent Algebraic Alignment (233 &rarr; +86 Span)</button>
+      <button class="tab-btn" onclick="switchTab('worked', 's3', this)">3. Extract + Prune Ledger (106 Lexemes)</button>
+      <button class="tab-btn" onclick="switchTab('worked', 's4', this)">4. Compiled Metal Shaders (0 Tuple Ops)</button>
+    </div>
+
+    <div class="tab-panel active" data-tab-panel="worked:s1">
+      <div class="code-compare">
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Stage 1 &middot; naive_raw.goya (Independent Formulas)</span>
+            <span class="meta-tag amber">188 lexemes &middot; Per-vertex sin/cos &amp; 2-pass reduce</span>
+          </div>
+          <pre class="code-body">{hl_goya(WORKED_S1_GOYA)}</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Deterministic CLI &middot; ./goya check &amp; ./goya suggest</span>
+            <span class="meta-tag amber">Re-Pair ceiling stuck at 135 lexemes</span>
+          </div>
+          <pre class="code-body">{hl_cli(WORKED_S1_CLI)}</pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="worked:s2">
+      <div class="code-compare">
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Stage 2 &middot; unified_raw.goya (Agent SO(2) &cong; U(1) Alignment)</span>
+            <span class="meta-tag">233 raw lexemes &middot; Canonical (cos, sin) + tuple reduce</span>
+          </div>
+          <pre class="code-body">{hl_goya(WORKED_S2_GOYA)}</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Deterministic CLI &middot; ./goya suggest Discovers +86 Span</span>
+            <span class="meta-tag emerald">Lookahead floor drops from 135 &rarr; 112 lexemes</span>
+          </div>
+          <pre class="code-body">{hl_cli(WORKED_S2_CLI)}</pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="worked:s3">
+      <div class="code-compare">
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Stage 3 &middot; corpus.goya (4 Named Words, @w1 = 6 Lexemes)</span>
+            <span class="meta-tag emerald">106 total lexemes (&minus;43.6% vs. naive &middot; 2.25&times; expansion)</span>
+          </div>
+          <pre class="code-body">{hl_goya(WORKED_S3_GOYA)}</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Deterministic CLI &middot; ./goya extract, prune &amp; stats</span>
+            <span class="meta-tag emerald">0 unprofitable words &middot; All NetSaved &ge; +4</span>
+          </div>
+          <pre class="code-body">{hl_cli(WORKED_S3_CLI)}</pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="worked:s4">
+      <div class="code-compare">
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Compiled Metal &middot; @w1_heel_pts (`cis [ c_mul ] curry map`)</span>
+            <span class="meta-tag emerald">9 flat SSA registers &middot; Hoisted cos/sin &middot; 0 tuple ops</span>
+          </div>
+          <pre class="code-body">{hl_c_like(WORKED_S4_METAL_W1, METAL_KW, METAL_FN)}</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Compiled Metal &middot; @w3_wake_field (Fused Pull-Array Reduce)</span>
+            <span class="meta-tag emerald">Single scalar acc_2 register &middot; Dead-code-eliminated Im()</span>
+          </div>
+          <pre class="code-body">{hl_c_like(WORKED_S4_METAL_W3, METAL_KW, METAL_FN)}</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 5: HEAD-TO-HEAD PERFORMANCE & PARITY BENCHMARKS               -->
   <!-- ===================================================================== -->
   <section id="benchmarks">
-    <h2>3. Head-to-Head Benchmark: <code class="inline">Chine</code> (Swift / GCD / MLX-Metal) vs. <code class="inline">Goya</code></h2>
+    <h2>5. Head-to-Head Benchmark: <code class="inline">Chine</code> (Swift / GCD / MLX-Metal) vs. <code class="inline">Goya</code></h2>
     <p>
       All timings below were measured on the same <strong>Apple M1</strong> (8 CPU cores, 8 GPU cores) after warmup iterations.
       For complete fairness on GPU dispatch overhead, we report <strong>both</strong> Goya&rsquo;s unbatched synchronous host-to-GPU
@@ -1255,10 +2000,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
   </section>
 
   <!-- ===================================================================== -->
-  <!-- SECTION 4: CODE SIZE & MDL COMPRESSION TRAJECTORY                     -->
+  <!-- SECTION 6: CODE SIZE & MDL COMPRESSION TRAJECTORY                     -->
   <!-- ===================================================================== -->
   <section id="compression">
-    <h2>4. Codebase Size &amp; MDL Dictionary Growth (<code class="inline">K1 &rarr; K5</code>)</h2>
+    <h2>6. Codebase Size &amp; MDL Dictionary Growth (<code class="inline">K1 &rarr; K5</code>)</h2>
     <p>
       In <code class="inline">Chine</code>, accelerating body panels on Metal required maintaining two separate implementations
       of the physics: 608 lines of 64-bit Swift/GCD in <code class="inline">Kochin.swift</code> plus 230 lines of MLX host buffer
@@ -1344,10 +2089,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
   </section>
 
   <!-- ===================================================================== -->
-  <!-- SECTION 5: SIDE-BY-SIDE SOURCE CODE EXAMPLES                          -->
+  <!-- SECTION 7: SIDE-BY-SIDE SOURCE CODE EXAMPLES                          -->
   <!-- ===================================================================== -->
   <section id="code-examples">
-    <h2>5. Side-by-Side Source Code Examples &amp; Architectural Insights</h2>
+    <h2>7. Side-by-Side Source Code Examples &amp; Architectural Insights</h2>
 
     <!-- EXAMPLE 1: K1 -->
     <h3>Example A &mdash; 3D Curved Quad 3&times;3 Gauss&ndash;Legendre Quadrature (<code class="inline">k1</code>: 11.7&times; Single-Core Speedup)</h3>
@@ -1510,10 +2255,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
   </section>
 
   <!-- ===================================================================== -->
-  <!-- SECTION 6: COMPLETE 51-SLOC / 1,011-LEXEME GOYA SOURCE                -->
+  <!-- SECTION 8: COMPLETE 51-SLOC / 1,011-LEXEME GOYA SOURCE                -->
   <!-- ===================================================================== -->
   <section id="full-source">
-    <h2>6. Complete 51-Line <code class="inline">kochin.goya</code> Hydrodynamics Engine (1,011 Lexemes)</h2>
+    <h2>8. Complete 51-Line <code class="inline">kochin.goya</code> Hydrodynamics Engine (1,011 Lexemes)</h2>
     <p>
       Below is the entire MDL-compressed Goya source file implementing all five hydrodynamics milestones
       (<code class="inline">@k1_quad_gauss9</code> through <code class="inline">@k5_kelvin_wake</code>). Every one of the
@@ -1530,10 +2275,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
   </section>
 
   <!-- ===================================================================== -->
-  <!-- SECTION 7: REVERSE-MODE DIFFERENTIABLE GOYA & 3D HULL OPTIMIZATION    -->
+  <!-- SECTION 9: REVERSE-MODE DIFFERENTIABLE GOYA & 3D HULL OPTIMIZATION    -->
   <!-- ===================================================================== -->
   <section id="adjoint-opt">
-    <h2>7. Reverse-Mode Differentiable Goya (<code class="inline">./goya grad</code>) &amp; 3D Wave-Cancellation Hull Optimization</h2>
+    <h2>9. Reverse-Mode Differentiable Goya (<code class="inline">./goya grad</code>) &amp; 3D Wave-Cancellation Hull Optimization</h2>
     <p>
       Because concatenative programs have no named variables or mutable aliasing, <strong>Reverse-Mode Automatic Differentiation
       is an algebraic involution on the language itself</strong>: composition reverses <code class="inline">(f g)&dagger; = g&dagger; f&dagger;</code>,
@@ -1689,10 +2434,10 @@ HTML_PAGE = f"""<!DOCTYPE html>
   </section>
 
   <!-- ===================================================================== -->
-  <!-- SECTION 8: 3D GPU LBM D3Q19 + SPALART-ALLMARAS URANS (Re = 10^6)      -->
+  <!-- SECTION 10: 3D GPU LBM D3Q19 + SPALART-ALLMARAS URANS (Re = 10^6)     -->
   <!-- ===================================================================== -->
   <section id="urans-3d">
-    <h2>8. 3D GPU Lattice&ndash;Boltzmann D3Q19 + Spalart&ndash;Allmaras Unsteady RANS (<em>Re</em> = 10<sup>6</sup>, 321.7 MLUPS in 64 Lines)</h2>
+    <h2>10. 3D GPU Lattice&ndash;Boltzmann D3Q19 + Spalart&ndash;Allmaras Unsteady RANS (<em>Re</em> = 10<sup>6</sup>, 321.7 MLUPS in 64 Lines)</h2>
     <p>
       To push Goya from potential-flow boundary integrals into full <strong>3D viscous turbulent CFD</strong>, we added one
       33rd primitive&mdash;<code class="inline">shift3d</code> (a zero-copy 3D cyclic pull-array view with lazy single-component
