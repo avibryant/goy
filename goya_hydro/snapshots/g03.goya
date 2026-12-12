@@ -1,0 +1,102 @@
+# === Goya Array/Metal Dictionary ===
+: swap-under [ swap ] dip ;
+: unpair-under [ unpair ] dip ;
+: dup-under [ dup ] dip ;
+: mul-under [ * ] dip ;
+: pack-keep pair dup unpair ;
+: unzip-pair unpair-under unpair swap-under ;
+: add-pair [ + ] dip pair ;
+: scale-head dup-under unpair mul-under swap-under ;
+
+: snd unpair swap drop ;
+: scale-pack scale-head * pair pair ;
+: reduce-minmax dup 0 at [ unzip-pair pack-keep > swap unpair select [ pack-keep < swap unpair select ] dip pair ] reduce ;
+
+: cross unpair-under unpair swap swap-under * mul-under - ;
+: vadd unzip-pair + add-pair ;
+: nonzero dup 0.0 = 1.0 0.0 select + ;
+: zero3 0.0 dup dup pair pair ;
+: clamp-pt [ dup snd 0.0 > ] dip swap-under swap select ;
+
+: section-hydro
+  dup
+  [
+    # Build ((-sin(phi), cos(phi)), (cos(phi), sin(phi))), zwl and rotate/shift vertices
+    swap dup cos swap sin pack-keep 0.0 swap - swap pair swap pair swap pair
+    [ unpair [ unpair [ dup-under cross ] dip swap-under swap cross ] dip - pair ] curry map
+
+    # Clamp each cyclic edge to Z' <= 0 and accumulate shoelace (2*A, (6*My, 6*Mz'))
+    dup 1 rotate
+    [
+      pack-keep snd [ snd ] dip swap -
+      nonzero
+      [ dup unpair cross ] dip /
+      0.0 pair
+      unpair-under dup [ clamp-pt ] dip swap [ clamp-pt ] dip
+      pack-keep vadd
+      [ unpair cross ] dip
+      dup-under scale-pack
+    ] zip
+    zero3 [ unzip-pair vadd add-pair ] reduce
+  ] dip
+
+  # Scale moments, unshift mz = mz' + area * zwl, and zero out if area <= 0
+  swap unpair [ 0.5 * dup mul-under swap ] dip
+  unpair [ 6.0 / ] dip 6.0 / swap-under + pair
+  pack-keep drop 0.0 > swap zero3 select ;
+
+: hull-hydro
+  pair
+  [
+    unpair-under unpair section-hydro
+    unpair [ pack-keep * unpair-under ] dip pair pair pair
+  ] curry map
+  dup 0 1 slice swap 1 0 slice
+  [
+    unzip-pair
+    unzip-pair unzip-pair vadd add-pair add-pair
+    [ swap - 0.5 * ] dip
+    scale-head scale-head scale-pack pair
+  ] zip
+  0.0 zero3 pair [ unzip-pair unzip-pair vadd add-pair add-pair ] reduce
+  unpair
+  [ dup nonzero 1.0 swap / ] dip
+  scale-head scale-pack
+  pack-keep drop 0.0 > swap 0.0 zero3 pair select ;
+
+# === Milestone Entrypoints ===
+@g1_section_hydro
+  section-hydro ;
+
+@g2_hull_volume_cb
+  hull-hydro ;
+
+@g3_equilibrium_zwl
+  [
+    pair dup
+    [
+      unpair
+      dup cos swap sin pair
+      [
+        [ snd ] dip
+        [ swap cross dup pair ] curry map
+        reduce-minmax
+      ] curry map
+      reduce-minmax
+    ] dip
+  ] dip
+  pair [ 30 pair ] dip
+  [ snd 0 > ] swap
+  [
+    unpair
+    [
+      [ unpair 1 - swap dup unpair + 0.5 * dup swap-under unpair-under ] dip
+      unpair swap-under swap
+      hull-hydro unpair drop
+    ] dip
+    >
+    [ drop swap ] [ swap drop ] branch
+    pair swap pair
+  ] curry
+  while
+  unpair drop unpair + 0.5 * ;

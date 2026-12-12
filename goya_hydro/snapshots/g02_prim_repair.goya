@@ -1,0 +1,21 @@
+# === Dictionary ===
+: w1 [ swap ] dip ;
+: w2 [ unpair ] dip ;
+: w3 w2 unpair w1 ;
+: w4 [ * ] dip ;
+: w5 [ dup ] dip ;
+: w6 w5 unpair w4 w1 ;
+: w7 w2 unpair swap w1 * w4 - ;
+: w8 [ + ] dip pair ;
+: w9 [ [ dup unpair swap drop 0.0 > ] dip w1 swap select ] dip ;
+: w10 pair dup unpair ;
+: w11 pair pair ;
+: w12 w3 w3 + w8 w8 ;
+: w13 0.0 dup dup w11 ;
+: w14 dup 0.0 = 1.0 0.0 select + ;
+: w15 w10 drop 0.0 > swap 0.0 ;
+: w16 [ swap dup cos swap sin w10 0.0 swap - swap pair swap pair swap pair [ unpair [ unpair [ w5 w7 ] dip w1 swap w7 ] dip - pair ] curry map dup 1 rotate [ w10 unpair swap drop [ unpair swap drop ] dip swap - w14 [ dup unpair w7 ] dip / 0.0 pair w2 dup w9 swap w9 w10 w3 + w8 [ unpair w7 ] dip w5 w6 * w11 ] zip w13 [ w12 ] reduce ] dip swap unpair [ 0.5 * dup w4 swap ] dip unpair [ 6.0 / ] dip 6.0 / w1 + pair w15 dup ;
+
+# === Solutions ===
+@g1_section_hydro dup w16 dup w11 select ;
+@g2_hull_volume_cb pair [ w2 unpair dup w16 dup w11 select unpair [ w10 * w2 ] dip w11 pair ] curry map dup 0 1 slice swap 1 0 slice [ w3 w3 w12 w8 [ swap - 0.5 * ] dip w6 w6 w6 * w11 pair ] zip 0.0 w13 pair [ w3 w12 w8 ] reduce unpair [ dup w14 1.0 swap / ] dip w6 w6 * w11 w15 w13 pair select ;

@@ -11,15 +11,19 @@ Because Goy disallows named self-recursion in favor of anonymous combinators (`w
 ```bash
 go test ./...
 go build -o goy ./cmd/goy
+go build -buildvcs=false -o goya ./cmd/goya
 
-# Verify and inspect the 1-DOF + 2-DOF 3D boat hull hydrostatics simulator:
+# 1. Goya (Unboxed Tuples + Parallel SOACs -> C99 SIMD & Apple Metal GPU):
+./goya check -corpus goya_hydro/hydrostatics.goya -problems goya_hydro/problems.json -all -backend c
+./goya stats -corpus goya_hydro/hydrostatics.goya
+./goya compile -corpus goya_hydro/hydrostatics.goya -problems goya_hydro/bench_4096.json -entry g5_batch_2dof_eq -out /tmp/goya_metal
+
+# 2. Original Goy (Homoiconic Lists) 1-DOF + 2-DOF hull hydrostatics simulator:
 ./goy check -corpus hydro/hydrostatics.goy -problems hydro/problems.json -all
 ./goy stats -corpus hydro/hydrostatics.goy
-./goy suggest -corpus hydro/hydrostatics.goy
 
-# Verify and inspect the 15-problem general curriculum experiment:
+# 3. 15-problem general curriculum experiment:
 ./goy check -corpus experiments/online/corpus.goy -problems benchmarks/problems.json -all
-./goy stats -corpus experiments/online/corpus.goy
 ```
 
 ## CLI Commands (`./goy`)
@@ -37,3 +41,6 @@ go build -o goy ./cmd/goy
 2. **[3D Polygonal Boat Hull Hydrostatics & 2-DOF Free-Trim Simulator](hydro/RESULTS.md)** ([`hydro/hydrostatics.goy`](hydro/hydrostatics.goy))
    - Built incrementally across 11 milestones from 27 primitives: 2D rotations, Sutherland–Hodgman waterline clipping, Green's-theorem section moments, wetted waterplane inertia, 3D station trapezoidal integration, Pegasus regula-falsi root-finding, coupled 2-DOF sinkage + pitch free-trim equilibrium, $GZ(\phi)$ curves, AVS capsize zero-crossings, and dynamical stability energy.
    - Compresses **19,239 expanded primitive lexemes** into **1,051 total lexemes (`5.5%`, 18.3x compression)** across a 10-level deep, 53-word named dictionary DAG matching the mechanical Re-Pair floor to the single lexeme.
+3. **[Goya: Unboxed Tuples & Parallel Array SOACs Compiling to Apple Metal GPU](goya_hydro/RESULTS.md)** ([`goya_hydro/hydrostatics.goya`](goya_hydro/hydrostatics.goya), [`goya_hydro/generated_2dof.metal`](goya_hydro/generated_2dof.metal))
+   - Replaces heap-allocated `cons`/`uncons` lists with compile-time unboxed `pair`/`unpair` tuples and parallel array combinators (`map`, `zip`, `reduce`, `rotate`, `slice`, `at`, `select`, `curry`, `while`).
+   - Compresses **23,786 expanded primitive lexemes** into **856 total lexemes (`3.6%`, 27.8x compression — beating blind Re-Pair's `865`)** and lowers directly to zero-allocation C99 (`50,494` 2-DOF solves/sec) and an Apple M1 Metal compute shader achieving **3.28 million coupled 2-DOF free-trim equilibrium solves/sec (`72,000x` speedup, `1.15e-6` max error)**.

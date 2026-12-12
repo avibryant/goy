@@ -254,6 +254,17 @@ var primitiveSet = func() map[string]bool {
 	return m
 }()
 
+// SetActivePrimitives configures the primitive set recognized by the parser, DAG validator, and compressor
+// (allowing standalone binaries like `goya` to reuse the entire AST & MDL compression engine).
+func SetActivePrimitives(prims []PrimitiveInfo) {
+	BasePrimitives = prims
+	m := make(map[string]bool, len(prims))
+	for _, p := range prims {
+		m[p.Name] = true
+	}
+	primitiveSet = m
+}
+
 func IsPrimitive(name string) bool {
 	return primitiveSet[name]
 }

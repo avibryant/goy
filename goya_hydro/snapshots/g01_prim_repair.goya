@@ -1,0 +1,11 @@
+# === Dictionary ===
+: w1 [ swap ] dip ;
+: w2 [ unpair ] dip ;
+: w3 [ * ] dip ;
+: w4 w2 unpair swap w1 * w3 - ;
+: w5 [ [ dup unpair swap drop 0.0 > ] dip w1 swap select ] dip ;
+: w6 [ + ] dip pair ;
+: w7 pair dup unpair ;
+
+# === Solutions ===
+@g1_section_hydro dup [ swap dup cos swap sin w7 0.0 swap - swap pair swap pair swap pair [ unpair [ unpair [ [ dup ] dip w4 ] dip w1 swap w4 ] dip - pair ] curry map dup 1 rotate [ w7 unpair swap drop [ unpair swap drop ] dip swap - dup 0.0 = 1.0 0.0 select + [ dup unpair w4 ] dip / 0.0 pair w2 dup w5 swap w5 w7 w2 unpair w1 + w6 [ unpair w4 ] dip swap dup [ dup [ swap unpair ] dip * w3 pair ] dip swap pair ] zip 0.0 dup dup pair pair [ w2 unpair w1 w2 unpair w1 + w6 w6 ] reduce ] dip swap unpair [ 0.5 * dup w3 swap ] dip unpair [ 6.0 / ] dip 6.0 / w1 + pair w7 drop 0.0 > swap 0.0 dup dup pair pair select ;
