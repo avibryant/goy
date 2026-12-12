@@ -14,6 +14,11 @@ import json
 import math
 import os
 import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gh_pages_lang import SHARED_SITE_BANNER_CSS, render_site_bar, build_language_page
+from gh_pages_cfd_intro import CFD_EXTRA_CSS, CFD_HERO_AND_INTRO_HTML
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KOCHIN_DIR = os.path.join(ROOT, "lam_kochin")
@@ -949,16 +954,9 @@ SVG_AGENT_WORKFLOW = """<svg class="diagram-svg" viewBox="0 0 1080 286" role="im
 
 
 # ---------------------------------------------------------------------------
-# 4. Assemble Self-Contained HTML Report
+# 4. Assemble Part I (`docs/index.html`) & Part II (`docs/cfd.html`)
 # ---------------------------------------------------------------------------
-HTML_PAGE = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Laminate — Agent-Native Concatenative Array Language for Differentiable 3D GPU Physics</title>
-<style>
-  :root {{
+BASE_CSS = f"""  :root {{
     --bg: #f8fafc;
     --surface: #ffffff;
     --ink: #0f172a;
@@ -1464,68 +1462,47 @@ HTML_PAGE = f"""<!DOCTYPE html>
     font-size: 0.84rem;
     color: var(--ink-subtle);
   }}
+"""
+
+LANG_HTML_PAGE = build_language_page(
+    base_css=BASE_CSS,
+    svg_compiler_arch=SVG_COMPILER_ARCH,
+    svg_agent_workflow=SVG_AGENT_WORKFLOW,
+    worked_draft_lam=WORKED_DRAFT_LAM,
+    worked_draft_cli=WORKED_DRAFT_CLI,
+    worked_opt_lam=WORKED_OPT_LAM,
+    worked_opt_cli=WORKED_OPT_CLI,
+    worked_metal_w1=WORKED_S4_METAL_W1,
+    worked_metal_w3=WORKED_S4_METAL_W3,
+    hl_lam=hl_lam,
+    hl_c_like=hl_c_like,
+    hl_cli=hl_cli,
+    metal_kw=METAL_KW,
+    metal_fn=METAL_FN,
+)
+
+CFD_HTML_PAGE = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laminate Part II — 3D Hydrodynamics &amp; CFD Experiments (Layman&rsquo;s Guide, Speed &amp; Quality)</title>
+<style>
+{BASE_CSS}
+{SHARED_SITE_BANNER_CSS}
+{CFD_EXTRA_CSS}
 </style>
 </head>
 <body>
 
-<header class="hero">
-  <div class="container">
-    <div class="eyebrow">Agent-Native GPU Physics Language &middot; Symbolic Pull-Array C99 &amp; Apple Metal Compiler</div>
-    <h1>Laminate: Point-Free Symbolic Array Compilation &amp; Algebraic Reverse-Mode AD for 3D GPU Physics</h1>
-    <p class="lead">
-      <strong>Laminate</strong> is a ~34-primitive concatenative array language where tuples, stack routing sigils
-      (<code style="color:#7dd3fc;">^ _ ~ &#92; , . &apos;</code>), curried closures, and 3D stencil views execute
-      <strong>100% at compile time on an abstract symbolic stack</strong>&mdash;lowering 50&ndash;100 line physics specifications directly
-      to zero-allocation vectorized C99, roofline-saturating Apple Metal compute pipelines, and source-to-source reverse-mode
-      adjoint solvers (<code style="color:#6ee7b7;">./lam grad</code>) with zero hand-written derivative code.
-    </p>
-    <div class="stat-grid">
-      <div class="stat-card">
-        <div class="val">8.4&times;&ndash;25.2&times;</div>
-        <div class="lbl">Faster Wave &amp; Wake vs. Swift + MLX</div>
-        <div class="sub">0.61 ms Kelvin wake (6.89B phasors/s) &amp; 3.08&times; faster 3D Kochin spectrum in 51 lines</div>
-      </div>
-      <div class="stat-card">
-        <div class="val emerald">763&times;&ndash;1,512&times;</div>
-        <div class="lbl">Faster 3D Reverse-Mode AD</div>
-        <div class="sub">All 3,072 3D vertex partials in 10.10 ms GPU via <code style="color:#a7f3d0;">lam grad</code> (0 manual AD lines, &minus;28.4% R<sub>W</sub>)</div>
-      </div>
-      <div class="stat-card">
-        <div class="val amber">1.03 GDUPS</div>
-        <div class="lbl">84.1% Apple M1 DRAM Roofline CFD</div>
-        <div class="sub">321.7 MLUPS 3D D3Q19-SA URANS (64 SLOC) &amp; 1,027 MDUPS 833:1 two-phase interFoam (89 SLOC)</div>
-      </div>
-      <div class="stat-card">
-        <div class="val emerald">0 Heap / 0 Box</div>
-        <div class="lbl">Compile-Time Symbolic Stack (SROA)</div>
-        <div class="sub">3.28M 2-DOF equilibrium solves/s; nested tuples &amp; deep helper DAGs lower to flat SSA registers</div>
-      </div>
-    </div>
-  </div>
-</header>
-
-<nav class="toc">
-  <div class="container">
-    <a href="#wake-viz">Live GPU Kelvin Wake</a>
-    <a href="#architecture">Language &amp; Compiler</a>
-    <a href="#agent-workflow">Agent Co-Design &amp; W<sub>dyn</sub></a>
-    <a href="#benchmarks">Chine vs. Laminate Benchmarks</a>
-    <a href="#code-examples">Side-by-Side Code &amp; Shaders</a>
-    <a href="#full-source">51-Line Kochin</a>
-    <a href="#adjoint-opt">Reverse-Mode AD (lam grad)</a>
-    <a href="#urans-3d">3D GPU URANS (321.7 MLUPS)</a>
-    <a href="#interfoam-3d">3D Two-Phase interFoam (1.03 GDUPS)</a>
-    <a href="#vof-highres">High-Res VOF &amp; 1.1M-Cell CICSAM</a>
-  </div>
-</nav>
-
-<main class="container">
+{render_site_bar("cfd")}
+{CFD_HERO_AND_INTRO_HTML}
 
   <!-- ===================================================================== -->
   <!-- SECTION 1: LIVE GPU KELVIN SHIP-WAKE & KOCHIN SPECTRUM VISUALIZATION  -->
   <!-- ===================================================================== -->
   <section id="wake-viz">
-    <h2>1. Real Apple M1 Metal Output: 3D Hydrofoil-Craft Kelvin Wake &amp; Kochin Spectrum</h2>
+    <h2>3. Real Apple M1 Metal Output: 3D Hydrofoil-Craft Kelvin Wake &amp; Kochin Spectrum</h2>
     <p>
       To test Laminate against production numerical code, we benchmarked it head-to-head against <strong>Chine</strong>&rsquo;s
       Swift, GCD, and <code class="inline">MLXFast.metalKernel</code> hydrodynamics engine on the exact same 3D hydrofoil-assisted
@@ -1567,204 +1544,6 @@ HTML_PAGE = f"""<!DOCTYPE html>
         <div class="viz-footer">
           <span>1,024 wave modes (&sigma; &isin; [0.01, 18.01])</span>
           <span id="spec-readout">Transverse + diverging foil/hull interference</span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ===================================================================== -->
-  <!-- SECTION 2: LANGUAGE & COMPILER ARCHITECTURE                           -->
-  <!-- ===================================================================== -->
-  <section id="architecture">
-    <h2>2. Language &amp; Compiler Architecture: Zero-Cost Symbolic Stack &amp; Pull-Array GPU Fusion</h2>
-    <p>
-      Traditional GPU scientific computing forces an uncomfortable split: high-level array frameworks (Python/JAX/MLX)
-      allocate intermediate device tensors and struggle to fuse irregular geometric reductions or branchy PDE stencils,
-      whereas hand-written Metal/CUDA C++ demands hundreds of lines of thread-indexing, buffer-packing, and manual
-      adjoint boilerplate. Named as a marine-composite counterpart to <strong>Chine</strong>, <strong>Laminate</strong> treats
-      every acyclic dictionary word (<code class="inline">: name body... ;</code>) as a zero-cost combinator <em>ply</em> and
-      every multi-stage PDE schedule (<code class="inline">./lam pipeline -schedule ...</code>) as a <em>layup schedule</em>&mdash;curing
-      the entire stack at compile time into monolithic, zero-void Metal compute shaders via three compiler invariants:
-    </p>
-
-    <div class="phase-grid">
-      <div class="phase-card">
-        <div class="step-tag">Pillar 1 &middot; SymVal Symbolic Stack (SROA)</div>
-        <h4>Zero-Cost Tuples, Sigils &amp; Helper DAGs</h4>
-        <p>
-          Disallowing named self-recursion makes every word (<code class="inline">: name body... ;</code>) an acyclic DAG macro.
-          During compilation, tuple construction/unpacking (<code class="inline">,</code> / <code class="inline">.</code>),
-          stack routing (<code class="inline">^ _ ~ &#92;</code>), currying (<code class="inline">&apos;</code>), and 3D shifts
-          (<code class="inline">shift3d</code>) run purely on a compile-time symbolic stack (<code class="inline">SymVal</code>),
-          emitting <strong>zero runtime tuple/closure instructions</strong> and keeping full 3D solvers inside 50&ndash;100 lines of context.
-        </p>
-      </div>
-
-      <div class="phase-card">
-        <div class="step-tag">Pillar 2 &middot; Target-Aware Pull-Arrays</div>
-        <h4>Single Source &rarr; L1-Hoisted C99 &amp; Zero-Spill Metal</h4>
-        <p>
-          Programs compose parallel Second-Order Array Combinators (<code class="inline">map</code>, <code class="inline">zip</code>,
-          <code class="inline">reduce</code>, <code class="inline">rotate</code>, <code class="inline">shift3d</code>,
-          <code class="inline">select</code>). Laminate&rsquo;s backend materializes curried lookup arrays in L1 cache on CPU
-          (<code class="inline">TargetC</code>) while keeping arrays <code class="inline">&gt; 64</code> floats lazy on GPU
-          (<code class="inline">TargetMetal</code>), streaming reductions in scalar registers with <strong>0 bytes of DRAM spill</strong>.
-        </p>
-      </div>
-
-      <div class="phase-card">
-        <div class="step-tag">Pillar 3 &middot; Concatenative Stack Duality</div>
-        <h4>Algebraic Source-to-Source Reverse AD</h4>
-        <p>
-          With no named variables or mutable pointer aliasing, reverse-mode differentiation is an exact word-by-word involution:
-          <code class="inline">(f g)&dagger; = g&dagger; f&dagger;</code>, <code class="inline">^&dagger; = +</code>,
-          <code class="inline">+&dagger; = ^</code>, <code class="inline">,&dagger; = .</code>,
-          <code class="inline">shift3d(d)&dagger; = shift3d(&minus;d)</code>. <code class="inline">./lam grad</code> emits pure
-          <code class="inline">.lam</code> adjoints that lower through the exact same <code class="inline">SymVal</code> SROA pipeline.
-        </p>
-      </div>
-    </div>
-
-    <div class="diagram-card">
-      <div class="viz-title" style="margin-bottom:0.45rem;">Laminate Compilation &amp; Auto-Differentiation Pipeline (<code class="inline">.lam</code> &rarr; <code class="inline">SymVal</code> SROA &rarr; Vectorized C99 &amp; Apple Metal)</div>
-      {SVG_COMPILER_ARCH}
-      <div class="diagram-caption">
-        <strong>Two-Tier Routing Sigils:</strong> Compile-time routing sigils
-        (<code class="inline">^</code>, <code class="inline">_</code>, <code class="inline">~</code>,
-        <code class="inline">&#92;</code>, <code class="inline">,</code>, <code class="inline">.</code>,
-        <code class="inline">&apos;</code>) and sigil+digit pure-plumbing combinators
-        (<code class="inline">&#92;^</code>, <code class="inline">~2</code>, <code class="inline">~44</code>) visually separate zero-SSA
-        register wiring from alphanumeric arithmetic &amp; SOAC compute words.
-      </div>
-    </div>
-  </section>
-
-  <!-- ===================================================================== -->
-  <!-- SECTION 3: AGENT-NATIVE CO-DESIGN & HARDWARE-ALIGNED W_DYN FEEDBACK   -->
-  <!-- ===================================================================== -->
-  <section id="agent-workflow">
-    <h2>3. Why Agents Excel in Laminate: Deterministic Verification &amp; Hardware-Aligned <code class="inline">W<sub>dyn</sub></code> Costing</h2>
-    <p>
-      Writing high-performance GPU solvers directly in C++/CUDA/Metal forces LLM agents to juggle threadgroup synchronization,
-      flattened pointer offsets, host/device buffer marshaling, and thousands of lines of context&mdash;where a single off-by-one stride
-      silently corrupts physics. Laminate pairs a compact, bug-resistant point-free surface with <strong>instant deterministic CLI feedback</strong>:
-    </p>
-
-    <div class="diagram-card">
-      <div class="viz-title" style="margin-bottom:0.45rem;">Agent + Deterministic <code class="inline">./lam</code> Co-Design Loop</div>
-      {SVG_AGENT_WORKFLOW}
-      <div class="diagram-caption">
-        <strong>Portable Algorithmic Costing Without Hardware Timers:</strong> Because <code class="inline">./lam stats -problems</code>
-        weights zero-SSA routing sigils at <code class="inline">0.05</code> and instruments VM dynamic hardware ops per primary element
-        (<code class="inline">W<sub>dyn</sub></code>: <code class="inline">ALU = 1.0</code>, <code class="inline">at = 1.5</code>,
-        <code class="inline">SFU [/ % sqrt exp sin cos] = 4.0</code>, <code class="inline">while = +2.0/trip</code>), agents immediately
-        see when loop-invariant work can be hoisted or transcendental calls fused into recurrences&mdash;without live GPU profiling or
-        overfitting to host-CPU SIMD quirks.
-      </div>
-    </div>
-
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Stage</th>
-            <th>Owner</th>
-            <th>Mechanism &amp; Guarantee</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><strong>1. Physics &amp; SOAC Formulation</strong></td>
-            <td><span class="badge badge-purple">Agent-Driven</span></td>
-            <td>Expresses 3D geometry, quadrature, or PDE stencils via unboxed register tuples (<code class="inline">,</code> / <code class="inline">.</code>), parallel SOACs (<code class="inline">map</code>, <code class="inline">zip</code>, <code class="inline">reduce</code>, <code class="inline">shift3d</code>), and branchless <code class="inline">select</code>, factoring shared domain operators into named helper words at zero runtime call cost.</td>
-          </tr>
-          <tr>
-            <td><strong>2. Acyclic DAG, Shape &amp; Test Gate</strong></td>
-            <td><span class="badge badge-blue">Deterministic</span></td>
-            <td><code class="inline">./lam check -all</code> topologically sorts the dictionary, enforces acyclic structure and <code class="inline">[plumb]</code>/<code class="inline">[comp]</code> naming rules, verifies static GPU tensor shapes, and checks float test fixtures in milliseconds.</td>
-          </tr>
-          <tr class="highlight-row">
-            <td><strong>3. Hardware-Aligned <code class="inline">W<sub>dyn</sub></code> Profiling</strong></td>
-            <td><span class="badge badge-blue">Deterministic</span> + <span class="badge badge-purple">Agent</span></td>
-            <td><code class="inline">./lam stats -problems</code> reports exact dynamic ALU &amp; SFU operation cost per input element alongside near-free (<code class="inline">0.05</code>) routing plumbing&mdash;guiding the agent to hoist loop-invariant setup, transform polynomial bases (Horner / Walsh&ndash;Hadamard), and fuse harmonic recurrences.</td>
-          </tr>
-          <tr>
-            <td><strong>4. Auto-Adjoint &amp; Native GPU Codegen</strong></td>
-            <td><span class="badge badge-fast">100% Deterministic</span></td>
-            <td><code class="inline">./lam grad</code> synthesizes exact reverse-mode <code class="inline">.lam</code> VJPs via stack duality, while <code class="inline">./lam compile</code> and <code class="inline">./lam pipeline</code> emit standalone <code class="inline">-O3</code> C99 and zero-spill Apple Metal compute shaders.</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <h3>Worked Example &mdash; Hoisting &amp; Complex Tuple Fusion Across Three 2D Wave Kernels (&rarr; 9 Flat SSA Registers)</h3>
-    <p>
-      Consider three progressive 2D hydrodynamics tasks: <strong><code class="inline">@w1_heel_pts</code></strong> rotates hull section
-      vertices <code class="inline">(y, z)</code> by heel angle <code class="inline">&phi;</code>;
-      <strong><code class="inline">@w2_wave_energy</code></strong> modulates complex wave amplitudes <code class="inline">(re, im)</code>
-      by phase shifts <code class="inline">&theta;<sub>m</sub></code> and returns coherent energy <code class="inline">|&Sigma; A<sub>m</sub>e<sup>i&theta;<sub>m</sub></sup>|&sup2;</code>; and
-      <strong><code class="inline">@w3_wake_field</code></strong> reconstructs free-surface elevation <code class="inline">&zeta;(x, y) = &Sigma; Re(A<sub>m</sub>e<sup>i(k<sub>x</sub>x + k<sub>y</sub>y)</sup>)</code>.
-    </p>
-
-    <div class="tab-bar" data-tab-group="worked">
-      <button class="tab-btn active" onclick="switchTab('worked', 's1', this)">1. Initial Draft &amp; W_dyn Profile</button>
-      <button class="tab-btn" onclick="switchTab('worked', 's2', this)">2. Hoisted cis + Fused Complex Tuple Reduce (1.8&times; Faster)</button>
-      <button class="tab-btn" onclick="switchTab('worked', 's3', this)">3. Compiled Apple Metal Shaders (0 Tuple Ops)</button>
-    </div>
-
-    <div class="tab-panel active" data-tab-panel="worked:s1">
-      <div class="code-compare">
-        <div class="code-pane">
-          <div class="code-head">
-            <span class="lang-tag">draft.lam (Independent Kernels With Routing Sigils)</span>
-            <span class="meta-tag amber">Per-vertex cos/sin &amp; 2-pass scalar reduce</span>
-          </div>
-          <pre class="code-body">{hl_lam(WORKED_DRAFT_LAM)}</pre>
-        </div>
-        <div class="code-pane">
-          <div class="code-head">
-            <span class="lang-tag">Deterministic CLI &middot; ./lam check &amp; ./lam stats -problems</span>
-            <span class="meta-tag amber">W_dyn flags unhoisted SFU ops &amp; double pass</span>
-          </div>
-          <pre class="code-body">{hl_cli(WORKED_DRAFT_CLI)}</pre>
-        </div>
-      </div>
-    </div>
-
-    <div class="tab-panel" data-tab-panel="worked:s2">
-      <div class="code-compare">
-        <div class="code-pane">
-          <div class="code-head">
-            <span class="lang-tag">corpus.lam (Unified SO(2) &cong; U(1) Phasor Operators)</span>
-            <span class="meta-tag emerald">Hoisted cis + single-pass tuple reduce</span>
-          </div>
-          <pre class="code-body">{hl_lam(WORKED_OPT_LAM)}</pre>
-        </div>
-        <div class="code-pane">
-          <div class="code-head">
-            <span class="lang-tag">Deterministic CLI &middot; Lower W_dyn &rarr; 1.87&times; C99 / 1.77&times; Metal</span>
-            <span class="meta-tag emerald">0 intermediate buffers &middot; 2.46 ms Metal GPU</span>
-          </div>
-          <pre class="code-body">{hl_cli(WORKED_OPT_CLI)}</pre>
-        </div>
-      </div>
-    </div>
-
-    <div class="tab-panel" data-tab-panel="worked:s3">
-      <div class="code-compare">
-        <div class="code-pane">
-          <div class="code-head">
-            <span class="lang-tag">Compiled Metal &middot; @w1_heel_pts (`cis [ c_mul ] &apos; map`)</span>
-            <span class="meta-tag emerald">9 flat SSA registers &middot; Hoisted cos/sin &middot; 0 tuple ops</span>
-          </div>
-          <pre class="code-body">{hl_c_like(WORKED_S4_METAL_W1, METAL_KW, METAL_FN)}</pre>
-        </div>
-        <div class="code-pane">
-          <div class="code-head">
-            <span class="lang-tag">Compiled Metal &middot; @w3_wake_field (Fused Pull-Array Reduce)</span>
-            <span class="meta-tag emerald">Single scalar acc_2 register &middot; Dead-code-eliminated Im()</span>
-          </div>
-          <pre class="code-body">{hl_c_like(WORKED_S4_METAL_W3, METAL_KW, METAL_FN)}</pre>
         </div>
       </div>
     </div>
@@ -2724,11 +2503,26 @@ HTML_PAGE = f"""<!DOCTYPE html>
     </div>
   </section>
 
+  <div class="doc-bridge">
+    <div>
+      <div class="eyebrow" style="margin-bottom:0.55rem;">Back to Part I &middot; Language &amp; Symbolic Compiler</div>
+      <h3>How Do 36&ndash;89 Lines Compile Into These Zero-Spill Metal Kernels?</h3>
+      <p>
+        Explore <strong>Part I</strong> for a ground-up tour of Laminate&rsquo;s 7 zero-SSA routing sigils,
+        <code style="color:#7dd3fc;">SymVal</code> compile-time tuple unboxing, algebraic source-to-source reverse-mode AD
+        (<code style="color:#6ee7b7;">./lam grad</code>), and the deterministic <code style="color:#fcd34d;">W<sub>dyn</sub></code>
+        agent co-design loop.
+      </p>
+    </div>
+    <a class="cta-btn" href="index.html">&larr; Read Part I: Language &amp; Compiler Pipeline</a>
+  </div>
+
 </main>
 
 <footer>
   <div class="container">
-    Built with <strong>Laminate</strong> &mdash; Point-Free Symbolic Pull-Array Compiler &amp; Algebraic Reverse-Mode AD for C99 &amp; Apple Metal GPUs.
+    <strong>Laminate</strong> (<code class="inline">.lam</code>) &mdash; Part II: 3D Hydrodynamics &amp; CFD Experiments &middot;
+    <a href="index.html" style="color:var(--accent); font-weight:600; text-decoration:none;">&larr; Part I: Language, Symbolic Compiler &amp; Reverse-Mode AD</a>
   </div>
 </footer>
 
@@ -4087,11 +3881,16 @@ renderVofVent1M();
 """
 
 os.makedirs(DOCS_DIR, exist_ok=True)
-out_html = os.path.join(DOCS_DIR, "index.html")
-with open(out_html, "w", encoding="utf-8") as f:
-    f.write(HTML_PAGE)
+out_lang_html = os.path.join(DOCS_DIR, "index.html")
+with open(out_lang_html, "w", encoding="utf-8") as f:
+    f.write(LANG_HTML_PAGE)
+
+out_cfd_html = os.path.join(DOCS_DIR, "cfd.html")
+with open(out_cfd_html, "w", encoding="utf-8") as f:
+    f.write(CFD_HTML_PAGE)
 
 with open(os.path.join(DOCS_DIR, ".nojekyll"), "w", encoding="utf-8") as f:
     f.write("")
 
-print(f"Generated {out_html} ({len(HTML_PAGE):,} bytes) and docs/.nojekyll!")
+print(f"Generated Part I  {out_lang_html} ({len(LANG_HTML_PAGE):,} bytes)")
+print(f"Generated Part II {out_cfd_html} ({len(CFD_HTML_PAGE):,} bytes)")
