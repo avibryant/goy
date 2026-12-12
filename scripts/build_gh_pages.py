@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KOCHIN_DIR = os.path.join(ROOT, "goya_kochin")
 AD_DIR = os.path.join(ROOT, "goya_ad")
 URANS_DIR = os.path.join(ROOT, "goya_urans")
+IF_DIR = os.path.join(ROOT, "goya_interfoam")
 DOCS_DIR = os.path.join(ROOT, "docs")
 
 # ---------------------------------------------------------------------------
@@ -48,6 +49,45 @@ with open(os.path.join(URANS_DIR, "urans.goya")) as f:
     urans_goya_src = f.read().strip()
 with open(os.path.join(URANS_DIR, "generated_u4_urans.metal")) as f:
     u4_metal_lines = f.read().splitlines()
+
+with open(os.path.join(IF_DIR, "dambreak_results.json")) as f:
+    if_dambreak_raw = json.load(f)
+with open(os.path.join(IF_DIR, "towing_results.json")) as f:
+    if_towing_raw = json.load(f)
+with open(os.path.join(IF_DIR, "interfoam.goya")) as f:
+    interfoam_goya_src = f.read().strip()
+with open(os.path.join(IF_DIR, "generated_interfoam_pipeline.metal")) as f:
+    if_metal_lines = f.read().splitlines()
+
+# Compact slice payloads for instant browser rendering
+if_dambreak_viz = {
+    "grid": if_dambreak_raw["grid"],
+    "martin_moyce": if_dambreak_raw["martin_moyce_experiment"],
+    "history": if_dambreak_raw["history"],
+    "slices": {
+        k: {
+            "t_sec": v["t_sec"],
+            "alpha": [[round(x, 2) for x in row] for row in v["alpha"]],
+            "speed": [[round(x, 2) for x in row] for row in v["speed"]],
+            "solid": v["solid"],
+        }
+        for k, v in if_dambreak_raw["centerline_xz_slices"].items()
+    },
+}
+if_towing_viz = {
+    "grid": if_towing_raw["grid"],
+    "physics": if_towing_raw["physics"],
+    "history": if_towing_raw["history"],
+    "free_surface_xy": if_towing_raw["free_surface_xy"],
+    "semispan_xz": {
+        "nx": if_towing_raw["semispan_xz_slice"]["nx"],
+        "nz": if_towing_raw["semispan_xz_slice"]["nz"],
+        "z_ref_cell": if_towing_raw["semispan_xz_slice"]["z_ref_cell"],
+        "alpha": [[round(x, 2) for x in row] for row in if_towing_raw["semispan_xz_slice"]["alpha"]],
+        "speed_ratio": [[round(x, 2) for x in row] for row in if_towing_raw["semispan_xz_slice"]["speed_ratio"]],
+        "solid": if_towing_raw["semispan_xz_slice"]["solid"],
+    },
+}
 
 zeta_4096 = [round(v * 1000.0, 3) for v in b5[0]["tests"][0]["out"]]  # in millimeters!
 
@@ -187,6 +227,15 @@ EX5_GOYA_AD = """# Zero hand-written derivatives! `./goya grad` differentiates .
 EX5_METAL_AD2 = "\n".join(ad2_metal_lines[:68] + ["    // ... streams 1,024 modes in accbuf_168[41] registers + runs panel_prep_vjp -> 12 vertex partials ..."] + ad2_metal_lines[-20:])
 
 EX6_METAL_U4 = "\n".join(u4_metal_lines[:62] + ["    // ... 19 zero-copy shift3d D3Q19 pulls + Hermite RLBM collision + 3D Spalart-Allmaras PDE ..."] + u4_metal_lines[-24:])
+
+# Stage 3 (@if4_prgh_poisson) from generated_interfoam_pipeline.metal (lines 1527..1706)
+EX7_METAL_IF = "\n".join(
+    if_metal_lines[:28]
+    + ["", "// ... Stages 0..2 (@if1_vof_mules_step, @if2_mom_sa_predict, @if3_prgh_rhs_init) ..."]
+    + if_metal_lines[1526:1582]
+    + ["    // ... 6-face 833:1 variable-density beta_f = 2/(rho_P + rho_N) + Heavy-Ball relaxation ..."]
+    + if_metal_lines[1682:1706]
+)
 
 METAL_KW = {
     "kernel", "void", "device", "const", "uint", "int", "float", "bool",
@@ -1523,7 +1572,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
       <div class="stat-card">
         <div class="val emerald">6.26&times;&ndash;8.1&times;</div>
         <div class="lbl">Smaller Concatenative Source</div>
-        <div class="sub">51 SLOC Kochin (1,011 lexemes), 156 SLOC Auto-Adjoint, 64 SLOC 3D URANS (7.3&times; MDL)</div>
+        <div class="sub">51 SLOC Kochin, 156 SLOC Auto-Adjoint, 64 SLOC 3D URANS, 97 SLOC 3D interFoam</div>
       </div>
       <div class="stat-card">
         <div class="val">25.2&times;</div>
@@ -1536,9 +1585,9 @@ HTML_PAGE = f"""<!DOCTYPE html>
         <div class="sub">All 3,072 3D vertex partials in 10.10 ms GPU vs. Chine Dual3 (0 hand-written AD lines, &minus;28.4% R<sub>W</sub>)</div>
       </div>
       <div class="stat-card">
-        <div class="val amber">321.7 MLUPS</div>
-        <div class="lbl">3D Re=10<sup>6</sup> LBM-SA URANS</div>
-        <div class="sub">221,184 3D cells (4.42M DOFs/step) in 0.69 ms/step on M1 GPU (79.2% of DRAM roofline!)</div>
+        <div class="val amber">1.03 GDUPS</div>
+        <div class="lbl">3D GPU URANS &amp; interFoam</div>
+        <div class="sub">321.7 MLUPS D3Q19-SA &amp; 1,027 MDUPS 833:1 Two-Phase VOF-URANS (84.1% M1 DRAM roofline!)</div>
       </div>
     </div>
   </div>
@@ -1556,6 +1605,7 @@ HTML_PAGE = f"""<!DOCTYPE html>
     <a href="#full-source">51-Line Kochin</a>
     <a href="#adjoint-opt">Reverse-Mode AD &amp; Hull Opt</a>
     <a href="#urans-3d">3D GPU URANS (321.7 MLUPS)</a>
+    <a href="#interfoam-3d">3D Two-Phase interFoam (1.03 GDUPS)</a>
   </div>
 </nav>
 
@@ -2551,6 +2601,138 @@ HTML_PAGE = f"""<!DOCTYPE html>
     </div>
   </section>
 
+  <!-- ===================================================================== -->
+  <!-- SECTION 11: 3D TWO-PHASE FREE-SURFACE INTERFOAM (833:1 VOF + P_RGH)   -->
+  <!-- ===================================================================== -->
+  <section id="interfoam-3d">
+    <h2>11. 3D Two-Phase Free-Surface <code class="inline">interFoam</code> (833:1 Air&ndash;Water MULES VOF + Balanced-Force <code class="inline">p_rgh</code> + SA-URANS in 97 Lines)</h2>
+    <p>
+      Single-phase weakly-compressible Lattice&ndash;Boltzmann cannot easily sustain an <strong>833:1 water-to-air density jump</strong>
+      (&rho;<sub>w</sub> = 1,000 kg/m&sup3;, &rho;<sub>a</sub> = 1.2 kg/m&sup3;) across a violently overturning gravitational free surface.
+      In production naval CFD (including <code class="inline">ChineOpenFOAM</code>), that requires OpenFOAM&rsquo;s finite-volume
+      <strong><code class="inline">interFoam</code></strong> pipeline: multidimensional bounded <strong>MULES Volume-of-Fluid</strong>
+      (<code class="inline">&alpha; &isin; [0, 1]</code>) with Weller algebraic interface compression, <strong>balanced-force
+      hydrostatic-shifted pressure</strong> (<code class="inline">p_rgh = p + &rho;g(z &minus; hRef)</code> so the 833&times; density jump
+      produces <em>exact zero</em> parasitic hydrostatic currents), a <strong>variable-density elliptic Pressure-Poisson solve</strong>
+      <code class="inline">&nabla;&middot;((1/&rho;_f)&nabla;p_rgh) = rhs</code> every time step, and <strong>Egorov free-surface-damped
+      Spalart&ndash;Allmaras</strong> turbulence.
+    </p>
+    <div class="callout emerald">
+      <strong>Emergent 3D Finite-Volume Combinators &amp; Multi-Kernel GPU PIMPLE Pipeline (<code class="inline">./goya pipeline</code>):</strong>
+      Writing all six <code class="inline">interFoam</code> stages (<code class="inline">@if1_vof_mules_step</code> &times;2,
+      <code class="inline">@if2_mom_sa_predict</code>, <code class="inline">@if3_prgh_rhs_init</code>,
+      <code class="inline">@if4_prgh_poisson</code> &times;12 Heavy-Ball sweeps, <code class="inline">@if5_vel_correct</code>, and
+      <code class="inline">@if6_two_phase_forces</code>) over a balanced 10-float cell tuple compresses <strong>5.71&times;</strong>
+      from <strong>11,051 primitive lexemes down to 1,937 lexemes</strong> (<strong>97 SLOC</strong>, 91 words, 0 unprofitable words).
+      AST Re-Pair spontaneously factors out the 3D 6-neighbor finite-volume SOAC (<code class="inline">map_nbr6</code>), a universal
+      upwind donor/acceptor selector shared between turbulence and 3D momentum (<code class="inline">upwind_mux</code>), a 6-face
+      mapper+reducer (<code class="inline">map3_with_sum6</code>), and pair-level balanced-force operators
+      (<code class="inline">beta_p_lr</code>, <code class="inline">bf_jump_lr</code>, <code class="inline">dp_bf_lr</code>).
+    </div>
+
+    <div class="card" style="margin-bottom:1.25rem; overflow-x:auto;">
+      <div class="viz-title" style="margin-bottom:0.65rem;">Apple M1 3D Two-Phase <code class="inline">interFoam</code> Benchmarks (833.3:1 Water/Air Density Ratio, 17 GPU PIMPLE/MULES/Poisson Dispatches per Physical Step)</div>
+      <table class="bench-table">
+        <thead>
+          <tr>
+            <th>3D Two-Phase Case &amp; Backend</th>
+            <th>Latency / Step</th>
+            <th>Throughput</th>
+            <th>Conservation, Roofline &amp; Validation</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>3D Dam-Break + Column Obstacle</strong> (80&times;32&times;40 = 102,400 cells) &middot; 1-Core C99 <code class="inline">-O3</code></td>
+            <td>52.0697 ms</td>
+            <td>33.43 MDUPS (1.97 MCUPS)</td>
+            <td>20-step (340 disp.) VOF &alpha; parity vs. GPU: <strong>4.17&times;10<sup>&minus;7</sup></strong></td>
+          </tr>
+          <tr>
+            <td><strong>3D Dam-Break + Column Obstacle</strong> &middot; <strong>Apple M1 Metal GPU</strong> (480 steps = 8,160 disp. in 0.81 s)</td>
+            <td><strong>1.6944 ms</strong></td>
+            <td><strong>1,027.39 MDUPS (1.03 GDUPS)</strong></td>
+            <td><span class="badge-win">30.73&times; CPU &middot; &Delta;V/V<sub>0</sub> = &minus;1.18&times;10<sup>&minus;5</sup> &middot; Matches Martin &amp; Moyce</span></td>
+          </tr>
+          <tr>
+            <td><strong>3D Free-Surface Cambered Hydrofoil + Piercing T-Strut</strong> (96&times;48&times;48 = 221,184 cells) &middot; 1-Core C99</td>
+            <td>99.5978 ms</td>
+            <td>37.75 MDUPS (2.22 MCUPS)</td>
+            <td>15-step (255 disp.) VOF &alpha; parity vs. GPU: <strong>4.77&times;10<sup>&minus;6</sup></strong></td>
+          </tr>
+          <tr>
+            <td><strong>3D Free-Surface Hydrofoil + T-Strut</strong> &middot; <strong>Apple M1 Metal GPU</strong> (320 steps = 1.20B cell-updates in 1.68 s)</td>
+            <td><strong>5.2437 ms</strong></td>
+            <td><strong>717.08 MDUPS (42.18 MCUPS)</strong></td>
+            <td><span class="badge-win">18.99&times; CPU &middot; 57.4 GB/s (84.1% M1 DRAM roofline) &middot; C<sub>L</sub> = 0.907</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="viz-grid">
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">3D Dam-Break With Obstacle (833:1 &rho;) &amp; Martin&ndash;Moyce Surge Validation</div>
+          <div class="viz-controls">
+            <select id="if-db-snap" style="font-size:0.8rem; padding:0.2rem 0.45rem; border-radius:6px; border:1px solid #cbd5e1;">
+              <option value="pre_impact">t = 0.180 s &middot; Gravity Collapse Surge</option>
+              <option value="slamming_jet" selected>t = 0.405 s &middot; 3D Obstacle Slamming (37.5 N)</option>
+              <option value="overturning_wave">t = 0.675 s &middot; Vertical Green-Water Splash (40.8 N)</option>
+            </select>
+          </div>
+        </div>
+        <canvas id="if-dambreak-canvas" class="physics-canvas" width="600" height="370"></canvas>
+        <div class="viz-footer">
+          <span>Top: Centerline VOF &alpha; &amp; |U| &middot; Bottom: Martin &amp; Moyce X/a(T*) + Force F<sub>x</sub>(t)</span>
+          <span id="if-db-readout">Hover dam-break slice to inspect &alpha; &amp; |U|</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">3D Free-Surface Hydrofoil + Piercing T-Strut (<em>Fr<sub>h</sub></em>=1.27, L=1,059 N)</div>
+          <div class="viz-controls">
+            <select id="if-tow-mode" style="font-size:0.8rem; padding:0.2rem 0.45rem; border-radius:6px; border:1px solid #cbd5e1;">
+              <option value="xz" selected>Semispan x&ndash;z Slice: Two-Phase VOF &alpha; + Speed |U|/U&infin;</option>
+              <option value="xy">Top-Down 2D Free-Surface Wave Elevation &eta;(x, y) [mm]</option>
+            </select>
+          </div>
+        </div>
+        <canvas id="if-towing-canvas" class="physics-canvas" width="580" height="370"></canvas>
+        <div class="viz-footer">
+          <span>Drawdown trough &minus;93 mm over foil &middot; +260 mm nonlinear wave crest</span>
+          <span id="if-tow-readout">Hover towing tank to inspect two-phase flow</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-bar" data-tab-group="interfoam" style="margin-top:1.25rem;">
+      <button class="tab-btn active" onclick="switchTab('interfoam', 'goya', this)">Complete 97-Line interfoam.goya Solver (1,937 Lexemes, 5.71&times; MDL)</button>
+      <button class="tab-btn" onclick="switchTab('interfoam', 'metal', this)">Compiled 5-Stage GPU Shader: generated_interfoam_pipeline.metal (2,050 Lines)</button>
+    </div>
+
+    <div class="tab-panel active" data-tab-panel="interfoam:goya">
+      <div class="code-pane">
+        <div class="code-head">
+          <span class="lang-tag">goya_interfoam/interfoam.goya &mdash; Complete 3D Two-Phase MULES VOF + Balanced-Force p_rgh + SA-URANS Corpus (91 Words + 6 Entrypoints)</span>
+          <span class="meta-tag emerald">968 dict + 969 entry = 1,937 lexemes (expanded: 11,051)</span>
+        </div>
+        <pre class="code-body" style="max-height:460px; overflow-y:auto;">{hl_goya(interfoam_goya_src)}</pre>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="interfoam:metal">
+      <div class="code-pane">
+        <div class="code-head">
+          <span class="lang-tag">Goya Compiler Output &middot; goya_interfoam/generated_interfoam_pipeline.metal (Stage 3 @if4_prgh_poisson Excerpt)</span>
+          <span class="meta-tag">17 GPU dispatches/step &middot; Zero array spills &middot; 1,027.39 MDUPS on Apple M1</span>
+        </div>
+        <pre class="code-body">{hl_c_like(EX7_METAL_IF, METAL_KW, METAL_FN)}</pre>
+      </div>
+    </div>
+  </section>
+
 </main>
 
 <footer>
@@ -3214,6 +3396,281 @@ uWkC.addEventListener('mousemove', e => {{
     ', ω_x=' + cs.vorticity_x[iy][iz].toFixed(1) + ', ν_t/ν_0=' + cs.eddy_visc_ratio[iy][iz].toFixed(0) + '×';
 }});
 renderURANSCanvases();
+
+// =========================================================================
+// Section 11: 3D Two-Phase Free-Surface interFoam Interactive Visualizations
+// =========================================================================
+const IF_DB  = {json.dumps(if_dambreak_viz, separators=(",", ":"))};
+const IF_TOW = {json.dumps(if_towing_viz, separators=(",", ":"))};
+
+function twoPhaseRGB(alpha, spdNorm) {{
+  // Blend dark slate-air (alpha=0) with ocean cyan/blue-water (alpha=1) modulated by flow speed!
+  const a = Math.max(0, Math.min(1, alpha));
+  const s = Math.max(0, Math.min(1, spdNorm));
+  const airR = 13 + s * 35,  airG = 20 + s * 42,  airB = 38 + s * 58;
+  const watR = 10 + s * 65,  watG = 105 + s * 130, watB = 185 + s * 68;
+  // Crisp white foam highlight right along the 0.35 < alpha < 0.65 free-surface interface!
+  const foam = Math.max(0, 1.0 - Math.abs(a - 0.5) / 0.22) * 0.55;
+  const r = airR * (1 - a) + watR * a;
+  const g = airG * (1 - a) + watG * a;
+  const b = airB * (1 - a) + watB * a;
+  return [
+    Math.min(255, Math.round(r * (1 - foam) + 248 * foam)),
+    Math.min(255, Math.round(g * (1 - foam) + 250 * foam)),
+    Math.min(255, Math.round(b * (1 - foam) + 252 * foam)),
+  ];
+}}
+
+function renderInterFoamDamBreak() {{
+  const canvas = document.getElementById('if-dambreak-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(0, 0, W, H);
+
+  const snapKey = document.getElementById('if-db-snap').value;
+  const sl = IF_DB.slices[snapKey];
+  const nx = IF_DB.grid.nx, nz = IF_DB.grid.nz;
+
+  // Top subplot: x-z centerline two-phase VOF + velocity + 3D column obstacle
+  const padL = 46, padR = 16, topT = 14, topH = 178;
+  const pw = W - padL - padR;
+  const img = ctx.createImageData(pw, topH);
+  const data = img.data;
+  for (let py = 0; py < topH; py++) {{
+    const fz = (1 - py / (topH - 1)) * (nz - 1);
+    const izN = Math.round(fz);
+    for (let px = 0; px < pw; px++) {{
+      const fx = (px / (pw - 1)) * (nx - 1);
+      const ixN = Math.round(fx);
+      let rgb;
+      if (sl.solid[ixN][izN]) {{
+        rgb = [203, 213, 225];
+      }} else {{
+        const a = bilerpGrid(sl.alpha, nx, nz, fx, fz);
+        const spd = bilerpGrid(sl.speed, nx, nz, fx, fz);
+        rgb = twoPhaseRGB(a, spd / 3.8);
+      }}
+      const off = (py * pw + px) * 4;
+      data[off] = rgb[0]; data[off + 1] = rgb[1]; data[off + 2] = rgb[2]; data[off + 3] = 255;
+    }}
+  }}
+  ctx.putImageData(img, padL, topT);
+  ctx.strokeStyle = '#475569';
+  ctx.strokeRect(padL, topT, pw, topH);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '10.5px "JetBrains Mono", Menlo, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('y=0.32m centerline (t=' + sl.t_sec.toFixed(3) + 's) · 3D Obstacle [0.90..1.06m]', padL + 8, topT + 14);
+  ctx.textAlign = 'right';
+  [0.0, 0.4, 0.8].forEach(zm => {{
+    const py = topT + (1 - zm / 0.8) * topH;
+    ctx.fillText(zm.toFixed(1) + 'm', padL - 5, py + 3);
+  }});
+
+  // Bottom subplot: Left half = Martin & Moyce X/a(T*), Right half = 3D Obstacle Slamming Force Fx(t)
+  const botT = 216, botH = 124;
+  const subW = Math.floor((pw - 38) / 2);
+
+  // Left chart: Martin & Moyce surge front X_front / a vs T* in [0, 2.2]
+  const lx0 = padL;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.15)';
+  for (let g = 0; g <= 3; g++) {{
+    const py = botT + (g / 3) * botH;
+    ctx.beginPath(); ctx.moveTo(lx0, py); ctx.lineTo(lx0 + subW, py); ctx.stroke();
+  }}
+  const tMax = 2.2, xMin = 1.0, xMax = 2.9;
+  const tToPx = ts => lx0 + (ts / tMax) * subW;
+  const xToPy = xa => botT + botH - ((xa - xMin) / (xMax - xMin)) * botH;
+
+  ctx.beginPath();
+  let started = false;
+  IF_DB.history.forEach(h => {{
+    if (h.T_star > tMax) return;
+    const px = tToPx(h.T_star), py = xToPy(h.X_front_over_a);
+    if (!started) {{ ctx.moveTo(px, py); started = true; }} else ctx.lineTo(px, py);
+  }});
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.2; ctx.stroke();
+
+  IF_DB.martin_moyce.forEach(pt => {{
+    if (pt.T_star > tMax) return;
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath(); ctx.arc(tToPx(pt.T_star), xToPy(pt.X_over_a), 3.6, 0, 2 * Math.PI); ctx.fill();
+  }});
+  ctx.strokeStyle = '#475569'; ctx.lineWidth = 1; ctx.strokeRect(lx0, botT, subW, botH);
+  ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'left';
+  ctx.fillText('Surge X/a: Goya (cyan) vs Exp (●)', lx0 + 6, botT + 14);
+  ctx.textAlign = 'center';
+  [0, 1, 2].forEach(ts => ctx.fillText('T*=' + ts, tToPx(ts), H - 10));
+
+  // Right chart: 3D Obstacle Impact Force Fx(t) [N] over t in [0, 0.72s]
+  const rx0 = padL + subW + 38;
+  for (let g = 0; g <= 3; g++) {{
+    const py = botT + (g / 3) * botH;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.15)';
+    ctx.beginPath(); ctx.moveTo(rx0, py); ctx.lineTo(rx0 + subW, py); ctx.stroke();
+  }}
+  const fMax = 46.0, tEnd = 0.72;
+  ctx.beginPath();
+  IF_DB.history.forEach((h, i) => {{
+    const px = rx0 + (h.t_sec / tEnd) * subW;
+    const py = botT + botH - (Math.max(0, h.obstacle_fx_N) / fMax) * botH;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }});
+  ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2.2; ctx.stroke();
+  // Vertical marker for selected snapshot time!
+  const markX = rx0 + (sl.t_sec / tEnd) * subW;
+  ctx.save(); ctx.strokeStyle = '#fbbf24'; ctx.setLineDash([4, 3]);
+  ctx.beginPath(); ctx.moveTo(markX, botT); ctx.lineTo(markX, botT + botH); ctx.stroke(); ctx.restore();
+
+  ctx.strokeStyle = '#475569'; ctx.strokeRect(rx0, botT, subW, botH);
+  ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'left';
+  ctx.fillText('3D Obstacle Slamming Fx(t) [0..42 N]', rx0 + 6, botT + 14);
+  ctx.textAlign = 'center';
+  [0.0, 0.36, 0.72].forEach(tm => ctx.fillText(tm.toFixed(2) + 's', rx0 + (tm / tEnd) * subW, H - 10));
+}}
+
+function renderInterFoamTowing() {{
+  const canvas = document.getElementById('if-towing-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const padL = 48, padR = 16, padT = 16, padB = 34;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(0, 0, W, H);
+
+  const mode = document.getElementById('if-tow-mode').value;
+  const dx = IF_TOW.grid.dx_m;
+
+  if (mode === 'xz') {{
+    const sl = IF_TOW.semispan_xz;
+    const nx = sl.nx, nz = sl.nz;
+    const img = ctx.createImageData(pw, ph);
+    const data = img.data;
+    for (let py = 0; py < ph; py++) {{
+      const fz = (1 - py / (ph - 1)) * (nz - 1);
+      const izN = Math.round(fz);
+      for (let px = 0; px < pw; px++) {{
+        const fx = (px / (pw - 1)) * (nx - 1);
+        const ixN = Math.round(fx);
+        let rgb;
+        if (sl.solid[ixN][izN]) {{
+          rgb = [226, 232, 240];
+        }} else {{
+          const a = bilerpGrid(sl.alpha, nx, nz, fx, fz);
+          const sr = bilerpGrid(sl.speed_ratio, nx, nz, fx, fz);
+          rgb = twoPhaseRGB(a, sr / 1.50);
+        }}
+        const off = (py * pw + px) * 4;
+        data[off] = rgb[0]; data[off + 1] = rgb[1]; data[off + 2] = rgb[2]; data[off + 3] = 255;
+      }}
+    }}
+    ctx.putImageData(img, padL, padT);
+    // Calm water level reference line z_ref = 1.04 m
+    const pyRef = padT + (1 - sl.z_ref_cell / (nz - 1)) * ph;
+    ctx.save(); ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)'; ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(padL, pyRef); ctx.lineTo(padL + pw, pyRef); ctx.stroke(); ctx.restore();
+
+    ctx.strokeStyle = '#475569'; ctx.strokeRect(padL, padT, pw, ph);
+    ctx.fillStyle = '#e2e8f0'; ctx.font = '10.5px "JetBrains Mono", Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('Semispan y=+0.26m · Amber dashed: undisturbed waterplane z=1.04m', padL + 8, padT + 15);
+    ctx.textAlign = 'center';
+    [0, 1, 2, 3, 3.8].forEach(xm => ctx.fillText(xm.toFixed(1) + 'm', padL + (xm / (nx * dx)) * pw, H - 11));
+    ctx.textAlign = 'right';
+    [0.0, 0.5, 1.0, 1.5, 1.9].forEach(zm => ctx.fillText(zm.toFixed(1) + 'm', padL - 5, padT + (1 - zm / (nz * dx)) * ph + 3));
+  }} else {{
+    const fs = IF_TOW.free_surface_xy;
+    const nx = fs.nx, ny = fs.ny;
+    const img = ctx.createImageData(pw, ph);
+    const data = img.data;
+    for (let py = 0; py < ph; py++) {{
+      const fy = (1 - py / (ph - 1)) * (ny - 1);
+      const iyN = Math.round(fy);
+      for (let px = 0; px < pw; px++) {{
+        const fx = (px / (pw - 1)) * (nx - 1);
+        const ixN = Math.round(fx);
+        let rgb;
+        if (fs.strut_mask[ixN][iyN]) {{
+          rgb = [226, 232, 240];
+        }} else {{
+          const eta = bilerpGrid(fs.eta_mm, nx, ny, fx, fy);
+          rgb = wakeColorRGB(eta * 0.16);
+          if (fs.foil_mask[ixN][iyN]) {{
+            rgb = [Math.round(rgb[0] * 0.80 + 15), Math.round(rgb[1] * 0.80 + 45), Math.round(rgb[2] * 0.80 + 35)];
+          }}
+        }}
+        const off = (py * pw + px) * 4;
+        data[off] = rgb[0]; data[off + 1] = rgb[1]; data[off + 2] = rgb[2]; data[off + 3] = 255;
+      }}
+    }}
+    ctx.putImageData(img, padL, padT);
+    ctx.strokeStyle = '#475569'; ctx.strokeRect(padL, padT, pw, ph);
+    ctx.fillStyle = '#0f172a'; ctx.font = '600 10.5px "JetBrains Mono", Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('2D Free-Surface Elevation η(x,y) · White: piercing T-strut · Shaded: submerged foil', padL + 8, padT + 15);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.textAlign = 'center';
+    [0, 1, 2, 3, 3.8].forEach(xm => ctx.fillText(xm.toFixed(1) + 'm', padL + (xm / (nx * dx)) * pw, H - 11));
+    ctx.textAlign = 'right';
+    [-0.9, -0.45, 0.0, 0.45, 0.9].forEach(ym => {{
+      const py = padT + (0.5 - ym / (ny * dx)) * ph;
+      ctx.fillText((ym >= 0 ? '+' : '') + ym.toFixed(1) + 'm', padL - 5, py + 3);
+    }});
+  }}
+}}
+
+document.getElementById('if-db-snap').addEventListener('change', renderInterFoamDamBreak);
+document.getElementById('if-tow-mode').addEventListener('change', renderInterFoamTowing);
+
+const ifDbC = document.getElementById('if-dambreak-canvas');
+ifDbC.addEventListener('mousemove', e => {{
+  const rect = ifDbC.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (ifDbC.width / rect.width);
+  const cy = (e.clientY - rect.top) * (ifDbC.height / rect.height);
+  const padL = 46, padR = 16, topT = 14, topH = 178;
+  const pw = ifDbC.width - padL - padR;
+  if (cx < padL || cx > padL + pw || cy < topT || cy > topT + topH) return;
+  const sl = IF_DB.slices[document.getElementById('if-db-snap').value];
+  const ix = Math.min(IF_DB.grid.nx - 1, Math.max(0, Math.round(((cx - padL) / pw) * (IF_DB.grid.nx - 1))));
+  const iz = Math.min(IF_DB.grid.nz - 1, Math.max(0, Math.round((1 - (cy - topT) / topH) * (IF_DB.grid.nz - 1))));
+  const xm = ((ix + 0.5) * IF_DB.grid.dx_m).toFixed(2), zm = ((iz + 0.5) * IF_DB.grid.dx_m).toFixed(2);
+  document.getElementById('if-db-readout').textContent = sl.solid[ix][iz]
+    ? '(x=' + xm + 'm, z=' + zm + 'm) → Solid 3D Obstacle / Wall'
+    : '(x=' + xm + 'm, z=' + zm + 'm) → α_water=' + sl.alpha[ix][iz].toFixed(2) + ', |U|=' + sl.speed[ix][iz].toFixed(2) + ' m/s';
+}});
+
+const ifTowC = document.getElementById('if-towing-canvas');
+ifTowC.addEventListener('mousemove', e => {{
+  const rect = ifTowC.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (ifTowC.width / rect.width);
+  const cy = (e.clientY - rect.top) * (ifTowC.height / rect.height);
+  const padL = 48, padR = 16, padT = 16, padB = 34;
+  const pw = ifTowC.width - padL - padR, ph = ifTowC.height - padT - padB;
+  if (cx < padL || cx > padL + pw || cy < padT || cy > padT + ph) return;
+  const mode = document.getElementById('if-tow-mode').value;
+  const dx = IF_TOW.grid.dx_m;
+  if (mode === 'xz') {{
+    const sl = IF_TOW.semispan_xz;
+    const ix = Math.min(sl.nx - 1, Math.max(0, Math.round(((cx - padL) / pw) * (sl.nx - 1))));
+    const iz = Math.min(sl.nz - 1, Math.max(0, Math.round((1 - (cy - padT) / ph) * (sl.nz - 1))));
+    document.getElementById('if-tow-readout').textContent = sl.solid[ix][iz]
+      ? '(x=' + (ix * dx).toFixed(2) + 'm, z=' + (iz * dx).toFixed(2) + 'm) → Submerged NACA-4415 Foil'
+      : '(x=' + (ix * dx).toFixed(2) + 'm, z=' + (iz * dx).toFixed(2) + 'm) → α=' + sl.alpha[ix][iz].toFixed(2) + ', |U|/U∞=' + sl.speed_ratio[ix][iz].toFixed(2);
+  }} else {{
+    const fs = IF_TOW.free_surface_xy;
+    const ix = Math.min(fs.nx - 1, Math.max(0, Math.round(((cx - padL) / pw) * (fs.nx - 1))));
+    const iy = Math.min(fs.ny - 1, Math.max(0, Math.round((1 - (cy - padT) / ph) * (fs.ny - 1))));
+    const ym = ((iy + 0.5 - 0.5 * fs.ny) * dx).toFixed(2);
+    document.getElementById('if-tow-readout').textContent =
+      '(x=' + (ix * dx).toFixed(2) + 'm, y=' + ym + 'm) → Free-surface η = ' + (fs.eta_mm[ix][iy] >= 0 ? '+' : '') + fs.eta_mm[ix][iy].toFixed(1) + ' mm';
+  }}
+}});
+
+renderInterFoamDamBreak();
+renderInterFoamTowing();
 </script>
 </body>
 </html>

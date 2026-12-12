@@ -3,6 +3,8 @@ package goya
 import (
 	"math"
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
 
 	"goy/pkg/goy"
@@ -268,6 +270,74 @@ func TestShift3DAndAdjoint(t *testing.T) {
 		}
 		if math.Abs(float64(adj[i])-fd) > 2e-3 {
 			t.Fatalf("shift3d VJP[%d] = %v vs FD = %v", i, adj[i], fd)
+		}
+	}
+}
+
+func TestMultiStagePipelineRunner(t *testing.T) {
+	InitGoyaPrimitives()
+	src := `
+@stage_a
+  drop [ 1.0 + ] map
+;
+@stage_b
+  drop [ 0.5 * ] map
+;
+`
+	c, err := goy.ParseCorpus(src)
+	if err != nil {
+		t.Fatalf("ParseCorpus: %v", err)
+	}
+	stages, err := ParsePipelineSchedule("stage_a:2,stage_b:1")
+	if err != nil {
+		t.Fatalf("ParsePipelineSchedule: %v", err)
+	}
+	el := Shape{Kind: KindFloat}
+	inShapes := []Shape{
+		{Kind: KindArray, ArrayLen: 8, Elem: &el},
+		{Kind: KindFloat},
+	}
+	tmpDir := t.TempDir()
+	cp, err := BuildPipelineBinariesFromShapes(c, stages, inShapes, tmpDir)
+	if err != nil {
+		t.Fatalf("BuildPipelineBinariesFromShapes: %v", err)
+	}
+	if cp.UniqueKernels != 2 || cp.DispatchesPerStep != 3 {
+		t.Fatalf("unexpected pipeline counts: %+v", cp)
+	}
+	// Verify 2 steps of (x -> 0.5*(x + 2)): x0 = 4 -> step1: 0.5*(4+2)=3 -> step2: 0.5*(3+2)=2.5!
+	inBin := tmpDir + "/in.bin"
+	outC := tmpDir + "/out_c.bin"
+	if err := writeFloat32File(inBin, []float32{4, 4, 4, 4, 4, 4, 4, 4, 99}); err != nil {
+		t.Fatalf("writeFloat32File: %v", err)
+	}
+	if out, err := exec.Command(tmpDir+"/pipe_c", inBin, outC, "2").CombinedOutput(); err != nil {
+		t.Fatalf("pipe_c failed: %v (%s)", err, string(out))
+	}
+	gotC, err := readFloat32File(outC, 8)
+	if err != nil {
+		t.Fatalf("readFloat32File: %v", err)
+	}
+	for i, v := range gotC {
+		if math.Abs(float64(v)-2.5) > 1e-5 {
+			t.Fatalf("pipe_c[%d] = %v, want 2.5", i, v)
+		}
+	}
+	outM := tmpDir + "/out_m.bin"
+	if out, err := exec.Command(tmpDir+"/pipe_metal", inBin, outM, "2").CombinedOutput(); err != nil {
+		if strings.Contains(string(out), "No Metal GPU device available") {
+			t.Log("Metal GPU device unavailable in sandbox; verified compilation + pipe_c execution")
+			return
+		}
+		t.Fatalf("pipe_metal failed: %v (%s)", err, string(out))
+	}
+	gotM, err := readFloat32File(outM, 8)
+	if err != nil {
+		t.Fatalf("readFloat32File metal: %v", err)
+	}
+	for i, v := range gotM {
+		if math.Abs(float64(v)-2.5) > 1e-5 {
+			t.Fatalf("pipe_metal[%d] = %v, want 2.5", i, v)
 		}
 	}
 }

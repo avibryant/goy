@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"goy/pkg/goy"
@@ -682,4 +683,338 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// PipelineStage describes one stage entrypoint and repeat count inside a multi-kernel physical time step
+// (e.g. "if1_vof_mules:2,if2_mom_sa_predict:1,if3_prgh_poisson:12,if4_vel_correct:1").
+type PipelineStage struct {
+	EntryID string
+	Repeats int
+}
+
+func ParsePipelineSchedule(spec string) ([]PipelineStage, error) {
+	parts := strings.Split(spec, ",")
+	var stages []PipelineStage
+	for _, raw := range parts {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		s = strings.TrimPrefix(s, "@")
+		colon := strings.SplitN(s, ":", 2)
+		name := strings.TrimSpace(colon[0])
+		rep := 1
+		if len(colon) == 2 {
+			n, err := strconv.Atoi(strings.TrimSpace(colon[1]))
+			if err != nil || n < 1 {
+				return nil, fmt.Errorf("invalid repeat count in stage %q", raw)
+			}
+			rep = n
+		}
+		stages = append(stages, PipelineStage{EntryID: name, Repeats: rep})
+	}
+	if len(stages) == 0 {
+		return nil, fmt.Errorf("empty pipeline schedule")
+	}
+	return stages, nil
+}
+
+type CompiledPipeline struct {
+	CSource           string
+	MetalSource       string
+	GridThreads       int
+	InFloats          int
+	StateFloats       int
+	DispatchesPerStep int
+	UniqueKernels     int
+}
+
+// BuildPipelineBinariesFromShapes compiles a multi-stage PDE time-stepping schedule from a single .goya corpus
+// into standalone C99 (-O3) and GPU-resident Apple Metal ping-pong runners (`pipe_c` and `pipe_metal`).
+func BuildPipelineBinariesFromShapes(c *goy.Corpus, stages []PipelineStage, inShapes []Shape, outDir string) (*CompiledPipeline, error) {
+	if len(inShapes) < 1 {
+		return nil, fmt.Errorf("pipeline requires at least 1 state input shape")
+	}
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		return nil, err
+	}
+	solMap := c.SolutionMap()
+
+	uniqueIdx := make(map[string]int)
+	var uniqueEntries []string
+	var stepSchedule []int
+	for _, st := range stages {
+		idx, ok := uniqueIdx[st.EntryID]
+		if !ok {
+			if _, exists := solMap[st.EntryID]; !exists {
+				return nil, fmt.Errorf("stage entrypoint @%s not found in corpus", st.EntryID)
+			}
+			idx = len(uniqueEntries)
+			uniqueIdx[st.EntryID] = idx
+			uniqueEntries = append(uniqueEntries, st.EntryID)
+		}
+		for r := 0; r < st.Repeats; r++ {
+			stepSchedule = append(stepSchedule, idx)
+		}
+	}
+
+	var cBuilder, mBuilder strings.Builder
+	var gridThreads, inFloats int
+	stateShape := inShapes[0]
+	stateFloats := FlatCount(stateShape)
+
+	for uIdx, entryID := range uniqueEntries {
+		sol := solMap[entryID]
+		fnName := fmt.Sprintf("goya_stage_%d", uIdx)
+		incPre := (uIdx == 0)
+		ck, err := CompileEntryNamed(c, sol.Body, inShapes, TargetC, fnName, incPre)
+		if err != nil {
+			return nil, fmt.Errorf("C compile @%s: %w", entryID, err)
+		}
+		mk, err := CompileEntryNamed(c, sol.Body, inShapes, TargetMetal, fnName, incPre)
+		if err != nil {
+			return nil, fmt.Errorf("Metal compile @%s: %w", entryID, err)
+		}
+		if !mk.OutShape.Equal(stateShape) {
+			return nil, fmt.Errorf("stage @%s output shape %s must match state shape %s",
+				entryID, mk.OutShape.String(), stateShape.String())
+		}
+		if uIdx == 0 {
+			gridThreads = mk.GridThreads
+			inFloats = mk.InFloats
+		}
+		cBuilder.WriteString(fmt.Sprintf("\n// --- Stage %d: @%s ---\n", uIdx, entryID))
+		cBuilder.WriteString(ck.Source)
+		mBuilder.WriteString(fmt.Sprintf("\n// --- Stage %d: @%s ---\n", uIdx, entryID))
+		mBuilder.WriteString(mk.Source)
+	}
+
+	cFullSrc := cBuilder.String()
+	mFullSrc := mBuilder.String()
+	if err := os.WriteFile(filepath.Join(outDir, "pipeline.c"), []byte(cFullSrc), 0644); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "pipeline.metal"), []byte(mFullSrc), 0644); err != nil {
+		return nil, err
+	}
+
+	totalFloats := maxInt(1, inFloats)
+	staticFloats := inFloats - stateFloats
+	dispPerStep := len(stepSchedule)
+	nUnique := len(uniqueEntries)
+
+	var fnTableParts []string
+	var fnNamesQuoted []string
+	for uIdx := range uniqueEntries {
+		fnTableParts = append(fnTableParts, fmt.Sprintf("goya_stage_%d", uIdx))
+		fnNamesQuoted = append(fnNamesQuoted, fmt.Sprintf("@\"goya_stage_%d\"", uIdx))
+	}
+	var schedParts []string
+	for _, idx := range stepSchedule {
+		schedParts = append(schedParts, strconv.Itoa(idx))
+	}
+
+	// 1. Build pipe_c
+	cPipeSrc := cFullSrc + fmt.Sprintf(`
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+typedef void (*stage_fn_t)(const float* restrict, float* restrict);
+static const stage_fn_t kStages[%d] = { %s };
+static const int kSchedule[%d] = { %s };
+
+int main(int argc, char** argv) {
+    int steps = (argc > 3) ? atoi(argv[3]) : 20;
+    float* buf_a = (float*)calloc(%d, sizeof(float));
+    float* buf_b = (float*)calloc(%d, sizeof(float));
+    FILE* fi = fopen(argv[1], "rb");
+    if (!fi) return 1;
+    fread(buf_a, sizeof(float), %d, fi);
+    fclose(fi);
+    if (%d > 0) {
+        memcpy(buf_b + %d, buf_a + %d, (size_t)%d * sizeof(float));
+    }
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    float* src = buf_a;
+    float* dst = buf_b;
+    for (int t = 0; t < steps; t++) {
+        for (int s = 0; s < %d; s++) {
+            kStages[kSchedule[s]](src, dst);
+            float* tmp = src; src = dst; dst = tmp;
+        }
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double elapsed_ms = (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+    double mcups = ((double)steps * %d) / (elapsed_ms * 1000.0);
+    double mdups = mcups * %d;
+    printf("PIPE_C_O3: steps=%%d dispatches_per_step=%d cells=%d total_ms=%%.3f ms_per_step=%%.4f MCUPS=%%.2f MDUPS=%%.2f\n",
+           steps, elapsed_ms, steps > 0 ? elapsed_ms / steps : 0.0, mcups, mdups);
+    FILE* fo = fopen(argv[2], "wb");
+    if (!fo) return 2;
+    fwrite(src, sizeof(float), %d, fo);
+    fclose(fo);
+    return 0;
+}
+`, nUnique, strings.Join(fnTableParts, ", "),
+		dispPerStep, strings.Join(schedParts, ", "),
+		totalFloats, totalFloats, inFloats,
+		staticFloats, stateFloats, stateFloats, staticFloats,
+		dispPerStep, gridThreads, dispPerStep, dispPerStep, gridThreads, stateFloats)
+
+	cPipePath := filepath.Join(outDir, "pipe_c.c")
+	if err := os.WriteFile(cPipePath, []byte(cPipeSrc), 0644); err != nil {
+		return nil, err
+	}
+	cpCmd := exec.Command(ClangBin, "-isysroot", MacOSSDK, "-O3", "-ffast-math", "-o", filepath.Join(outDir, "pipe_c"), cPipePath, "-lm")
+	if out, err := cpCmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("compile pipe_c failed: %v\n%s", err, string(out))
+	}
+
+	// 2. Build pipe_metal
+	escapedMSL := strings.ReplaceAll(mFullSrc, "\\", "\\\\")
+	escapedMSL = strings.ReplaceAll(escapedMSL, "\"", "\\\"")
+	escapedMSL = strings.ReplaceAll(escapedMSL, "\n", "\\n\"\n\"")
+
+	chunkSteps := 128 / maxInt(1, dispPerStep)
+	if chunkSteps < 1 {
+		chunkSteps = 1
+	}
+
+	mPipeSrc := fmt.Sprintf(`#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char* kMetalSrc = "%s";
+static const int kSchedule[%d] = { %s };
+
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        int steps = (argc > 3) ? atoi(argv[3]) : 20;
+        id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+        if (!dev) { fprintf(stderr, "No Metal GPU device available\n"); return 1; }
+        NSError* err = nil;
+        MTLCompileOptions* opts = [[MTLCompileOptions alloc] init];
+        opts.fastMathEnabled = YES;
+        id<MTLLibrary> lib = [dev newLibraryWithSource:[NSString stringWithUTF8String:kMetalSrc] options:opts error:&err];
+        if (!lib) { fprintf(stderr, "Metal compile error: %%s\n", [[err localizedDescription] UTF8String]); return 2; }
+
+        NSArray<NSString*>* fnNames = @[ %s ];
+        id<MTLComputePipelineState> psos[%d];
+        NSUInteger tgSizes[%d];
+        NSUInteger nThreads = %d;
+        for (int u = 0; u < %d; u++) {
+            id<MTLFunction> fn = [lib newFunctionWithName:fnNames[u]];
+            if (!fn) { fprintf(stderr, "Missing Metal function %%s\n", [fnNames[u] UTF8String]); return 3; }
+            psos[u] = [dev newComputePipelineStateWithFunction:fn error:&err];
+            if (!psos[u]) { fprintf(stderr, "Pipeline error: %%s\n", [[err localizedDescription] UTF8String]); return 3; }
+            NSUInteger tg = psos[u].maxTotalThreadsPerThreadgroup;
+            if (tg > nThreads) tg = nThreads;
+            if (tg == 0) tg = 1;
+            tgSizes[u] = tg;
+        }
+        id<MTLCommandQueue> q = [dev newCommandQueue];
+
+        size_t bufBytes = %d * sizeof(float);
+        id<MTLBuffer> bA = [dev newBufferWithLength:bufBytes options:MTLResourceStorageModeShared];
+        id<MTLBuffer> bB = [dev newBufferWithLength:bufBytes options:MTLResourceStorageModeShared];
+
+        FILE* fi = fopen(argv[1], "rb");
+        if (!fi) return 4;
+        fread([bA contents], sizeof(float), %d, fi);
+        fclose(fi);
+        if (%d > 0) {
+            memcpy(((float*)[bB contents]) + %d, ((const float*)[bA contents]) + %d, (size_t)%d * sizeof(float));
+        }
+
+        // Warm up every unique stage PSO reading read-only bA into scratch bB[0..stateFloats-1] (leaving bA pristine!)
+        {
+            id<MTLCommandBuffer> cb = [q commandBuffer];
+            for (int u = 0; u < %d; u++) {
+                id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+                [enc setComputePipelineState:psos[u]];
+                [enc setBuffer:bA offset:0 atIndex:0];
+                [enc setBuffer:bB offset:0 atIndex:1];
+                [enc dispatchThreads:MTLSizeMake(nThreads, 1, 1) threadsPerThreadgroup:MTLSizeMake(tgSizes[u], 1, 1)];
+                [enc endEncoding];
+            }
+            [cb commit];
+            [cb waitUntilCompleted];
+        }
+
+        double t0 = CACurrentMediaTime();
+        double gpuTimeSec = 0.0;
+        const int kChunkSteps = %d;
+        long long dispCount = 0;
+        for (int base = 0; base < steps; base += kChunkSteps) {
+            int end = base + kChunkSteps;
+            if (end > steps) end = steps;
+            id<MTLCommandBuffer> cb = [q commandBuffer];
+            for (int t = base; t < end; t++) {
+                for (int s = 0; s < %d; s++) {
+                    int u = kSchedule[s];
+                    id<MTLBuffer> src = ((dispCount & 1) == 0) ? bA : bB;
+                    id<MTLBuffer> dst = ((dispCount & 1) == 0) ? bB : bA;
+                    dispCount++;
+                    id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+                    [enc setComputePipelineState:psos[u]];
+                    [enc setBuffer:src offset:0 atIndex:0];
+                    [enc setBuffer:dst offset:0 atIndex:1];
+                    [enc dispatchThreads:MTLSizeMake(nThreads, 1, 1) threadsPerThreadgroup:MTLSizeMake(tgSizes[u], 1, 1)];
+                    [enc endEncoding];
+                }
+            }
+            [cb commit];
+            [cb waitUntilCompleted];
+            gpuTimeSec += (cb.GPUEndTime - cb.GPUStartTime);
+        }
+        double t1 = CACurrentMediaTime();
+        double wallMs = (t1 - t0) * 1000.0;
+        double gpuMs = gpuTimeSec * 1000.0;
+        if (gpuMs <= 0.0) gpuMs = wallMs;
+        double mcups = ((double)steps * %d) / (gpuMs * 1000.0);
+        double mdups = mcups * %d;
+
+        printf("PIPE_METAL_GPU (%%s): steps=%%d dispatches_per_step=%d cells=%d gpu_ms=%%.3f wall_ms=%%.3f ms_per_step=%%.4f MCUPS=%%.2f MDUPS=%%.2f\n",
+               [[dev name] UTF8String], steps, gpuMs, wallMs, steps > 0 ? gpuMs / steps : 0.0, mcups, mdups);
+
+        id<MTLBuffer> finalBuf = ((dispCount & 1) == 0) ? bA : bB;
+        FILE* fo = fopen(argv[2], "wb");
+        if (!fo) return 5;
+        fwrite([finalBuf contents], sizeof(float), %d, fo);
+        fclose(fo);
+        return 0;
+    }
+}
+`, escapedMSL, dispPerStep, strings.Join(schedParts, ", "),
+		strings.Join(fnNamesQuoted, ", "), nUnique, nUnique, gridThreads, nUnique,
+		totalFloats, inFloats, staticFloats, stateFloats, stateFloats, staticFloats,
+		nUnique, chunkSteps, dispPerStep,
+		gridThreads, dispPerStep, dispPerStep, gridThreads, stateFloats)
+
+	mPipePath := filepath.Join(outDir, "pipe_metal.m")
+	if err := os.WriteFile(mPipePath, []byte(mPipeSrc), 0644); err != nil {
+		return nil, err
+	}
+	mpCmd := exec.Command(ClangBin, "-isysroot", MacOSSDK, "-x", "objective-c", "-fobjc-arc", "-O3",
+		"-framework", "Foundation", "-framework", "Metal", "-framework", "QuartzCore",
+		"-o", filepath.Join(outDir, "pipe_metal"), mPipePath)
+	if out, err := mpCmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("compile pipe_metal failed: %v\n%s", err, string(out))
+	}
+
+	return &CompiledPipeline{
+		CSource:           cFullSrc,
+		MetalSource:       mFullSrc,
+		GridThreads:       gridThreads,
+		InFloats:          inFloats,
+		StateFloats:       stateFloats,
+		DispatchesPerStep: dispPerStep,
+		UniqueKernels:     nUnique,
+	}, nil
 }

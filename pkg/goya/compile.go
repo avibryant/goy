@@ -1273,6 +1273,15 @@ static inline int euclid_mod(int a, int b) {
 // CompileEntry compiles a Goy/Goya sequence (or milestone solution) specialized for `inShapes`
 // into zero-allocation C99 or Apple Metal Shading Language (MSL).
 func CompileEntry(corpus *goy.Corpus, body []goy.Node, inShapes []Shape, target Target) (*CompiledKernel, error) {
+	return CompileEntryNamed(corpus, body, inShapes, target, "goya_kernel", true)
+}
+
+// CompileEntryNamed compiles a Goy/Goya sequence into C99 or Metal MSL under a custom function name
+// `fnName`, optionally omitting header/helper preambles so multiple stages can be linked into one library.
+func CompileEntryNamed(corpus *goy.Corpus, body []goy.Node, inShapes []Shape, target Target, fnName string, includePreamble bool) (*CompiledKernel, error) {
+	if fnName == "" {
+		fnName = "goya_kernel"
+	}
 	dict := make(map[string][]goy.Node)
 	if corpus != nil {
 		for _, w := range corpus.Dict {
@@ -1306,9 +1315,11 @@ func CompileEntry(corpus *goy.Corpus, body []goy.Node, inShapes []Shape, target 
 
 	var sb strings.Builder
 	if target == TargetMetal {
-		sb.WriteString("#include <metal_stdlib>\nusing namespace metal;\n")
-		sb.WriteString(strings.ReplaceAll(runtimeHelpers, "static inline", "inline"))
-		sb.WriteString("\nkernel void goya_kernel(\n")
+		if includePreamble {
+			sb.WriteString("#include <metal_stdlib>\nusing namespace metal;\n")
+			sb.WriteString(strings.ReplaceAll(runtimeHelpers, "static inline", "inline"))
+		}
+		fmt.Fprintf(&sb, "\nkernel void %s(\n", fnName)
 		sb.WriteString("    device const float* in_buf [[buffer(0)]],\n")
 		sb.WriteString("    device float* out_buf [[buffer(1)]],\n")
 		sb.WriteString("    uint gid [[thread_position_in_grid]]\n")
@@ -1336,9 +1347,11 @@ func CompileEntry(corpus *goy.Corpus, body []goy.Node, inShapes []Shape, target 
 		}
 		sb.WriteString("}\n")
 	} else {
-		sb.WriteString("#include <math.h>\n#include <stdbool.h>\n#include <stdint.h>\n")
-		sb.WriteString(runtimeHelpers)
-		sb.WriteString("\nvoid goya_kernel(const float* restrict in_buf, float* restrict out_buf) {\n")
+		if includePreamble {
+			sb.WriteString("#include <math.h>\n#include <stdbool.h>\n#include <stdint.h>\n")
+			sb.WriteString(runtimeHelpers)
+		}
+		fmt.Fprintf(&sb, "\nvoid %s(const float* restrict in_buf, float* restrict out_buf) {\n", fnName)
 		if res.Kind == KindArray {
 			gridThreads = res.Arr.Len
 			elemStride := FlatCount(res.Arr.ElemShape)

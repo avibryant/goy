@@ -41,6 +41,8 @@ func main() {
 		err = cmdExpand(args)
 	case "compile":
 		err = cmdCompile(args)
+	case "pipeline":
+		err = cmdPipeline(args)
 	case "grad":
 		err = cmdGrad(args)
 	default:
@@ -68,6 +70,7 @@ Commands:
   repair       Run mechanical greedy AST Re-Pair to fixed point
   expand       Inline all dictionary words down to base primitives
   compile      Compile an entrypoint to C99 (-O3) and Apple Metal (.metal + GPU runner)
+  pipeline     Compile a multi-stage PDE schedule (e.g. VOF + Mom + Poisson + Project) into C99 & Metal runners
   grad         Source-to-source concatenative reverse-mode AD (.goya -> .goya VJP / fwd+bwd)`)
 }
 
@@ -569,5 +572,76 @@ func cmdGrad(args []string) error {
 		fmt.Printf(": %s_bwd %s ;\n", baseName, goy.FormatSeq(res.BwdBody))
 	}
 	fmt.Printf(": %s %s ;\n", vjpName, goy.FormatSeq(res.VJPBody))
+	return nil
+}
+
+func cmdPipeline(args []string) error {
+	fs := flag.NewFlagSet("pipeline", flag.ContinueOnError)
+	corpusPath := fs.String("corpus", "interfoam.goya", "path to .goya corpus")
+	probsPath := fs.String("problems", "problems.json", "problems.json providing input tensor shape sample")
+	schedSpec := fs.String("schedule", "", "comma-separated stage:repeats list, e.g. \"if1_vof:2,if2_mom:1,if3_poisson:12,if4_corr:1\"")
+	sampleEntry := fs.String("sample-entry", "", "optional entrypoint ID to read input shapes from (defaults to first stage)")
+	testIdx := fs.Int("test", 1, "1-based test index to specialize shapes from")
+	resizeN := fs.Int("resize-arrays", 0, "optional new primary grid length N (scales [N0]... -> [N]...)")
+	outDir := fs.String("out", "/tmp/goya_pipeline", "output directory for pipeline.c, pipeline.metal, pipe_c, pipe_metal")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *schedSpec == "" {
+		return fmt.Errorf("-schedule <stage1:rep1,stage2:rep2,...> is required")
+	}
+	stages, err := goya.ParsePipelineSchedule(*schedSpec)
+	if err != nil {
+		return err
+	}
+	c, err := loadCorpus(*corpusPath)
+	if err != nil {
+		return err
+	}
+	probs, err := goya.LoadGoyaProblems(*probsPath)
+	if err != nil {
+		return err
+	}
+	targetID := *sampleEntry
+	if targetID == "" {
+		targetID = stages[0].EntryID
+	}
+	var prob *goya.GoyaProblem
+	for i := range probs {
+		if probs[i].ID == targetID {
+			prob = &probs[i]
+			break
+		}
+	}
+	if prob == nil || *testIdx < 1 || *testIdx > len(prob.Tests) {
+		return fmt.Errorf("problem @%s or test #%d not found in %s", targetID, *testIdx, *probsPath)
+	}
+	tc := prob.Tests[*testIdx-1]
+	inShapes := make([]goya.Shape, len(tc.In))
+	for i, raw := range tc.In {
+		iv, err := goya.ParseJSONValue(raw)
+		if err != nil {
+			return err
+		}
+		inShapes[i] = iv.Shape
+	}
+	if *resizeN > 0 && len(inShapes) > 0 && inShapes[0].Kind == goya.KindArray {
+		oldN := inShapes[0].ArrayLen
+		for i := range inShapes {
+			inShapes[i] = goya.ResizeArrayShapes(inShapes[i], oldN, *resizeN)
+		}
+	}
+	cp, err := goya.BuildPipelineBinariesFromShapes(c, stages, inShapes, *outDir)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Compiled %d-stage (%d dispatches/step) pipeline into %s:\n",
+		cp.UniqueKernels, cp.DispatchesPerStep, *outDir)
+	fmt.Printf("  Grid Threads: %d  |  StateFloats: %d  |  InFloats: %d\n",
+		cp.GridThreads, cp.StateFloats, cp.InFloats)
+	fmt.Printf("  C99 pipeline:   %s/pipeline.c (%d lines) -> %s/pipe_c\n",
+		*outDir, strings.Count(cp.CSource, "\n"), *outDir)
+	fmt.Printf("  Metal pipeline: %s/pipeline.metal (%d lines) -> %s/pipe_metal\n",
+		*outDir, strings.Count(cp.MetalSource, "\n"), *outDir)
 	return nil
 }
