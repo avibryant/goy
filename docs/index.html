@@ -960,8 +960,8 @@
     </p>
 
     <div class="diagram-card">
-      <div class="viz-title" style="margin-bottom:0.45rem;">Co-Design Architecture: Agent Semantic Decisions vs. Deterministic <code class="inline">./goya</code> Gates</div>
-      <svg class="diagram-svg" viewBox="0 0 1040 426" role="img" aria-label="Agent-driven vs deterministic steps in the Goya authoring workflow">
+      <div class="viz-title" style="margin-bottom:0.45rem;">Nested Dual-Loop Co-Design: Inner Syntactic Fixed-Point Loop Inside Outer Algebraic Re-Alignment Loop</div>
+      <svg class="diagram-svg" viewBox="0 0 1080 468" role="img" aria-label="Nested dual-loop Goya workflow: inner syntactic fixed-point loop inside outer post-fixed-point algebraic re-alignment loop">
   <defs>
     <marker id="arrWorkflow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#475569"/>
@@ -969,115 +969,137 @@
     <marker id="arrLoop" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#0284c7"/>
     </marker>
+    <marker id="arrOuter" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arrDone" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#059669"/>
+    </marker>
   </defs>
 
   <!-- Legend -->
   <rect x="20" y="10" width="16" height="16" rx="4" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.6"/>
-  <text x="44" y="22" font-size="11.8" font-weight="700" fill="#5b21b6">Agent-Driven (LLM Mathematical Formulation, Cross-Task Alignment &amp; Naming)</text>
+  <text x="42" y="22" font-size="11.3" font-weight="700" fill="#5b21b6">Agent-Driven (SOAC Design, Naming &amp; Post-Fixed-Point Re-Alignment)</text>
 
-  <rect x="555" y="10" width="16" height="16" rx="4" fill="#ecfeff" stroke="#0284c7" stroke-width="1.6"/>
-  <text x="579" y="22" font-size="11.8" font-weight="700" fill="#0369a1">Deterministic Engine (./goya AST Miner, Verifier, AD &amp; GPU Compiler)</text>
+  <rect x="556" y="10" width="16" height="16" rx="4" fill="#ecfeff" stroke="#0284c7" stroke-width="1.6"/>
+  <text x="578" y="22" font-size="11.3" font-weight="700" fill="#0369a1">Deterministic Engine (./goya Verifier, AST Miner, Refactor, AD &amp; GPU)</text>
 
-  <!-- Top Swimlane: Agent-Driven -->
-  <rect x="16" y="42" width="1008" height="148" rx="12" fill="#faf5ff" stroke="#ddd6fe" stroke-width="1.2"/>
-  <text x="32" y="64" font-size="10.5" font-weight="700" fill="#6d28d9" letter-spacing="0.07em">AGENT-DRIVEN SEMANTIC LAYER</text>
+  <!-- Top Swimlane: Agent-Driven (with upper feedback channel y=46..84) -->
+  <rect x="16" y="38" width="1048" height="172" rx="12" fill="#faf5ff" stroke="#ddd6fe" stroke-width="1.2"/>
+  <text x="32" y="58" font-size="10.3" font-weight="700" fill="#6d28d9" letter-spacing="0.06em">AGENT-DRIVEN SEMANTIC LAYER</text>
 
-  <!-- Step 2 (Agent) -->
-  <rect x="172" y="76" width="242" height="98" rx="10" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.8"/>
-  <rect x="184" y="86" width="84" height="19" rx="9" fill="#ede9fe"/>
-  <text x="226" y="99" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="#6d28d9">2 &middot; AGENT</text>
-  <text x="184" y="121" font-size="12.5" font-weight="700" fill="#1e1b4b">Algorithmic &amp; SOAC Design</text>
-  <text x="184" y="140" font-size="11.1" fill="#475569">Select math basis, register tuples</text>
-  <text x="184" y="156" font-size="11.1" fill="#475569">(<tspan font-family="JetBrains Mono, monospace">pair/unpair</tspan>) &amp; <tspan font-family="JetBrains Mono, monospace">map/zip/reduce</tspan></text>
+  <!-- Step 2 (Agent: Initial SOAC Solution) -->
+  <rect x="112" y="92" width="222" height="100" rx="10" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.8"/>
+  <rect x="124" y="102" width="84" height="19" rx="9" fill="#ede9fe"/>
+  <text x="166" y="115" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="#6d28d9">2 &middot; AGENT</text>
+  <text x="124" y="137" font-size="12.2" font-weight="700" fill="#1e1b4b">Initial SOAC Synthesis</text>
+  <text x="124" y="156" font-size="10.9" fill="#475569">Draft <tspan font-family="JetBrains Mono, monospace">@k</tspan> with <tspan font-family="JetBrains Mono, monospace">pair/unpair</tspan></text>
+  <text x="124" y="172" font-size="10.9" fill="#475569">&amp; <tspan font-family="JetBrains Mono, monospace">map/zip/reduce/select</tspan></text>
 
-  <!-- Step 4 (Agent) -->
-  <rect x="458" y="76" width="248" height="98" rx="10" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.8"/>
-  <rect x="470" y="86" width="84" height="19" rx="9" fill="#ede9fe"/>
-  <text x="512" y="99" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="#6d28d9">4 &middot; AGENT</text>
-  <text x="470" y="121" font-size="12.5" font-weight="700" fill="#1e1b4b">Algebraic Alignment</text>
-  <text x="470" y="140" font-size="11.1" fill="#475569">Rewrite <tspan font-family="JetBrains Mono, monospace">@1..@k</tspan> into shared canonical</text>
-  <text x="470" y="156" font-size="11.1" fill="#475569">form so distinct tasks share ASTs</text>
+  <!-- Step 5a (Agent: Concept Selection & Naming inside Inner Loop) -->
+  <rect x="412" y="92" width="236" height="100" rx="10" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.8"/>
+  <rect x="424" y="102" width="128" height="19" rx="9" fill="#ede9fe"/>
+  <text x="488" y="115" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#6d28d9">5a &middot; INNER LOOP</text>
+  <text x="424" y="137" font-size="12.2" font-weight="700" fill="#1e1b4b">Concept Choice &amp; Naming</text>
+  <text x="424" y="156" font-size="10.9" fill="#475569">Pick domain abstraction over noise;</text>
+  <text x="424" y="172" font-size="10.9" fill="#475569">coin semantic name (0 lexeme tax)</text>
 
-  <!-- Step 6a (Agent) -->
-  <rect x="750" y="76" width="254" height="98" rx="10" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.8"/>
-  <rect x="762" y="86" width="92" height="19" rx="9" fill="#ede9fe"/>
-  <text x="808" y="99" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="#6d28d9">6a &middot; AGENT</text>
-  <text x="762" y="121" font-size="12.5" font-weight="700" fill="#1e1b4b">Concept Choice &amp; Naming</text>
-  <text x="762" y="140" font-size="11.1" fill="#475569">Pick domain abstraction over noise;</text>
-  <text x="762" y="156" font-size="11.1" fill="#475569">coin semantic name (0 lexeme tax)</text>
+  <!-- Step 6 (Agent: Post-Fixed-Point Algebraic Re-Alignment — OUTER LOOP!) -->
+  <rect x="716" y="92" width="330" height="100" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2.2"/>
+  <rect x="728" y="102" width="214" height="19" rx="9" fill="#ddd6fe"/>
+  <text x="835" y="115" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#5b21b6">6 &middot; OUTER LOOP (AT FIXED POINT)</text>
+  <text x="728" y="137" font-size="12.4" font-weight="700" fill="#2e1065">Algebraic Re-Alignment &amp; Unfreezing</text>
+  <text x="728" y="156" font-size="10.8" fill="#4c1d95">Inspect compact <tspan font-family="JetBrains Mono, monospace">stats</tspan>; <tspan font-family="JetBrains Mono, monospace">inline</tspan> blocking words &amp;</text>
+  <text x="728" y="172" font-size="10.8" fill="#4c1d95">rewrite <tspan font-family="JetBrains Mono, monospace">@1..@k</tspan> algebra so near-misses unify</text>
 
   <!-- Bottom Swimlane: Deterministic Toolchain -->
-  <rect x="16" y="232" width="1008" height="178" rx="12" fill="#f0f9ff" stroke="#bae6fd" stroke-width="1.2"/>
-  <text x="32" y="254" font-size="10.5" font-weight="700" fill="#0369a1" letter-spacing="0.07em">DETERMINISTIC ./GOYA TOOLCHAIN &amp; HARNESS LAYER</text>
+  <rect x="16" y="246" width="1048" height="206" rx="12" fill="#f0f9ff" stroke="#bae6fd" stroke-width="1.2"/>
+  <text x="32" y="266" font-size="10.3" font-weight="700" fill="#0369a1" letter-spacing="0.06em">DETERMINISTIC ./GOYA TOOLCHAIN &amp; HARNESS LAYER</text>
 
   <!-- Step 1 (Det) -->
-  <rect x="30" y="268" width="152" height="112" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
-  <rect x="40" y="278" width="112" height="19" rx="9" fill="#e0f2fe"/>
-  <text x="96" y="291" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#0369a1">1 &middot; HARNESS</text>
-  <text x="40" y="313" font-size="12.2" font-weight="700" fill="#0f172a">Blinded Reveal</text>
-  <text x="40" y="331" font-family="JetBrains Mono, monospace" font-size="10.4" fill="#0369a1">step_harness.py</text>
-  <text x="40" y="348" font-size="10.8" fill="#475569">Exposes <tspan font-family="JetBrains Mono, monospace">@k</tspan> fixtures;</text>
-  <text x="40" y="363" font-size="10.8" fill="#475569">hides future <tspan font-family="JetBrains Mono, monospace">k+1..N</tspan></text>
+  <rect x="28" y="280" width="144" height="114" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
+  <rect x="38" y="290" width="108" height="19" rx="9" fill="#e0f2fe"/>
+  <text x="92" y="303" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="#0369a1">1 &middot; HARNESS</text>
+  <text x="38" y="325" font-size="12" font-weight="700" fill="#0f172a">Blinded Reveal</text>
+  <text x="38" y="342" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#0369a1">step_harness.py</text>
+  <text x="38" y="359" font-size="10.6" fill="#475569">Exposes <tspan font-family="JetBrains Mono, monospace">@k</tspan> tests;</text>
+  <text x="38" y="374" font-size="10.6" fill="#475569">hides <tspan font-family="JetBrains Mono, monospace">@k+1..N</tspan></text>
 
   <!-- Step 3 (Det) -->
-  <rect x="214" y="268" width="188" height="112" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
-  <rect x="224" y="278" width="118" height="19" rx="9" fill="#e0f2fe"/>
-  <text x="283" y="291" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#0369a1">3 &middot; VERIFIER</text>
-  <text x="224" y="313" font-size="12.2" font-weight="700" fill="#0f172a">DAG &amp; Test Gate</text>
-  <text x="224" y="331" font-family="JetBrains Mono, monospace" font-size="10.4" fill="#0369a1">./goya check -all</text>
-  <text x="224" y="348" font-size="10.8" fill="#475569">Acyclic sort, Metal shapes</text>
-  <text x="224" y="363" font-size="10.8" fill="#475569">&amp; 1e-5 float parity</text>
+  <rect x="198" y="280" width="186" height="114" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
+  <rect x="208" y="290" width="116" height="19" rx="9" fill="#e0f2fe"/>
+  <text x="266" y="303" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="#0369a1">3 &middot; VERIFIER</text>
+  <text x="208" y="325" font-size="12" font-weight="700" fill="#0f172a">DAG &amp; Test Gate</text>
+  <text x="208" y="342" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#0369a1">./goya check -all</text>
+  <text x="208" y="359" font-size="10.6" fill="#475569">Acyclic sort, Metal</text>
+  <text x="208" y="374" font-size="10.6" fill="#475569">shapes &amp; 1e-5 parity</text>
 
-  <!-- Step 5 (Det) -->
-  <rect x="434" y="268" width="206" height="112" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
-  <rect x="444" y="278" width="124" height="19" rx="9" fill="#e0f2fe"/>
-  <text x="506" y="291" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#0369a1">5 &middot; AST MINER</text>
-  <text x="444" y="313" font-size="12.2" font-weight="700" fill="#0f172a">Pattern &amp; Floor Miner</text>
-  <text x="444" y="331" font-family="JetBrains Mono, monospace" font-size="10.4" fill="#0369a1">./goya suggest / stats</text>
-  <text x="444" y="348" font-size="10.8" fill="#475569">Mines <tspan font-family="JetBrains Mono, monospace">span</tspan> + <tspan font-family="JetBrains Mono, monospace">hole1/2</tspan></text>
-  <text x="444" y="363" font-size="10.8" fill="#475569">+ exact Re-Pair floors</text>
+  <!-- Step 4 (Det) -->
+  <rect x="410" y="280" width="194" height="114" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
+  <rect x="420" y="290" width="122" height="19" rx="9" fill="#e0f2fe"/>
+  <text x="481" y="303" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="#0369a1">4 &middot; AST MINER</text>
+  <text x="420" y="325" font-size="12" font-weight="700" fill="#0f172a">Pattern &amp; Floor Miner</text>
+  <text x="420" y="342" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#0369a1">./goya suggest/stats</text>
+  <text x="420" y="359" font-size="10.6" fill="#475569">Mines <tspan font-family="JetBrains Mono, monospace">span + hole1/2</tspan></text>
+  <text x="420" y="374" font-size="10.6" fill="#475569">&amp; Re-Pair floors</text>
 
-  <!-- Step 6b (Det) -->
-  <rect x="672" y="268" width="170" height="112" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
-  <rect x="682" y="278" width="128" height="19" rx="9" fill="#e0f2fe"/>
-  <text x="746" y="291" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#0369a1">6b &middot; REFACTOR</text>
-  <text x="682" y="313" font-size="12.2" font-weight="700" fill="#0f172a">Safe AST Rewrite</text>
-  <text x="682" y="331" font-family="JetBrains Mono, monospace" font-size="10.4" fill="#0369a1">extract/inline/prune</text>
-  <text x="682" y="348" font-size="10.8" fill="#475569">Test-gated rewrite;</text>
-  <text x="682" y="363" font-size="10.8" fill="#475569">prunes NetSaved &le; 0</text>
+  <!-- Step 5b (Det) -->
+  <rect x="628" y="280" width="166" height="114" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="1.8"/>
+  <rect x="638" y="290" width="124" height="19" rx="9" fill="#e0f2fe"/>
+  <text x="700" y="303" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="#0369a1">5b &middot; REFACTOR</text>
+  <text x="638" y="325" font-size="12" font-weight="700" fill="#0f172a">Safe AST Rewrite</text>
+  <text x="638" y="342" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#0369a1">extract / prune</text>
+  <text x="638" y="359" font-size="10.6" fill="#475569">Test-gated rewrite;</text>
+  <text x="638" y="374" font-size="10.6" fill="#475569">drops NetSaved &le; 0</text>
+
+  <!-- Syntactic Fixed-Point Wall Gate -->
+  <rect x="816" y="292" width="108" height="90" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.9"/>
+  <text x="870" y="315" text-anchor="middle" font-size="10.2" font-weight="700" fill="#b45309">FIXED POINT</text>
+  <text x="870" y="335" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.6" font-weight="700" fill="#92400e">NetSaved &lt; 1</text>
+  <text x="870" y="354" text-anchor="middle" font-size="10.2" fill="#78350f">Re-alignable</text>
+  <text x="870" y="368" text-anchor="middle" font-size="10.2" fill="#78350f">or converged?</text>
 
   <!-- Step 7 (Det) -->
-  <rect x="868" y="268" width="142" height="112" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
-  <rect x="878" y="278" width="120" height="19" rx="9" fill="#d1fae5"/>
-  <text x="938" y="291" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" font-weight="700" fill="#065f46">7 &middot; BACKEND</text>
-  <text x="878" y="313" font-size="12.2" font-weight="700" fill="#064e3b">AD &amp; GPU Code</text>
-  <text x="878" y="331" font-family="JetBrains Mono, monospace" font-size="10.4" fill="#047857">grad &amp; compile</text>
-  <text x="878" y="348" font-size="10.8" fill="#065f46">Auto-VJP + SymVal</text>
-  <text x="878" y="363" font-size="10.8" fill="#065f46">&rarr; C99 &amp; Metal GPU</text>
+  <rect x="946" y="280" width="104" height="114" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+  <rect x="954" y="290" width="88" height="19" rx="9" fill="#d1fae5"/>
+  <text x="998" y="303" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.4" font-weight="700" fill="#065f46">7 &middot; CODEGEN</text>
+  <text x="954" y="325" font-size="11.6" font-weight="700" fill="#064e3b">AD &amp; GPU</text>
+  <text x="954" y="342" font-family="JetBrains Mono, monospace" font-size="9.8" fill="#047857">grad/compile</text>
+  <text x="954" y="359" font-size="10.2" fill="#065f46">Auto-VJP &rarr;</text>
+  <text x="954" y="374" font-size="10.2" fill="#065f46">C99 &amp; .metal</text>
 
-  <!-- Connecting Sequence Arrows -->
-  <!-- 1 -> 2 -->
-  <path d="M 106 268 C 106 210, 220 215, 220 178" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
-  <!-- 2 -> 3 -->
-  <path d="M 308 174 L 308 262" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
-  <!-- 3 -> 4 -->
-  <path d="M 365 268 C 365 212, 515 212, 515 178" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
-  <!-- 4 -> 5 -->
-  <path d="M 565 174 L 565 262" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
-  <!-- 5 -> 6a -->
-  <path d="M 605 268 C 605 212, 815 212, 815 178" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
-  <!-- 6a -> 6b -->
-  <path d="M 795 174 L 765 262" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
-  <!-- Iterative refinement loop 6b -> 5 -->
-  <path d="M 720 380 C 690 404, 575 404, 545 383" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arrLoop)"/>
-  <text x="635" y="405" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0369a1">iterate until NetSaved fixed point</text>
-  <!-- 6b -> 7 -->
-  <line x1="842" y1="324" x2="862" y2="324" stroke="#059669" stroke-width="2" marker-end="url(#arrWorkflow)"/>
+  <!-- 1 -> 2 -> 3 -> 4 -->
+  <path d="M 100 280 C 100 225, 175 225, 175 196" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
+  <line x1="254" y1="192" x2="254" y2="274" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
+  <line x1="384" y1="337" x2="404" y2="337" stroke="#475569" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
+
+  <!-- INNER LOOP: 4 -> 5a -> 5b -> 4 -->
+  <path d="M 505 280 C 505 232, 505 220, 505 196" fill="none" stroke="#0284c7" stroke-width="1.8" marker-end="url(#arrLoop)"/>
+  <path d="M 595 192 C 595 230, 685 232, 685 274" fill="none" stroke="#0284c7" stroke-width="1.8" marker-end="url(#arrLoop)"/>
+  <path d="M 705 394 C 675 430, 535 430, 505 398" fill="none" stroke="#0284c7" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arrLoop)"/>
+  <text x="605" y="438" text-anchor="middle" font-size="10.4" font-weight="700" fill="#0369a1">INNER SYNTACTIC LOOP (t = 0..T): extract &amp; prune while NetSaved &ge; 1</text>
+
+  <!-- 5b -> FIXED POINT -->
+  <line x1="794" y1="337" x2="810" y2="337" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrWorkflow)"/>
+
+  <!-- OUTER LOOP: FIXED POINT -> 6 (Algebraic Re-Alignment) -> Open Corridor x=366 -> 3 (./goya check -all) -->
+  <line x1="870" y1="292" x2="870" y2="198" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrOuter)"/>
+  <text x="914" y="230" font-size="10.2" font-weight="700" fill="#6d28d9">near-miss / wall</text>
+
+  <path d="M 870 92 L 870 64 L 366 64 L 366 274" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-dasharray="6,3" marker-end="url(#arrOuter)"/>
+  <text x="618" y="57" text-anchor="middle" font-size="10.5" font-weight="700" fill="#5b21b6">OUTER ALGEBRAIC RE-ALIGNMENT LOOP: re-verify via check &amp; descend to a lower fixed point</text>
+
+  <!-- FIXED POINT -> 7 (Converged) -->
+  <line x1="924" y1="337" x2="940" y2="337" stroke="#059669" stroke-width="2.0" marker-end="url(#arrDone)"/>
 </svg>
       <div class="diagram-caption">
-        Every AST mutation (<code class="inline">extract</code>, <code class="inline">inline</code>, <code class="inline">prune</code>)
-        is executed deterministically by <code class="inline">./goya</code> and gated against <code class="inline">problems.json</code>,
-        preventing manual copy-paste regressions across call sites while leaving high-level mathematical insight to the agent.
+        <strong>Two Nested Loops (Why Fixed Points Are Not the End):</strong> The <strong>Inner Syntactic Loop</strong>
+        (<code class="inline">4 &harr; 5</code>, blue) extracts spans and higher-order combinators until hitting a
+        <code class="inline">NetSaved &lt; 1</code> fixed-point wall. Once syntactic clutter is factored away, the compact
+        dictionary in <code class="inline">./goya stats</code> exposes <em>near-miss</em> symmetries&mdash;triggering the
+        <strong>Outer Algebraic Re-Alignment Loop</strong> (<code class="inline">Fixed Point &rarr; 6 &rarr; 3</code>, purple),
+        where the agent <code class="inline">inline</code>s blocking words, rewrites <code class="inline">@1..@k</code> into
+        shared algebra, re-verifies via <code class="inline">check</code>, and descends to a strictly lower fixed point.
       </div>
     </div>
 
@@ -1087,7 +1109,7 @@
           <tr>
             <th>Pipeline Phase</th>
             <th>Owner</th>
-            <th>Exact Operation &amp; Why Both Halves Matter</th>
+            <th>Exact Operation &amp; Role in the Nested Loop</th>
           </tr>
         </thead>
         <tbody>
@@ -1097,34 +1119,34 @@
             <td><code class="inline">step_harness.py reveal k</code> exposes milestone <code class="inline">@k</code> stack signature and float fixtures while keeping <code class="inline">k+1..N</code> hidden from the workspace (true online dictionary emergence).</td>
           </tr>
           <tr>
-            <td><strong>2. SOAC Formulation</strong></td>
+            <td><strong>2. Initial SOAC Synthesis</strong></td>
             <td><span class="badge badge-purple">Agent-Driven</span></td>
-            <td>Translates physics into unboxed <code class="inline">pair</code>/<code class="inline">unpair</code> tuples, parallel <code class="inline">map</code>/<code class="inline">zip</code>/<code class="inline">reduce</code> pipelines, and branchless <code class="inline">select</code> (e.g., inventing the 2D Walsh&ndash;Hadamard quad butterfly in <code class="inline">@k1</code>).</td>
+            <td>Drafts <code class="inline">@k</code> using unboxed <code class="inline">pair</code>/<code class="inline">unpair</code> tuples, parallel <code class="inline">map</code>/<code class="inline">zip</code>/<code class="inline">reduce</code> pipelines, and branchless <code class="inline">select</code>, reusing existing dictionary words where immediately applicable.</td>
           </tr>
           <tr>
             <td><strong>3. DAG, Shape &amp; Test Gate</strong></td>
             <td><span class="badge badge-blue">Deterministic</span></td>
-            <td><code class="inline">./goya check -all</code> topologically sorts the dictionary, rejects recursion/cycles, validates static Metal GPU tensor shapes, and checks all test fixtures within <code class="inline">1e-5</code>.</td>
+            <td><code class="inline">./goya check -all</code> topologically sorts the dictionary, rejects recursion/cycles, validates static Metal GPU tensor shapes, and gates both initial drafts and every post-fixed-point algebraic rewrite within <code class="inline">1e-5</code>.</td>
           </tr>
           <tr>
-            <td><strong>4. Algebraic Alignment</strong></td>
-            <td><span class="badge badge-purple">Agent-Driven</span></td>
-            <td><em>Crucial step mechanical compressors cannot perform:</em> rewrites <code class="inline">@k</code> and earlier solutions <code class="inline">@1..@(k&minus;1)</code> into a common mathematical representation so latent shared physics become syntactically identical AST subtrees.</td>
-          </tr>
-          <tr>
-            <td><strong>5. Span &amp; Combinator Mining</strong></td>
+            <td><strong>4. Span &amp; Combinator Mining</strong><br><span style="font-size:0.75rem;color:var(--accent);">(Inner Loop)</span></td>
             <td><span class="badge badge-blue">Deterministic</span></td>
-            <td><code class="inline">./goya suggest</code> exhaustively mines balanced contiguous spans (&le;24 nodes) plus 1-hole/2-hole quotation combinators (<code class="inline">A [Q] B &rarr; [Q] fn</code> via <code class="inline">dip</code>), and computes exact greedy Re-Pair lookahead floors.</td>
+            <td><code class="inline">./goya suggest</code> &amp; <code class="inline">stats</code> exhaustively mine balanced contiguous spans (&le;24 nodes) plus 1-hole/2-hole quotation combinators (<code class="inline">A [Q] B &rarr; [Q] fn</code> via <code class="inline">dip</code>), computing exact Re-Pair lookahead floors.</td>
           </tr>
           <tr>
-            <td><strong>6. Naming, Extract &amp; Prune</strong></td>
+            <td><strong>5. Naming, Extract &amp; Prune</strong><br><span style="font-size:0.75rem;color:var(--accent);">(Inner Loop &rarr; Fixed Pt)</span></td>
             <td><span class="badge badge-purple">Agent</span> + <span class="badge badge-blue">Det.</span></td>
-            <td>Agent selects domain-meaningful candidates (or strategic <code class="inline">inline</code> moves to escape local minima) and coins expressive names; <code class="inline">./goya extract</code> &amp; <code class="inline">./goya prune</code> deterministically rewrite the AST and inline any word with <code class="inline">NetSaved &le; 0</code>.</td>
+            <td>Agent selects domain-coherent candidates and coins semantic names (0 lexeme tax); <code class="inline">./goya extract</code> &amp; <code class="inline">prune</code> deterministically rewrite the AST and drop <code class="inline">NetSaved &le; 0</code> words, repeating (<code class="inline">t = 0..T</code>) until hitting the <code class="inline">NetSaved &lt; 1</code> fixed-point wall.</td>
+          </tr>
+          <tr class="highlight-row">
+            <td><strong>6. Post-Fixed-Point Algebraic Re-Alignment</strong><br><span style="font-size:0.75rem;color:#6d28d9;">(Outer Loop: Wall &rarr; Step 3)</span></td>
+            <td><span class="badge badge-purple">Agent-Driven</span> + <span class="badge badge-blue">inline</span></td>
+            <td><em>How Goya escapes syntactic local minima:</em> inspecting the compact fixed-point dictionary reveals near-miss equations (e.g., <code class="inline">(cos,sin)</code> vs. <code class="inline">(sin,cos)</code>, split passes vs. tuple <code class="inline">reduce</code>, 4-corner blends vs. 2D Walsh&ndash;Hadamard). The agent unfreezes blocking words (<code class="inline">./goya inline</code>), aligns the algebra across <code class="inline">@1..@k</code>, re-verifies at <strong>Step 3</strong>, and re-runs the Inner Loop to a lower fixed point&mdash;iterating until convergence.</td>
           </tr>
           <tr>
             <td><strong>7. Auto-Adjoint &amp; GPU Codegen</strong></td>
             <td><span class="badge badge-fast">100% Deterministic</span></td>
-            <td><code class="inline">./goya grad</code> synthesizes pure <code class="inline">.goya</code> reverse-mode VJPs via stack duality; <code class="inline">./goya compile</code> evaluates <code class="inline">SymVal</code> combinators and fuses pull-arrays into C99 (<code class="inline">-O3</code>) &amp; Apple Metal (<code class="inline">.metal</code>).</td>
+            <td>Once converged, <code class="inline">./goya grad</code> synthesizes pure <code class="inline">.goya</code> reverse-mode VJPs via stack duality, and <code class="inline">./goya compile</code> lowers <code class="inline">SymVal</code> pull-arrays to zero-allocation C99 (<code class="inline">-O3</code>) &amp; Apple Metal (<code class="inline">.metal</code>).</td>
           </tr>
         </tbody>
       </table>
@@ -1139,11 +1161,14 @@
     </p>
 
     <div class="diagram-card">
-      <div class="viz-title" style="margin-bottom:0.45rem;">Worked Example Trajectory: Blind Syntax Re-Pair vs. Agent Algebraic Alignment + Deterministic Refactoring</div>
-      <svg class="diagram-svg" viewBox="0 0 1040 238" role="img" aria-label="Escaping the 135-lexeme local minimum down to 106 lexemes via agent algebraic alignment">
+      <div class="viz-title" style="margin-bottom:0.45rem;">Iterative Post-Fixed-Point Staircase on the Worked Example (<code class="inline">188 &rarr; FP#1 135 &rarr; FP#2 122 &rarr; FP#3 106</code>)</div>
+      <svg class="diagram-svg" viewBox="0 0 1080 252" role="img" aria-label="Iterative post-fixed-point algebraic re-alignment staircase from 188 to 135 to 122 to 106 lexemes">
   <defs>
     <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#d97706"/>
+    </marker>
+    <marker id="arrBlueSm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#0284c7"/>
     </marker>
     <marker id="arrViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#7c3aed"/>
@@ -1153,57 +1178,60 @@
     </marker>
   </defs>
 
-  <!-- Origin: Stage 1 Naive Raw -->
-  <rect x="20" y="76" width="186" height="90" rx="11" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.8"/>
-  <text x="34" y="100" font-size="11" font-weight="700" fill="#475569">STAGE 1 &middot; NAIVE RAW</text>
-  <text x="34" y="126" font-family="JetBrains Mono, monospace" font-size="20" font-weight="700" fill="#0f172a">188 lexemes</text>
-  <text x="34" y="148" font-size="10.8" fill="#64748b">3 tasks written independently</text>
+  <!-- Box 0: Initial Naive Raw (188) -->
+  <rect x="16" y="106" width="150" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.8"/>
+  <text x="28" y="128" font-size="10.2" font-weight="700" fill="#475569">NAIVE RAW (W0)</text>
+  <text x="28" y="152" font-family="JetBrains Mono, monospace" font-size="17" font-weight="700" fill="#0f172a">188 lex</text>
+  <text x="28" y="170" font-size="10.3" fill="#64748b">0.73ms C &middot; 4.34ms GPU</text>
 
-  <!-- Upper Branch: Blind Mechanical Re-Pair -->
-  <path d="M 206 100 C 250 100, 260 56, 318 56" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arrAmber)"/>
-  <text x="256" y="62" text-anchor="middle" font-size="10.3" font-weight="700" fill="#b45309">blind ./goya repair</text>
+  <!-- Inner Loop #1 arrow (188 -> FP #1 135) -->
+  <line x1="166" y1="149" x2="222" y2="149" stroke="#0284c7" stroke-width="1.9" marker-end="url(#arrBlueSm)"/>
+  <text x="194" y="139" text-anchor="middle" font-size="9.6" font-weight="700" fill="#0369a1">t=0..4</text>
 
-  <rect x="326" y="18" width="348" height="78" rx="11" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.8"/>
-  <text x="342" y="41" font-size="11" font-weight="700" fill="#b45309">SYNTACTIC LOCAL MINIMUM (STUCK)</text>
-  <text x="342" y="65" font-family="JetBrains Mono, monospace" font-size="17" font-weight="700" fill="#92400e">135 lexemes (&minus;28.2%)</text>
-  <text x="342" y="83" font-size="10.6" fill="#78350f">Factors plumbing; keeps per-pt sin/cos &amp; 2 passes</text>
+  <!-- Box 1: Fixed Point #1 (135 lex) -->
+  <rect x="228" y="100" width="184" height="98" rx="10" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.9"/>
+  <text x="240" y="122" font-size="10.2" font-weight="700" fill="#b45309">FIXED POINT #1 (WALL)</text>
+  <text x="240" y="146" font-family="JetBrains Mono, monospace" font-size="16.5" font-weight="700" fill="#92400e">135 lex (&minus;28%)</text>
+  <text x="240" y="165" font-size="10.2" fill="#78350f">0.73ms C &middot; 4.34ms GPU</text>
+  <text x="240" y="181" font-size="10.2" fill="#92400e">NetSaved &lt; 1 reached</text>
 
-  <rect x="690" y="38" width="274" height="36" rx="18" fill="#fef3c7" stroke="#fcd34d"/>
-  <text x="827" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">Misses SO(2) rotation &cong; U(1) phasor</text>
+  <!-- Dead-end callout above FP #1 for Blind Re-Pair -->
+  <path d="M 320 100 L 320 56" fill="none" stroke="#d97706" stroke-width="1.7" stroke-dasharray="4,3" marker-end="url(#arrAmber)"/>
+  <rect x="196" y="14" width="268" height="36" rx="18" fill="#fef3c7" stroke="#fcd34d"/>
+  <text x="330" y="36" text-anchor="middle" font-size="10.8" font-weight="700" fill="#92400e">Blind Re-Pair terminates permanently here</text>
 
-  <!-- Lower Branch: Agent Alignment + Deterministic Refactoring -->
-  <path d="M 206 142 C 242 142, 248 174, 282 174" fill="none" stroke="#7c3aed" stroke-width="2" marker-end="url(#arrViolet)"/>
+  <!-- Outer Re-Align #1 (FP #1 135 -> unfreeze 197 -> Inner Loop -> FP #2 122) -->
+  <path d="M 412 149 C 436 149, 440 214, 466 214 C 492 214, 496 149, 518 149" fill="none" stroke="#7c3aed" stroke-width="2.0" stroke-dasharray="5,3" marker-end="url(#arrViolet)"/>
+  <text x="466" y="124" text-anchor="middle" font-size="9.8" font-weight="700" fill="#6d28d9">Re-Align #1</text>
+  <text x="466" y="137" text-anchor="middle" font-size="9.4" fill="#5b21b6">(197 raw &rarr; t=0..4)</text>
+  <text x="466" y="234" text-anchor="middle" font-size="9.6" font-weight="600" fill="#6d28d9">fuse @w2 tuple reduce</text>
 
-  <!-- Stage 2: Unified Raw -->
-  <rect x="290" y="128" width="234" height="92" rx="11" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.8"/>
-  <text x="304" y="150" font-size="10.8" font-weight="700" fill="#6d28d9">STAGE 2 &middot; AGENT ALIGNMENT</text>
-  <text x="304" y="174" font-family="JetBrains Mono, monospace" font-size="17" font-weight="700" fill="#4c1d95">233 primitives (+45)</text>
-  <text x="304" y="193" font-size="10.8" fill="#5b21b6">Unifies complex algebra &amp; hoists</text>
-  <text x="304" y="208" font-size="10.8" fill="#5b21b6"><tspan font-family="JetBrains Mono, monospace">cis(phi)</tspan> &rarr; unlocks +86 span!</text>
+  <!-- Box 2: Fixed Point #2 (122 lex, 1.87x speedup!) -->
+  <rect x="524" y="100" width="184" height="98" rx="10" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.9"/>
+  <text x="536" y="122" font-size="10.2" font-weight="700" fill="#6d28d9">FIXED POINT #2</text>
+  <text x="536" y="146" font-family="JetBrains Mono, monospace" font-size="16.5" font-weight="700" fill="#4c1d95">122 lex (&minus;35%)</text>
+  <text x="536" y="165" font-size="10.2" font-weight="700" fill="#047857">0.39ms C &middot; 2.46ms GPU</text>
+  <text x="536" y="181" font-size="10.2" fill="#5b21b6">1.87&times; C99 / 1.77&times; GPU!</text>
 
-  <line x1="524" y1="174" x2="570" y2="174" stroke="#059669" stroke-width="2" marker-end="url(#arrGreen)"/>
+  <!-- Outer Re-Align #2 (FP #2 122 -> unfreeze 233 -> Inner Loop + prune -> FP #3 106) -->
+  <path d="M 708 149 C 732 149, 736 214, 762 214 C 788 214, 792 149, 814 149" fill="none" stroke="#7c3aed" stroke-width="2.0" stroke-dasharray="5,3" marker-end="url(#arrViolet)"/>
+  <text x="762" y="124" text-anchor="middle" font-size="9.8" font-weight="700" fill="#6d28d9">Re-Align #2</text>
+  <text x="762" y="137" text-anchor="middle" font-size="9.4" fill="#5b21b6">(233 raw &rarr; t=0..6)</text>
+  <text x="762" y="234" text-anchor="middle" font-size="9.6" font-weight="600" fill="#6d28d9">unify @w3 SO(2)&cong;U(1)</text>
 
-  <!-- Stage 3: Compressed 106 -->
-  <rect x="578" y="128" width="236" height="92" rx="11" fill="#ecfdf5" stroke="#10b981" stroke-width="1.8"/>
-  <text x="592" y="150" font-size="10.6" font-weight="700" fill="#047857">STAGE 3 &middot; SUGGEST + EXTRACT + PRUNE</text>
-  <text x="592" y="174" font-family="JetBrains Mono, monospace" font-size="16.8" font-weight="700" fill="#064e3b">106 lexemes (&minus;43.6%)</text>
-  <text x="592" y="193" font-size="10.8" fill="#065f46">4 named words (<tspan font-family="JetBrains Mono, monospace">unpair2, pmul2,</tspan></text>
-  <text x="592" y="208" font-size="10.8" fill="#065f46"><tspan font-family="JetBrains Mono, monospace">cis, c_mul</tspan>) &middot; <tspan font-family="JetBrains Mono, monospace">@w1</tspan> = 6 lexemes</text>
-
-  <line x1="812" y1="174" x2="848" y2="174" stroke="#059669" stroke-width="2" marker-end="url(#arrGreen)"/>
-
-  <!-- Stage 4: Compiled Metal -->
-  <rect x="856" y="128" width="166" height="92" rx="11" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.8"/>
-  <text x="868" y="150" font-size="10.8" font-weight="700" fill="#0369a1">STAGE 4 &middot; COMPILE</text>
-  <text x="868" y="174" font-family="JetBrains Mono, monospace" font-size="16.5" font-weight="700" fill="#0c4a6e">9 SSA Floats</text>
-  <text x="868" y="193" font-size="10.8" fill="#334155">Zero-alloc <tspan font-family="JetBrains Mono, monospace">.metal</tspan>;</text>
-  <text x="868" y="208" font-size="10.8" fill="#334155">0 tuple ops at runtime</text>
+  <!-- Box 3: Global Fixed Point #3 (106 lex -> 9 SSA floats) -->
+  <rect x="820" y="94" width="244" height="110" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="2.0"/>
+  <text x="834" y="116" font-size="10.2" font-weight="700" fill="#047857">FIXED POINT #3 (CONVERGED)</text>
+  <text x="834" y="140" font-family="JetBrains Mono, monospace" font-size="17" font-weight="700" fill="#064e3b">106 lex (&minus;43.6%)</text>
+  <text x="834" y="159" font-size="10.3" font-weight="700" fill="#065f46">0.39ms C &middot; 2.46ms GPU &middot; 9 SSA regs</text>
+  <text x="834" y="176" font-size="10.2" fill="#047857">4 words (<tspan font-family="JetBrains Mono, monospace">unpair2, pmul2, cis, c_mul</tspan>)</text>
+  <text x="834" y="191" font-size="10.2" fill="#047857"><tspan font-family="JetBrains Mono, monospace">@w1</tspan> = 6 lexemes &middot; 0 tuple ops in Metal</text>
 </svg>
       <div class="diagram-caption">
-        Notice Stage 2: unifying all three tasks onto canonical <code class="inline">(cos, sin)</code> complex algebra temporarily
-        <em>increases</em> raw primitive count (<code class="inline">188 &rarr; 233</code>), which no greedy monotone compressor would do&mdash;yet
-        it immediately drops the compressed dictionary floor from <strong>135 down to 106 lexemes (&minus;43.6%)</strong> while hoisting
-        transcendentals out of <code class="inline">@w1</code>&rsquo;s inner loop.
+        Each curved purple transition (<code class="inline">Re-Align #1</code>, <code class="inline">Re-Align #2</code>) starts
+        <em>from</em> a converged syntactic fixed point: unfreezing and unifying the algebra temporarily <em>increases</em> raw
+        primitive count (<code class="inline">135 &rarr; 197</code>, then <code class="inline">122 &rarr; 233</code>), which no
+        monotone greedy compressor can do, before the next deterministic Inner Loop descends to a lower fixed point and faster kernel.
       </div>
     </div>
 
@@ -4347,11 +4375,25 @@ function drawMDLTrajectoryCanvas(canvasId, metricKey, iqrKey, unitMode, suiteKey
   ctx.textAlign = (wallX > padL + pw * 0.62) ? 'right' : 'left';
   ctx.fillText('Stage 0 Re-Pair Wall (' + s0Fixed.total_lexemes + ' lex)', wallX + (ctx.textAlign === 'right' ? -6 : 6), padT + ph - 8);
 
-  // Dashed structural-leap connectors from Stage s fixed-point to Stage s+1 fixed-point
+  // Outer-loop re-alignment jump arcs: from Stage s FIXED POINT (diamond) -> Stage s+1 iter 0 (unfrozen/re-aligned start)
   ctx.save();
-  ctx.setLineDash([3, 3]);
-  ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
-  ctx.lineWidth = 1.3;
+  ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+  ctx.lineWidth = 1.4;
+  for (let sIdx = 0; sIdx < stages.length - 1; sIdx++) {
+    const fpPrev = stages[sIdx].rows[stages[sIdx].rows.length - 1].r;
+    const stNext = stages[sIdx + 1].rows[0].r;
+    const x0 = toX(fpPrev.total_lexemes), y0 = toY(fpPrev[metricKey] * scale);
+    const x1 = toX(stNext.total_lexemes), y1 = toY(stNext[metricKey] * scale);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo((x0 + x1) * 0.5, Math.min(y0, y1) - 10, x1, y1);
+    ctx.stroke();
+  }
+  // Also connect the sequence of Fixed-Point Pareto diamonds lightly
+  ctx.setLineDash([2, 3]);
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.30)';
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
   stages.forEach((st, sIdx) => {
     const fp = st.rows[st.rows.length - 1].r;
