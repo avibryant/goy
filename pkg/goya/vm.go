@@ -254,11 +254,12 @@ var GoyaPrimitives = []goy.PrimitiveInfo{
 	{"branch", "ctrl", "bool [T] [F] -- ...", "Structured conditional (both arms must produce identical stack shapes)"},
 	{"while", "ctrl", "state [cond] [body] -- state'", "Loop on isolated state: cond(state)->bool, body(state)->state' (same shape)"},
 
-	// Parallel Second-Order Array Combinators & Views (7)
+	// Parallel Second-Order Array Combinators & Views (8)
 	{"map", "soac", "arr [Q] -- arr'", "Parallel map: runs isolated Q(elem)->elem' on each element"},
 	{"zip", "soac", "arrA arrB [Q] -- arr'", "Parallel zip: runs isolated Q(a, b)->c on matching-length arrays"},
 	{"reduce", "soac", "arr init [op] -- acc", "Reduction: folds isolated op(acc, elem)->acc (preserving acc shape)"},
-	{"rotate", "view", "arr k -- arr'", "Zero-copy cyclic shift: out[i] = arr[(i + k) mod N]"},
+	{"rotate", "view", "arr k -- arr'", "Zero-copy cyclic 1D shift: out[i] = arr[(i + k) mod N]"},
+	{"shift3d", "view", "arr dims delta -- arr'", "Zero-copy cyclic 3D lattice shift: dims=(nx,(ny,nz)), delta=(dx,(dy,dz))"},
 	{"slice", "view", "arr start drop_end -- arr'", "Zero-copy subview: arr[start : N - drop_end]"},
 	{"at", "view", "arr idx -- elem", "O(1) indexed element read arr[idx]"},
 	{"length", "view", "arr -- n", "Array length as i32"},
@@ -923,6 +924,59 @@ func (vm *VM) execWord(name string) error {
 				idx += n
 			}
 			out[i] = arr.Elems[idx]
+		}
+		av, _ := ArrayVal(out)
+		return vm.push(av)
+
+	case "shift3d":
+		dV, err := vm.pop("shift3d")
+		if err != nil {
+			return err
+		}
+		dimV, err := vm.pop("shift3d")
+		if err != nil {
+			return err
+		}
+		arr, err := vm.popArray("shift3d")
+		if err != nil {
+			return err
+		}
+		unpackI3 := func(v Value, label string) (int, int, int, error) {
+			if v.Kind != KindPair || v.Left.Kind != KindInt || v.Right.Kind != KindPair ||
+				v.Right.Left.Kind != KindInt || v.Right.Right.Kind != KindInt {
+				return 0, 0, 0, fmt.Errorf("shift3d: %s must be (i32, (i32, i32)), got %s", label, v.Shape.String())
+			}
+			return int(v.Left.I32), int(v.Right.Left.I32), int(v.Right.Right.I32), nil
+		}
+		nx, ny, nz, err := unpackI3(dimV, "dims")
+		if err != nil {
+			return err
+		}
+		dx, dy, dz, err := unpackI3(dV, "delta")
+		if err != nil {
+			return err
+		}
+		n := len(arr.Elems)
+		if nx <= 0 || ny <= 0 || nz <= 0 || nx*ny*nz != n {
+			return fmt.Errorf("shift3d: dims (%d, %d, %d) product %d != array length %d", nx, ny, nz, nx*ny*nz, n)
+		}
+		emod := func(a, m int) int {
+			r := a % m
+			if r < 0 {
+				r += m
+			}
+			return r
+		}
+		out := make([]Value, n)
+		for ix := 0; ix < nx; ix++ {
+			sx := emod(ix+dx, nx)
+			for iy := 0; iy < ny; iy++ {
+				sy := emod(iy+dy, ny)
+				for iz := 0; iz < nz; iz++ {
+					sz := emod(iz+dz, nz)
+					out[(ix*ny+iy)*nz+iz] = arr.Elems[(sx*ny+sy)*nz+sz]
+				}
+			}
 		}
 		av, _ := ArrayVal(out)
 		return vm.push(av)

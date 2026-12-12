@@ -157,6 +157,40 @@ func fmtF32Literal(f float32) string {
 	return s + "f"
 }
 
+// readFromImmutableBuf creates lazy leaf expressions against a read-only buffer (such as `in_buf`)
+// without emitting eager `letScalar` loads for unused tuple components—critical for zero-copy
+// multi-component stencil pulls like D3Q19 `shift3d` where each neighbor shift extracts 1 of 20 fields!
+func (c *compiler) readFromImmutableBuf(bufExpr string, baseExpr string, s Shape) SymVal {
+	switch s.Kind {
+	case KindFloat:
+		return SymVal{Kind: KindFloat, Shape: s, Expr: fmt.Sprintf("%s[%s]", bufExpr, baseExpr)}
+	case KindInt:
+		return SymVal{Kind: KindInt, Shape: s, Expr: fmt.Sprintf("((int)(%s[%s]))", bufExpr, baseExpr)}
+	case KindBool:
+		return SymVal{Kind: KindBool, Shape: s, Expr: fmt.Sprintf("(%s[%s] != 0.0f)", bufExpr, baseExpr)}
+	case KindPair:
+		l := c.readFromImmutableBuf(bufExpr, baseExpr, *s.Left)
+		rOff := fmt.Sprintf("(%s + %d)", baseExpr, FlatCount(*s.Left))
+		r := c.readFromImmutableBuf(bufExpr, rOff, *s.Right)
+		return SymVal{Kind: KindPair, Shape: s, Left: &l, Right: &r}
+	case KindArray:
+		stride := FlatCount(*s.Elem)
+		elemShape := *s.Elem
+		n := s.ArrayLen
+		arr := &SymArray{
+			Len:        n,
+			ElemShape:  elemShape,
+			IsComputed: false,
+			ElemAt: func(cc *compiler, idxExpr string) (SymVal, error) {
+				baseVar := cc.letScalar(KindInt, fmt.Sprintf("(%s + (%s) * %d)", baseExpr, idxExpr, stride))
+				return cc.readFromImmutableBuf(bufExpr, baseVar.Expr, elemShape), nil
+			},
+		}
+		return SymVal{Kind: KindArray, Shape: s, Arr: arr}
+	}
+	return SymVal{}
+}
+
 func (c *compiler) readFromBuf(bufExpr string, baseExpr string, s Shape) SymVal {
 	switch s.Kind {
 	case KindFloat:
@@ -231,6 +265,9 @@ func (c *compiler) materializeArray(v SymVal) (SymVal, error) {
 	elemShape := v.Arr.ElemShape
 	stride := FlatCount(elemShape)
 	if c.target == TargetMetal && n*stride > 64 {
+		return v, nil
+	}
+	if c.target == TargetC && n*stride > 8192 {
 		return v, nil
 	}
 	buf := c.fresh("arr")
@@ -960,8 +997,38 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		if err != nil {
 			return err
 		}
-		if arrV.Kind != KindArray || acc.Kind == KindArray || acc.Kind == KindQuot {
+		if arrV.Kind != KindArray || acc.Kind == KindQuot {
 			return fmt.Errorf("reduce: invalid operands")
+		}
+		if shapeHasArray(acc.Shape) {
+			stride := FlatCount(acc.Shape)
+			accBuf := c.fresh("accbuf")
+			c.emit("float %s[%d];", accBuf, stride)
+			if err := c.writeToBuf(accBuf, "0", acc); err != nil {
+				return err
+			}
+			loopIdx := c.fresh("ri")
+			c.emit("for (int %s = 0; %s < %d; %s++) {", loopIdx, loopIdx, arrV.Arr.Len, loopIdx)
+			c.indent++
+			accSym := c.readFromBuf(accBuf, "0", acc.Shape)
+			el, err := arrV.Arr.ElemAt(c, loopIdx)
+			if err != nil {
+				return err
+			}
+			sub := &symStack{items: []SymVal{accSym, el}}
+			if err := c.execQuot(sub, op); err != nil {
+				return err
+			}
+			if len(sub.items) != 1 || !sub.items[0].Shape.Equal(acc.Shape) {
+				return fmt.Errorf("reduce: step must preserve accumulator shape %s", acc.Shape.String())
+			}
+			if err := c.writeToBuf(accBuf, "0", sub.items[0]); err != nil {
+				return err
+			}
+			c.indent--
+			c.emit("}")
+			st.push(c.readFromBuf(accBuf, "0", acc.Shape))
+			return nil
 		}
 		var initLeaves []SymVal
 		flattenScalars(acc, &initLeaves)
@@ -1028,6 +1095,80 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 			},
 		}
 		st.push(SymVal{Kind: KindArray, Shape: arrV.Shape, Arr: rot})
+		return nil
+
+	case "shift3d":
+		dV, err := st.pop("shift3d")
+		if err != nil {
+			return err
+		}
+		dimV, err := st.pop("shift3d")
+		if err != nil {
+			return err
+		}
+		arrV, err := st.pop("shift3d")
+		if err != nil {
+			return err
+		}
+		if arrV.Kind != KindArray {
+			return fmt.Errorf("shift3d: expected array")
+		}
+		unpackSymI3 := func(v SymVal, label string) (string, string, string, error) {
+			if v.Kind != KindPair || v.Left.Kind != KindInt || v.Right.Kind != KindPair ||
+				v.Right.Left.Kind != KindInt || v.Right.Right.Kind != KindInt {
+				return "", "", "", fmt.Errorf("shift3d: %s must be (i32, (i32, i32)), got %s", label, v.Shape.String())
+			}
+			return v.Left.Expr, v.Right.Left.Expr, v.Right.Right.Expr, nil
+		}
+		nxE, nyE, nzE, err := unpackSymI3(dimV, "dims")
+		if err != nil {
+			return err
+		}
+		dxE, dyE, dzE, err := unpackSymI3(dV, "delta")
+		if err != nil {
+			return err
+		}
+		// Validate compile-time dimensions when known
+		nxC, errX := strconv.Atoi(nxE)
+		nyC, errY := strconv.Atoi(nyE)
+		nzC, errZ := strconv.Atoi(nzE)
+		if errX == nil && errY == nil && errZ == nil {
+			if nxC <= 0 || nyC <= 0 || nzC <= 0 || nxC*nyC*nzC != arrV.Arr.Len {
+				return fmt.Errorf("shift3d: dims (%d, %d, %d) != array length %d", nxC, nyC, nzC, arrV.Arr.Len)
+			}
+		}
+		arrV, err = c.materializeArray(arrV)
+		if err != nil {
+			return err
+		}
+		src := arrV.Arr
+		sh3 := &SymArray{
+			Len:        src.Len,
+			ElemShape:  src.ElemShape,
+			IsComputed: false,
+			ElemAt: func(cc *compiler, idxExpr string) (SymVal, error) {
+				idxVar := cc.letScalar(KindInt, idxExpr)
+				izExpr := fmt.Sprintf("((%s) %% (%s))", idxVar.Expr, nzE)
+				iyExpr := fmt.Sprintf("(((%s) / (%s)) %% (%s))", idxVar.Expr, nzE, nyE)
+				ixExpr := fmt.Sprintf("((%s) / ((%s) * (%s)))", idxVar.Expr, nyE, nzE)
+
+				szExpr := izExpr
+				if dzE != "0" {
+					szExpr = fmt.Sprintf("euclid_mod(%s + (%s), %s)", izExpr, dzE, nzE)
+				}
+				syExpr := iyExpr
+				if dyE != "0" {
+					syExpr = fmt.Sprintf("euclid_mod(%s + (%s), %s)", iyExpr, dyE, nyE)
+				}
+				sxExpr := ixExpr
+				if dxE != "0" {
+					sxExpr = fmt.Sprintf("euclid_mod(%s + (%s), %s)", ixExpr, dxE, nxE)
+				}
+				sIdx := cc.letScalar(KindInt, fmt.Sprintf("(((%s) * (%s) + (%s)) * (%s) + (%s))", sxExpr, nyE, syExpr, nzE, szExpr))
+				return src.ElemAt(cc, sIdx.Expr)
+			},
+		}
+		st.push(SymVal{Kind: KindArray, Shape: arrV.Shape, Arr: sh3})
 		return nil
 
 	case "slice":
@@ -1147,7 +1288,7 @@ func CompileEntry(corpus *goy.Corpus, body []goy.Node, inShapes []Shape, target 
 	st := &symStack{}
 	inOffset := 0
 	for _, sh := range inShapes {
-		sym := comp.readFromBuf("in_buf", strconv.Itoa(inOffset), sh)
+		sym := comp.readFromImmutableBuf("in_buf", strconv.Itoa(inOffset), sh)
 		st.push(sym)
 		inOffset += FlatCount(sh)
 	}

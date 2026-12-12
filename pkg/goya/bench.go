@@ -329,6 +329,29 @@ func BuildBenchmarkBinaries(c *goy.Corpus, body []goy.Node, inVals []Value, outD
 	if err := writeFloat32File(filepath.Join(outDir, "input.bin"), inFlat); err != nil {
 		return nil, nil, err
 	}
+	return BuildBenchmarkBinariesFromShapes(c, body, inShapes, outDir)
+}
+
+func ResizeArrayShapes(s Shape, oldLen, newLen int) Shape {
+	switch s.Kind {
+	case KindArray:
+		el := ResizeArrayShapes(*s.Elem, oldLen, newLen)
+		n := s.ArrayLen
+		if n == oldLen {
+			n = newLen
+		}
+		return ArrayShape(n, el)
+	case KindPair:
+		return PairShape(ResizeArrayShapes(*s.Left, oldLen, newLen), ResizeArrayShapes(*s.Right, oldLen, newLen))
+	default:
+		return s
+	}
+}
+
+func BuildBenchmarkBinariesFromShapes(c *goy.Corpus, body []goy.Node, inShapes []Shape, outDir string) (*CompiledKernel, *CompiledKernel, error) {
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		return nil, nil, err
+	}
 
 	cKern, err := CompileEntry(c, body, inShapes, TargetC)
 	if err != nil {
@@ -486,6 +509,169 @@ int main(int argc, char** argv) {
 		"-o", filepath.Join(outDir, "bench_metal"), mBenchPath)
 	if out, err := mCmd.CombinedOutput(); err != nil {
 		return nil, nil, fmt.Errorf("compile bench_metal failed: %v\n%s", err, string(out))
+	}
+
+	// 3. Multi-Step Ping-Pong Time-Stepping Runners (`sim_c` & `sim_metal`) when `OutShape == InShapes[0]`!
+	// Keeps static context (`in_buf[stateFloats .. InFloats-1]`) resident in both ping-pong buffers and
+	// steps `bStateA <-> bStateB` entirely on GPU across `T` time steps with ZERO CPU round-trips,
+	// reporting wall time, GPU time, ms/step, and MLUPS (Million Lattice Updates Per Second).
+	if len(inShapes) >= 1 && mKern.OutShape.Equal(inShapes[0]) {
+		stateFloats := FlatCount(inShapes[0])
+		totalFloats := maxInt(1, mKern.InFloats)
+		staticFloats := mKern.InFloats - stateFloats
+
+		cSimSrc := cKern.Source + fmt.Sprintf(`
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+int main(int argc, char** argv) {
+    int steps = (argc > 3) ? atoi(argv[3]) : 100;
+    float* buf_a = (float*)calloc(%d, sizeof(float));
+    float* buf_b = (float*)calloc(%d, sizeof(float));
+    FILE* fi = fopen(argv[1], "rb");
+    if (!fi) return 1;
+    fread(buf_a, sizeof(float), %d, fi);
+    fclose(fi);
+    if (%d > 0) {
+        memcpy(buf_b + %d, buf_a + %d, (size_t)%d * sizeof(float));
+    }
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    float* src = buf_a;
+    float* dst = buf_b;
+    for (int t = 0; t < steps; t++) {
+        goya_kernel(src, dst);
+        float* tmp = src; src = dst; dst = tmp;
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double elapsed_ms = (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+    double mlups = ((double)steps * %d) / (elapsed_ms * 1000.0);
+    printf("SIM_C_O3: steps=%%d cells=%d total_ms=%%.3f ms_per_step=%%.4f MLUPS=%%.2f\n",
+           steps, elapsed_ms, steps > 0 ? elapsed_ms / steps : 0.0, mlups);
+    FILE* fo = fopen(argv[2], "wb");
+    if (!fo) return 2;
+    fwrite(src, sizeof(float), %d, fo);
+    fclose(fo);
+    return 0;
+}
+`, totalFloats, totalFloats, cKern.InFloats, staticFloats, stateFloats, stateFloats, staticFloats,
+			cKern.GridThreads, cKern.GridThreads, stateFloats)
+
+		cSimPath := filepath.Join(outDir, "sim_c.c")
+		if err := os.WriteFile(cSimPath, []byte(cSimSrc), 0644); err != nil {
+			return nil, nil, err
+		}
+		csCmd := exec.Command(ClangBin, "-isysroot", MacOSSDK, "-O3", "-ffast-math", "-o", filepath.Join(outDir, "sim_c"), cSimPath, "-lm")
+		if out, err := csCmd.CombinedOutput(); err != nil {
+			return nil, nil, fmt.Errorf("compile sim_c failed: %v\n%s", err, string(out))
+		}
+
+		mSimSrc := fmt.Sprintf(`#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char* kMetalSrc = "%s";
+
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        int steps = (argc > 3) ? atoi(argv[3]) : 100;
+        id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+        if (!dev) { fprintf(stderr, "No Metal GPU device available\n"); return 1; }
+        NSError* err = nil;
+        MTLCompileOptions* opts = [[MTLCompileOptions alloc] init];
+        opts.fastMathEnabled = YES;
+        id<MTLLibrary> lib = [dev newLibraryWithSource:[NSString stringWithUTF8String:kMetalSrc] options:opts error:&err];
+        if (!lib) { fprintf(stderr, "Metal compile error: %%s\n", [[err localizedDescription] UTF8String]); return 2; }
+        id<MTLFunction> fn = [lib newFunctionWithName:@"goya_kernel"];
+        id<MTLComputePipelineState> pso = [dev newComputePipelineStateWithFunction:fn error:&err];
+        if (!pso) { fprintf(stderr, "Pipeline error: %%s\n", [[err localizedDescription] UTF8String]); return 3; }
+        id<MTLCommandQueue> q = [dev newCommandQueue];
+
+        size_t bufBytes = %d * sizeof(float);
+        id<MTLBuffer> bA = [dev newBufferWithLength:bufBytes options:MTLResourceStorageModeShared];
+        id<MTLBuffer> bB = [dev newBufferWithLength:bufBytes options:MTLResourceStorageModeShared];
+
+        FILE* fi = fopen(argv[1], "rb");
+        if (!fi) return 4;
+        fread([bA contents], sizeof(float), %d, fi);
+        fclose(fi);
+        if (%d > 0) {
+            memcpy(((float*)[bB contents]) + %d, ((const float*)[bA contents]) + %d, (size_t)%d * sizeof(float));
+        }
+
+        NSUInteger nThreads = %d;
+        NSUInteger tgSize = pso.maxTotalThreadsPerThreadgroup;
+        if (tgSize > nThreads) tgSize = nThreads;
+        if (tgSize == 0) tgSize = 1;
+
+        // Warmup dispatch (reads bA without modifying bA; writes bB[0..stateFloats-1] without touching bB static tail!)
+        {
+            id<MTLCommandBuffer> cb = [q commandBuffer];
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            [enc setComputePipelineState:pso];
+            [enc setBuffer:bA offset:0 atIndex:0];
+            [enc setBuffer:bB offset:0 atIndex:1];
+            [enc dispatchThreads:MTLSizeMake(nThreads, 1, 1) threadsPerThreadgroup:MTLSizeMake(tgSize, 1, 1)];
+            [enc endEncoding];
+            [cb commit];
+            [cb waitUntilCompleted];
+        }
+
+        double t0 = CACurrentMediaTime();
+        double gpuTimeSec = 0.0;
+        const int kChunk = 64;
+        for (int base = 0; base < steps; base += kChunk) {
+            int end = base + kChunk;
+            if (end > steps) end = steps;
+            id<MTLCommandBuffer> cb = [q commandBuffer];
+            for (int t = base; t < end; t++) {
+                id<MTLBuffer> src = ((t & 1) == 0) ? bA : bB;
+                id<MTLBuffer> dst = ((t & 1) == 0) ? bB : bA;
+                id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+                [enc setComputePipelineState:pso];
+                [enc setBuffer:src offset:0 atIndex:0];
+                [enc setBuffer:dst offset:0 atIndex:1];
+                [enc dispatchThreads:MTLSizeMake(nThreads, 1, 1) threadsPerThreadgroup:MTLSizeMake(tgSize, 1, 1)];
+                [enc endEncoding];
+            }
+            [cb commit];
+            [cb waitUntilCompleted];
+            gpuTimeSec += (cb.GPUEndTime - cb.GPUStartTime);
+        }
+        double t1 = CACurrentMediaTime();
+        double wallMs = (t1 - t0) * 1000.0;
+        double gpuMs = gpuTimeSec * 1000.0;
+        if (gpuMs <= 0.0) gpuMs = wallMs;
+        double mlups = ((double)steps * %d) / (gpuMs * 1000.0);
+
+        printf("SIM_METAL_GPU (%%s): steps=%%d cells=%d gpu_ms=%%.3f wall_ms=%%.3f ms_per_step=%%.4f MLUPS=%%.2f\n",
+               [[dev name] UTF8String], steps, gpuMs, wallMs, steps > 0 ? gpuMs / steps : 0.0, mlups);
+
+        id<MTLBuffer> finalBuf = ((steps & 1) == 0) ? bA : bB;
+        FILE* fo = fopen(argv[2], "wb");
+        if (!fo) return 5;
+        fwrite([finalBuf contents], sizeof(float), %d, fo);
+        fclose(fo);
+        return 0;
+    }
+}
+`, escapedMSL, totalFloats, mKern.InFloats, staticFloats, stateFloats, stateFloats, staticFloats,
+			mKern.GridThreads, mKern.GridThreads, mKern.GridThreads, stateFloats)
+
+		mSimPath := filepath.Join(outDir, "sim_metal.m")
+		if err := os.WriteFile(mSimPath, []byte(mSimSrc), 0644); err != nil {
+			return nil, nil, err
+		}
+		msCmd := exec.Command(ClangBin, "-isysroot", MacOSSDK, "-x", "objective-c", "-fobjc-arc", "-O3",
+			"-framework", "Foundation", "-framework", "Metal", "-framework", "QuartzCore",
+			"-o", filepath.Join(outDir, "sim_metal"), mSimPath)
+		if out, err := msCmd.CombinedOutput(); err != nil {
+			return nil, nil, fmt.Errorf("compile sim_metal failed: %v\n%s", err, string(out))
+		}
 	}
 
 	return cKern, mKern, nil

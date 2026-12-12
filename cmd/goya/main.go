@@ -41,6 +41,8 @@ func main() {
 		err = cmdExpand(args)
 	case "compile":
 		err = cmdCompile(args)
+	case "grad":
+		err = cmdGrad(args)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n", cmd)
 		printUsage()
@@ -56,7 +58,7 @@ func printUsage() {
 	fmt.Println(`goya — Concatenative Unboxed-Tuple & Parallel-SOAC Compiler (C99 SIMD + Apple Metal MSL)
 
 Commands:
-  primitives   List the 32 base Goya primitives
+  primitives   List the 33 base Goya primitives
   check        Verify DAG, Metal compilability, and run tests (-backend vm|c)
   stats        Exact lexeme ledger, per-word ROI, and expansion ratio
   suggest      Mine contiguous spans & higher-order combinators + Re-Pair lookahead
@@ -65,7 +67,8 @@ Commands:
   prune        Inline and remove unprofitable words (NetSaved <= 0)
   repair       Run mechanical greedy AST Re-Pair to fixed point
   expand       Inline all dictionary words down to base primitives
-  compile      Compile an entrypoint to C99 (-O3) and Apple Metal (.metal + GPU runner)`)
+  compile      Compile an entrypoint to C99 (-O3) and Apple Metal (.metal + GPU runner)
+  grad         Source-to-source concatenative reverse-mode AD (.goya -> .goya VJP / fwd+bwd)`)
 }
 
 func loadCorpus(path string) (*goy.Corpus, error) {
@@ -397,6 +400,7 @@ func cmdCompile(args []string) error {
 	probsPath := fs.String("problems", "problems.json", "problems.json providing input tensor shape sample")
 	entry := fs.String("entry", "", "entrypoint ID (without @)")
 	testIdx := fs.Int("test", 1, "1-based test index to specialize shapes and dump input.bin from")
+	resizeN := fs.Int("resize-arrays", 0, "optional new primary grid length N (scales [N0]... -> [N]... without large JSON)")
 	outDir := fs.String("out", "/tmp/goya_build", "output directory for kernel.c, kernel.metal, bench_c, bench_metal")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -434,7 +438,17 @@ func cmdCompile(args []string) error {
 			return err
 		}
 	}
-	ck, mk, err := goya.BuildBenchmarkBinaries(c, sol.Body, inVals, *outDir)
+	var ck, mk *goya.CompiledKernel
+	if *resizeN > 0 && len(inVals) > 0 && inVals[0].Kind == goya.KindArray {
+		oldN := inVals[0].Shape.ArrayLen
+		inShapes := make([]goya.Shape, len(inVals))
+		for i, v := range inVals {
+			inShapes[i] = goya.ResizeArrayShapes(v.Shape, oldN, *resizeN)
+		}
+		ck, mk, err = goya.BuildBenchmarkBinariesFromShapes(c, sol.Body, inShapes, *outDir)
+	} else {
+		ck, mk, err = goya.BuildBenchmarkBinaries(c, sol.Body, inVals, *outDir)
+	}
 	if err != nil {
 		return err
 	}
@@ -445,5 +459,115 @@ func cmdCompile(args []string) error {
 		*outDir, strings.Count(ck.Source, "\n"), *outDir)
 	fmt.Printf("  Metal source: %s/kernel.metal (%d lines) -> %s/bench_metal\n",
 		*outDir, strings.Count(mk.Source, "\n"), *outDir)
+	if len(mk.InShapes) >= 1 && mk.OutShape.Equal(mk.InShapes[0]) {
+		fmt.Printf("  Ping-pong:    %s/sim_c & %s/sim_metal (GPU-resident multi-step MLUPS runner)\n", *outDir, *outDir)
+	}
+	return nil
+}
+
+func cmdGrad(args []string) error {
+	fs := flag.NewFlagSet("grad", flag.ContinueOnError)
+	corpusPath := fs.String("corpus", "kochin.goya", "path to .goya corpus")
+	target := fs.String("word", "", "dictionary word name or @entrypoint to differentiate")
+	inSpec := fs.String("in", "", "semicolon-separated input shapes, e.g. \"(f32,f32); f32\"")
+	activeSpec := fs.String("active", "", "optional comma-separated 1/0 activity mask matching -in")
+	outName := fs.String("name", "", "generated VJP word name (defaults to <word>_vjp)")
+	split := fs.Bool("split", false, "also emit <name>_fwd and <name>_bwd dictionary words")
+	keepPrimal := fs.Bool("keep-primal", false, "leave primal output below active gradients in VJP")
+	writeInPlace := fs.Bool("write", false, "append generated word(s) back into -corpus")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *target == "" || *inSpec == "" {
+		return fmt.Errorf("usage: goya grad -corpus <file.goya> -word <word|@entry> -in \"shape1; shape2\"")
+	}
+	c, err := loadCorpus(*corpusPath)
+	if err != nil {
+		return err
+	}
+	var seq []goy.Node
+	baseName := *target
+	if strings.HasPrefix(*target, "@") {
+		baseName = (*target)[1:]
+		sol, ok := c.SolutionMap()[baseName]
+		if !ok {
+			return fmt.Errorf("entrypoint %s not found", *target)
+		}
+		seq = sol.Body
+	} else {
+		w, ok := c.DictMap()[*target]
+		if !ok {
+			return fmt.Errorf("word %q not found", *target)
+		}
+		seq = w.Body
+	}
+
+	rawParts := strings.Split(*inSpec, ";")
+	var inShapes []goya.Shape
+	for _, p := range rawParts {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		sh, err := goya.ParseShapeSpec(p)
+		if err != nil {
+			return err
+		}
+		inShapes = append(inShapes, sh)
+	}
+	var actMask []bool
+	if *activeSpec != "" {
+		ap := strings.Split(*activeSpec, ",")
+		if len(ap) != len(inShapes) {
+			return fmt.Errorf("-active count %d != -in count %d", len(ap), len(inShapes))
+		}
+		for _, tok := range ap {
+			actMask = append(actMask, strings.TrimSpace(tok) == "1" || strings.TrimSpace(tok) == "true")
+		}
+	}
+
+	res, err := goya.DifferentiateSeq(c, seq, goya.GradOptions{
+		InShapes:   inShapes,
+		ActiveMask: actMask,
+		KeepPrimal: *keepPrimal,
+	})
+	if err != nil {
+		return err
+	}
+	vjpName := *outName
+	if vjpName == "" {
+		vjpName = baseName + "_vjp"
+	}
+
+	if *writeInPlace {
+		dm := c.DictMap()
+		upsert := func(nm string, body []goy.Node) {
+			if _, exists := dm[nm]; exists {
+				for i := range c.Dict {
+					if c.Dict[i].Name == nm {
+						c.Dict[i].Body = body
+					}
+				}
+			} else {
+				c.Dict = append(c.Dict, goy.WordDef{Name: nm, Body: body})
+			}
+		}
+		if *split {
+			upsert(baseName+"_fwd", res.FwdBody)
+			upsert(baseName+"_bwd", res.BwdBody)
+		}
+		upsert(vjpName, res.VJPBody)
+		if err := saveCorpus(*corpusPath, c); err != nil {
+			return err
+		}
+		fmt.Printf("Wrote : %s (%d lexemes, hasTape=%v) into %s\n",
+			vjpName, len(res.VJPBody)+3, res.HasTape, *corpusPath)
+		return nil
+	}
+
+	if *split {
+		fmt.Printf(": %s_fwd %s ;\n", baseName, goy.FormatSeq(res.FwdBody))
+		fmt.Printf(": %s_bwd %s ;\n", baseName, goy.FormatSeq(res.BwdBody))
+	}
+	fmt.Printf(": %s %s ;\n", vjpName, goy.FormatSeq(res.VJPBody))
 	return nil
 }

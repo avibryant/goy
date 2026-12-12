@@ -520,14 +520,44 @@ func MineCandidates(c *Corpus, minNetSaved int, limit int) []Candidate {
 		}
 	}
 
+	spanList := make([]*spanEntry, 0, len(spanMap))
 	for _, e := range spanMap {
 		if e.freq < 2 {
 			continue
 		}
-		// Upper bound check before simulating AST replacement:
 		maxPossible := e.freq*(e.lex-1) - (e.lex + 3)
 		if maxPossible < minNetSaved {
 			continue
+		}
+		spanList = append(spanList, e)
+	}
+	sort.Slice(spanList, func(i, j int) bool {
+		mi := spanList[i].freq*(spanList[i].lex-1) - (spanList[i].lex + 3)
+		mj := spanList[j].freq*(spanList[j].lex-1) - (spanList[j].lex + 3)
+		if mi != mj {
+			return mi > mj
+		}
+		return spanList[i].lex < spanList[j].lex
+	})
+
+	kthBestNet := func() int {
+		if limit <= 0 || len(candidates) < limit {
+			return minNetSaved
+		}
+		// Find the `limit`-th largest NetSaved among current candidates
+		nets := make([]int, len(candidates))
+		for i, cand := range candidates {
+			nets[i] = cand.NetSaved
+		}
+		sort.Sort(sort.Reverse(sort.IntSlice(nets)))
+		return nets[limit-1] + 1
+	}
+
+	cutoff := minNetSaved
+	for _, e := range spanList {
+		maxPossible := e.freq*(e.lex-1) - (e.lex + 3)
+		if maxPossible < cutoff {
+			break
 		}
 		sim, occ, sites := applySpanTransform(c, tempName, e.nodes)
 		if occ < 2 {
@@ -535,7 +565,7 @@ func MineCandidates(c *Corpus, minNetSaved int, limit int) []Candidate {
 		}
 		afterTotal := sim.TotalLexemes()
 		net := beforeTotal - afterTotal
-		if net < minNetSaved {
+		if net < cutoff {
 			continue
 		}
 		if err := sim.ValidateAndSortDAG(); err != nil {
@@ -555,6 +585,7 @@ func MineCandidates(c *Corpus, minNetSaved int, limit int) []Candidate {
 			NetSaved:    net,
 			spanNodes:   CloneNodes(e.nodes),
 		})
+		cutoff = kthBestNet()
 	}
 
 	// 2. 1-Quotation-Hole Combinators: A [Q] B -> [Q] comb  (: comb [ A ] dip B ;)
@@ -609,7 +640,7 @@ func MineCandidates(c *Corpus, minNetSaved int, limit int) []Candidate {
 		abLex := SeqLexemes(e.A) + SeqLexemes(e.B)
 		defCost := abLex + 6 // ':', name, '[', A..., ']', 'dip', B..., ';'
 		perSite := abLex - 1
-		if perSite <= 0 || e.freq*perSite-defCost < minNetSaved {
+		if perSite <= 0 || e.freq*perSite-defCost < cutoff {
 			continue
 		}
 		sim, occ, sites := applyHole1Transform(c, tempName, e.A, e.B)
@@ -618,7 +649,7 @@ func MineCandidates(c *Corpus, minNetSaved int, limit int) []Candidate {
 		}
 		afterTotal := sim.TotalLexemes()
 		net := beforeTotal - afterTotal
-		if net < minNetSaved {
+		if net < cutoff {
 			continue
 		}
 		if err := sim.ValidateAndSortDAG(); err != nil {
@@ -643,6 +674,7 @@ func MineCandidates(c *Corpus, minNetSaved int, limit int) []Candidate {
 			holeA:       CloneNodes(e.A),
 			holeB:       CloneNodes(e.B),
 		})
+		cutoff = kthBestNet()
 	}
 
 	// 3. 2-Quotation-Hole Combinators: [Q1] B [Q2] C -> [Q1] [Q2] comb (: comb [ B ] dip C ;)
@@ -700,7 +732,7 @@ func MineCandidates(c *Corpus, minNetSaved int, limit int) []Candidate {
 		bcLex := SeqLexemes(e.B) + SeqLexemes(e.C)
 		defCost := bcLex + 6
 		perSite := bcLex - 1
-		if perSite <= 0 || e.freq*perSite-defCost < minNetSaved {
+		if perSite <= 0 || e.freq*perSite-defCost < cutoff {
 			continue
 		}
 		sim, occ, sites := applyHole2Transform(c, tempName, e.B, e.C)
@@ -709,7 +741,7 @@ func MineCandidates(c *Corpus, minNetSaved int, limit int) []Candidate {
 		}
 		afterTotal := sim.TotalLexemes()
 		net := beforeTotal - afterTotal
-		if net < minNetSaved {
+		if net < cutoff {
 			continue
 		}
 		if err := sim.ValidateAndSortDAG(); err != nil {
@@ -734,6 +766,7 @@ func MineCandidates(c *Corpus, minNetSaved int, limit int) []Candidate {
 			holeB:       CloneNodes(e.B),
 			holeC:       CloneNodes(e.C),
 		})
+		cutoff = kthBestNet()
 	}
 
 	sort.Slice(candidates, func(i, j int) bool {
@@ -800,8 +833,11 @@ func GreedyRePair(c *Corpus, fromPrimitives bool, prefix string) (*Corpus, error
 		if err != nil {
 			return nil, err
 		}
-		curr, _ = PruneUnprofitable(curr, 0)
+		if (step+1)%32 == 0 {
+			curr, _ = PruneUnprofitable(curr, 0)
+		}
 	}
+	curr, _ = PruneUnprofitable(curr, 0)
 	// Cleanly renumber auto-generated words w1, w2, ... in topological order if fromPrimitives.
 	if fromPrimitives {
 		curr = renumberAutoWords(curr, prefix)

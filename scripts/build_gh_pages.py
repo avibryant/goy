@@ -13,6 +13,8 @@ import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KOCHIN_DIR = os.path.join(ROOT, "goya_kochin")
+AD_DIR = os.path.join(ROOT, "goya_ad")
+URANS_DIR = os.path.join(ROOT, "goya_urans")
 DOCS_DIR = os.path.join(ROOT, "docs")
 
 # ---------------------------------------------------------------------------
@@ -32,6 +34,20 @@ with open(os.path.join(KOCHIN_DIR, "generated_k3_kochin.metal")) as f:
     k3_metal_lines = f.read().splitlines()
 with open(os.path.join(KOCHIN_DIR, "generated_k5_kelvin.metal")) as f:
     k5_metal_lines = f.read().splitlines()
+
+with open(os.path.join(AD_DIR, "opt_results.json")) as f:
+    ad_opt = json.load(f)
+with open(os.path.join(AD_DIR, "kochin_ad.goya")) as f:
+    kochin_ad_src = f.read().strip()
+with open(os.path.join(AD_DIR, "generated_ad2_vertex_grad.metal")) as f:
+    ad2_metal_lines = f.read().splitlines()
+
+with open(os.path.join(URANS_DIR, "urans_sim_results.json")) as f:
+    urans_sim = json.load(f)
+with open(os.path.join(URANS_DIR, "urans.goya")) as f:
+    urans_goya_src = f.read().strip()
+with open(os.path.join(URANS_DIR, "generated_u4_urans.metal")) as f:
+    u4_metal_lines = f.read().splitlines()
 
 zeta_4096 = [round(v * 1000.0, 3) for v in b5[0]["tests"][0]["out"]]  # in millimeters!
 
@@ -61,7 +77,7 @@ GOYA_PRIMS = {
     "dup", "drop", "swap", "dip", "pair", "unpair", "i", "curry",
     "+", "-", "*", "/", "%", "sin", "cos", "exp", "sqrt",
     "=", "<", ">", "select", "not", "and", "or", "branch", "while",
-    "map", "zip", "reduce", "rotate", "slice", "at", "length",
+    "map", "zip", "reduce", "rotate", "shift3d", "slice", "at", "length",
     "cons", "uncons", "empty?", "filter", "fold",
 }
 
@@ -121,7 +137,56 @@ SWIFT_TYPES = {
     "Double", "Float", "Int", "Int32", "Bool", "Vec3", "Quad", "PanelMesh",
     "MorinoSolution", "MLXArray", "MLXFast", "Device", "DispatchQueue",
     "Foundation", "MetalKernelHolder", "PreparedKochinPanels", "KernelBackend",
+    "ADScalar", "Dual3", "DualD", "ADVec3", "ADQuad", "ADPanelMesh",
 }
+
+EX5_CHINE_AD = """// Chine: Sources/ChineKernels/KochinAD.swift (951 SLOC + 1,193 SLOC ADPrimitives)
+// Hand-duplicated generic forward-mode Dual3 (only 3 derivatives per pass -> 1,024 passes for 3,072 vertices!)
+@_specialize(exported: true, where T == Dual3)
+public func quadGauss3x3AD<T: ADScalar>(
+    _ vertices: [ADQuad<T>], panelIsMoving: [Bool]? = nil
+) -> (pts: [[ADVec3<T>]], weights: [[T]]) {
+    ...
+    for p in 0..<n {
+        let q = vertices[p]
+        var rawW = [T](repeating: .zero, count: 9)
+        var sumW = T.zero
+        for g in 0..<9 {
+            ptsOut[p][g] = n0Arr[g]*q.p0 + n1Arr[g]*q.p1 + n2Arr[g]*q.p2 + n3Arr[g]*q.p3
+            let dXi  = dxi0[g]*q.p0  + dxi1[g]*q.p1  + dxi2[g]*q.p2  + dxi3[g]*q.p3
+            let dEta = deta0[g]*q.p0 + deta1[g]*q.p1 + deta2[g]*q.p2 + deta3[g]*q.p3
+            let crSq = dXi.cross(dEta).normSq
+            let jac  = (crSq.primal > 1e-26) ? (crSq + 1e-32).sqrt() : T(1e-16)
+            rawW[g]  = jac * w2d[g]
+            sumW     = sumW + rawW[g]
+        }
+        let invSum = T.one / ((sumW.primal >= 1e-24) ? sumW : T(1e-24))
+        for g in 0..<9 { wOut[p][g] = rawW[g] * invSum }
+    }
+    return (ptsOut, wOut)
+}"""
+
+EX5_GOYA_AD = """# Zero hand-written derivatives! `./goya grad` differentiates .goya -> .goya via stack duality:
+#   (f g)† = g† f†,  dup† = +,  +† = dup,  drop† = 0,  swap† = swap,  pair† = unpair
+# Then `./goya repair` compresses 16,502 -> 2,972 lexemes (5.55x) & rediscovers AD rules:
+: mul_fwd_tape     pair dup unpair * swap ;                 # Saves (a, b) on unboxed register tape
+: mul_bwd_pair     unpair [ over * ] dip_swap muld ;        # Product rule: dy -> (b*dy, a*dy)
+: accum_adj        swapd + paird ;                          # Fan-out adjoint: dup† = +
+: select_fwd_tape  [ dupd ] dip select swap ;               # Saves branch mask on register tape
+: safe_sqrt_bwd    dup 1e-18 > dup [ swap 1.0 select / ] dip_swap 0.0 select dup drop dup ;
+: zip_unzip_bwd    zip dup q_fst map swap q_snd map ;       # Reverse-mode SOAC map unzipper
+: cross_det_fwd    q_snd dip snd unpair2 -rot mul_fwd_tape ;
+: quad_add_adj     unpair2 pair_v3_add_adj [ pair_v3_add_adj ] dip_pair ;
+
+# Pass 0 (256 GPU threads, 0.008 ms) + Pass 1 (1,024 mode threads, 1.04 ms)
+# + Pass 2 (256 panel threads streaming 1,024 modes in registers -> all 3,072 3D vertex partials in 9.05 ms!)
+@ad0_prep_panels      [ unpaird pair panel_prep ] curry_map ;
+@ad1_mode_adjoints    ... ; # 1,024 wave modes -> R_W + dR_W/d(B+, B-) via auto-synthesized havelock_mode_vjp
+@ad2_mesh_vertex_grad ... ; # 256 curved 3D panels -> 3,072 exact 3D vertex partials (10.10 ms total GPU!)"""
+
+EX5_METAL_AD2 = "\n".join(ad2_metal_lines[:68] + ["    // ... streams 1,024 modes in accbuf_168[41] registers + runs panel_prep_vjp -> 12 vertex partials ..."] + ad2_metal_lines[-20:])
+
+EX6_METAL_U4 = "\n".join(u4_metal_lines[:62] + ["    // ... 19 zero-copy shift3d D3Q19 pulls + Hermite RLBM collision + 3D Spalart-Allmaras PDE ..."] + u4_metal_lines[-24:])
 
 METAL_KW = {
     "kernel", "void", "device", "const", "uint", "int", "float", "bool",
@@ -944,24 +1009,24 @@ HTML_PAGE = f"""<!DOCTYPE html>
     </p>
     <div class="stat-grid">
       <div class="stat-card">
-        <div class="val emerald">6.26&times;</div>
-        <div class="lbl">Smaller Source Code</div>
-        <div class="sub">1,011 Goya lexemes (51 SLOC) vs. 6,332 Swift+MSL tokens (769 SLOC) in Chine</div>
-      </div>
-      <div class="stat-card">
-        <div class="val">3.08&times;</div>
-        <div class="lbl">Faster GPU Kochin Spectrum</div>
-        <div class="sub">1.18 ms fused Metal kernel vs. 3.64 ms Chine MLX-Metal Hybrid (8.2&times; vs. 8-core CPU)</div>
+        <div class="val emerald">6.26&times;&ndash;8.1&times;</div>
+        <div class="lbl">Smaller Concatenative Source</div>
+        <div class="sub">51 SLOC Kochin (1,011 lexemes), 156 SLOC Auto-Adjoint, 64 SLOC 3D URANS (7.3&times; MDL)</div>
       </div>
       <div class="stat-card">
         <div class="val">25.2&times;</div>
-        <div class="lbl">Faster 2D Kelvin Ship Wake</div>
-        <div class="sub">0.61 ms on Apple M1 GPU (6.89B wave phasors/s) vs. 15.31 ms Chine 8-core GCD</div>
+        <div class="lbl">Faster GPU Wave &amp; Wake</div>
+        <div class="sub">0.61 ms Kelvin wake (6.89B phasors/s) &amp; 3.08&times; faster Kochin vs. Chine MLX-Metal</div>
       </div>
       <div class="stat-card">
-        <div class="val amber">3.5&times;10<sup>&minus;7</sup></div>
-        <div class="lbl">Wave-Resistance Parity</div>
-        <div class="sub">R<sub>W</sub> = 40.192662 N (Goya Metal f32) vs. 40.192648 N (Chine 64-bit oracle)</div>
+        <div class="val emerald">763&times;&ndash;1,512&times;</div>
+        <div class="lbl">Faster 3D Reverse-Mode AD</div>
+        <div class="sub">All 3,072 3D vertex partials in 10.10 ms GPU vs. Chine Dual3 (0 hand-written AD lines, &minus;28.4% R<sub>W</sub>)</div>
+      </div>
+      <div class="stat-card">
+        <div class="val amber">321.7 MLUPS</div>
+        <div class="lbl">3D Re=10<sup>6</sup> LBM-SA URANS</div>
+        <div class="sub">221,184 3D cells (4.42M DOFs/step) in 0.69 ms/step on M1 GPU (79.2% of DRAM roofline!)</div>
       </div>
     </div>
   </div>
@@ -972,9 +1037,11 @@ HTML_PAGE = f"""<!DOCTYPE html>
     <a href="#wake-viz">Live GPU Kelvin Wake</a>
     <a href="#journey">From Goy to Goya</a>
     <a href="#benchmarks">Chine vs. Goya Benchmarks</a>
-    <a href="#compression">MDL Compression Trajectory</a>
-    <a href="#code-examples">Side-by-Side Source Code</a>
-    <a href="#full-source">Complete 51-Line Engine</a>
+    <a href="#compression">MDL Compression</a>
+    <a href="#code-examples">Source Comparisons</a>
+    <a href="#full-source">51-Line Kochin</a>
+    <a href="#adjoint-opt">Reverse-Mode AD &amp; Hull Opt</a>
+    <a href="#urans-3d">3D GPU URANS (321.7 MLUPS)</a>
   </div>
 </nav>
 
@@ -1462,6 +1529,283 @@ HTML_PAGE = f"""<!DOCTYPE html>
     </div>
   </section>
 
+  <!-- ===================================================================== -->
+  <!-- SECTION 7: REVERSE-MODE DIFFERENTIABLE GOYA & 3D HULL OPTIMIZATION    -->
+  <!-- ===================================================================== -->
+  <section id="adjoint-opt">
+    <h2>7. Reverse-Mode Differentiable Goya (<code class="inline">./goya grad</code>) &amp; 3D Wave-Cancellation Hull Optimization</h2>
+    <p>
+      Because concatenative programs have no named variables or mutable aliasing, <strong>Reverse-Mode Automatic Differentiation
+      is an algebraic involution on the language itself</strong>: composition reverses <code class="inline">(f g)&dagger; = g&dagger; f&dagger;</code>,
+      fan-out becomes addition <code class="inline">dup&dagger; = +</code>, addition becomes fan-out <code class="inline">+&dagger; = dup</code>,
+      discarding becomes zero <code class="inline">drop&dagger; = 0</code>, <code class="inline">swap&dagger; = swap</code>,
+      <code class="inline">pair&dagger; = unpair</code>, <code class="inline">([Q] dip)&dagger; = [Q&dagger;] dip</code>, and
+      <code class="inline">shift3d(d)&dagger; = shift3d(&minus;d)</code>. We built <code class="inline">./goya grad</code>
+      (<code class="inline">pkg/goya/grad.go</code>), which defunctionalizes higher-order quotations and differentiates
+      <code class="inline">.goya</code> programs <em>into pure <code class="inline">.goya</code> programs</em> with unboxed
+      register-tuple tapes (<code class="inline">SROA</code>)&mdash;<strong>zero lines of hand-written derivative code</strong>.
+    </p>
+    <div class="callout emerald">
+      <strong>Emergent Discovery &mdash; MDL Compression Rediscovers the Rules of Calculus:</strong>
+      Differentiating the full 3D curved-quad Gauss&ndash;Legendre quadrature, diagonal cross-product normal/area source/doublet
+      projection, 1,024-mode Kochin spectrum, and Havelock wave-drag integral expands to <strong>16,502 primitive lexemes</strong>.
+      Running <code class="inline">./goya repair</code> compresses the combined primal + reverse-mode adjoint engine <strong>5.55&times;
+      down to 2,972 lexemes</strong> (156 lines, 0 unprofitable words) and <em>spontaneously extracts</em> the product rule
+      (<code class="inline">mul_fwd_tape</code> / <code class="inline">mul_bwd_pair</code>), branch-mask routing
+      (<code class="inline">select_fwd_tape</code>), reverse SOAC unzipping (<code class="inline">zip_unzip_bwd</code>),
+      and the self-adjoint 2D Walsh&ndash;Hadamard bilinear butterfly!
+    </div>
+
+    <div class="card" style="margin-bottom:1.25rem; overflow-x:auto;">
+      <div class="viz-title" style="margin-bottom:0.65rem;">Head-to-Head 3D Mesh Gradient Benchmark: <code class="inline">Chine</code> Forward-Mode <code class="inline">Dual3</code> vs. <code class="inline">Goya</code> Reverse-Mode Metal GPU (256 Curved Panels = 3,072 3D Vertex Coordinates, ~1,024 Modes)</div>
+      <table class="bench-table">
+        <thead>
+          <tr>
+            <th>Gradient Workload / Metric</th>
+            <th>Chine <code class="inline">KochinAD.swift</code> (<code class="inline">Dual3</code>)</th>
+            <th>Goya <code class="inline">kochin_ad.goya</code> (Reverse AD)</th>
+            <th>Speedup / Advantage</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Hand-Written AD Source Code</strong></td>
+            <td>2,144 SLOC (<code class="inline">KochinAD</code> + <code class="inline">ADPrimitives</code>)</td>
+            <td><strong>0 SLOC</strong> (<code class="inline">./goya grad</code> auto-synthesized)</td>
+            <td><span class="badge-win">Zero manual AD</span></td>
+          </tr>
+          <tr>
+            <td><strong>Combined Primal + AD Source</strong></td>
+            <td>2,913 SLOC (~24,000 tokens)</td>
+            <td><strong>156 lines (2,972 lexemes)</strong></td>
+            <td><span class="badge-win">~8.1&times; smaller</span></td>
+          </tr>
+          <tr>
+            <td><strong>3 Global Shape DOFs</strong> (1 <code class="inline">Dual3</code> pass, 8-core GCD)</td>
+            <td>14.919 ms (1-core: 62.70 ms)</td>
+            <td><strong>10.104 ms</strong> (returns all 3,072 DOFs!)</td>
+            <td><span class="badge-win">1.48&times; faster</span></td>
+          </tr>
+          <tr>
+            <td><strong>66 Global Hull+Foil Shape DOFs</strong> (22 <code class="inline">Dual3</code> passes, 8c)</td>
+            <td>328.227 ms (1-core: 1,379.4 ms)</td>
+            <td><strong>10.104 ms</strong> (Apple M1 Metal GPU)</td>
+            <td><span class="badge-win">32.5&times; faster</span></td>
+          </tr>
+          <tr>
+            <td><strong>All 3,072 3D Vertex Partials</strong> (8-core sparse <code class="inline">panelIsMoving</code>)</td>
+            <td>7,712.9 ms (1,024 <code class="inline">Dual3</code> passes)</td>
+            <td><strong>10.104 ms</strong> (1-core C99: 105.29 ms)</td>
+            <td><span class="badge-win">763&times; faster GPU</span></td>
+          </tr>
+          <tr>
+            <td><strong>All 3,072 3D Vertex Partials</strong> (8-core dense tangent basis)</td>
+            <td>15,277.5 ms (1,024 <code class="inline">Dual3</code> passes)</td>
+            <td><strong>10.104 ms</strong> (max FD64 err: 2.55&times;10<sup>&minus;7</sup>)</td>
+            <td><span class="badge-win">1,512&times; faster GPU</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="viz-grid">
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">Wave-Cancellation Kelvin Wake Comparison &mdash; Baseline (40.19 N) vs. Optimized (28.80 N)</div>
+          <div class="viz-controls">
+            <select id="ad-wake-mode" style="font-size:0.8rem; padding:0.2rem 0.45rem; border-radius:6px; border:1px solid #cbd5e1;">
+              <option value="opt" selected>Optimized Craft Wake (28.80 N, &minus;28.35%)</option>
+              <option value="init">Baseline Craft Wake (40.19 N)</option>
+              <option value="diff">Wave Cancellation &Delta;&zeta; = &zeta;_opt &minus; &zeta;_base</option>
+            </select>
+          </div>
+        </div>
+        <canvas id="ad-wake-canvas" class="physics-canvas" width="680" height="360"></canvas>
+        <div class="viz-footer">
+          <span>Cyan dashed: baseline WL &middot; Emerald solid: wave-cancelled WL</span>
+          <span id="ad-wake-readout">Hover wake to compare &zeta;_base vs. &zeta;_opt</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">Constant-Volume Adjoint L-BFGS (&nabla; &equiv; 1.777506 m&sup3;) &amp; Hull Beam y(x)</div>
+          <div class="viz-controls">
+            <span><strong>&minus;28.35% R<sub>W</sub></strong> &middot; |&Delta;&nabla;| = 6.7&times;10<sup>&minus;16</sup> m&sup3;</span>
+          </div>
+        </div>
+        <canvas id="ad-opt-canvas" class="physics-canvas" width="500" height="360"></canvas>
+        <div class="viz-footer">
+          <span>Top: R<sub>W</sub> L-BFGS descent (40 shape modes)</span>
+          <span>Bottom: Waterline &amp; bow-cheek beam y(x)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-bar" data-tab-group="ad" style="margin-top:1.25rem;">
+      <button class="tab-btn active" onclick="switchTab('ad', 'compare', this)">Chine Forward Dual3 vs. Goya Auto-Adjoint</button>
+      <button class="tab-btn" onclick="switchTab('ad', 'metal', this)">Compiled GPU Adjoint: generated_ad2_vertex_grad.metal (976 lines)</button>
+      <button class="tab-btn" onclick="switchTab('ad', 'full', this)">Full 156-Line kochin_ad.goya (2,972 Lexemes)</button>
+    </div>
+
+    <div class="tab-panel active" data-tab-panel="ad:compare">
+      <div class="code-compare">
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Chine &middot; Hand-Written Generic Forward AD (KochinAD.swift)</span>
+            <span class="meta-tag amber">2,144 AD SLOC &middot; 7.71s&ndash;15.28s for 3,072 partials</span>
+          </div>
+          <pre class="code-body">{hl_c_like(EX5_CHINE_AD, SWIFT_KW, SWIFT_TYPES)}</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-head">
+            <span class="lang-tag">Goya &middot; Source-to-Source Reverse AD (./goya grad + Re-Pair)</span>
+            <span class="meta-tag emerald">0 manual AD lines &middot; 10.10 ms GPU for all 3,072 partials</span>
+          </div>
+          <pre class="code-body">{hl_goya(EX5_GOYA_AD)}</pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="ad:metal">
+      <div class="code-pane" style="margin-bottom:1.5rem;">
+        <div class="code-head">
+          <span class="lang-tag">Goya Compiler Output &middot; goya_ad/generated_ad2_vertex_grad.metal (Excerpt)</span>
+          <span class="meta-tag">256 GPU threads &middot; Zero global atomics &middot; Register-resident 41-float cotangent accumulator</span>
+        </div>
+        <pre class="code-body">{hl_c_like(EX5_METAL_AD2, METAL_KW, METAL_FN)}</pre>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="ad:full">
+      <div class="code-pane" style="margin-bottom:1.5rem;">
+        <div class="code-head">
+          <span class="lang-tag">goya_ad/kochin_ad.goya &mdash; Complete Primal + Auto-Differentiated Adjoint Corpus (152 Words)</span>
+          <span class="meta-tag emerald">2,972 lexemes (5.55&times; compressed from 16,502 primitives)</span>
+        </div>
+        <pre class="code-body" style="max-height:440px; overflow-y:auto;">{hl_goya(kochin_ad_src)}</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 8: 3D GPU LBM D3Q19 + SPALART-ALLMARAS URANS (Re = 10^6)      -->
+  <!-- ===================================================================== -->
+  <section id="urans-3d">
+    <h2>8. 3D GPU Lattice&ndash;Boltzmann D3Q19 + Spalart&ndash;Allmaras Unsteady RANS (<em>Re</em> = 10<sup>6</sup>, 321.7 MLUPS in 64 Lines)</h2>
+    <p>
+      To push Goya from potential-flow boundary integrals into full <strong>3D viscous turbulent CFD</strong>, we added one
+      33rd primitive&mdash;<code class="inline">shift3d</code> (a zero-copy 3D cyclic pull-array view with lazy single-component
+      immutable buffer loads)&mdash;plus a GPU-resident <code class="inline">MTLBuffer</code> ping-pong time-stepper
+      (<code class="inline">sim_metal</code>), and wrote a complete <strong>3D Regularized D3Q19 Lattice&ndash;Boltzmann +
+      Spalart&ndash;Allmaras One-Equation Eddy-Viscosity Unsteady RANS</strong> solver (<code class="inline">goya_urans/urans.goya</code>).
+    </p>
+    <p>
+      By grouping opposite D3Q19 lattice velocities into pairs <code class="inline">(f_plus, f_minus)</code> inside a nested
+      register tuple <code class="inline">(f0, (Axis6, Edge12))</code>, <strong>3D kinetic streaming, solid-wall no-slip bounce-back,
+      2nd-order Hermite ghost-mode regularization (<code class="inline">&Pi;<sup>neq</sup></code>), and 3D 6-neighbor Spalart&ndash;Allmaras
+      upwind/diffusion PDE stencils all share the exact same 3-tuple combinator vocabulary</strong>
+      (<code class="inline">tuple3_map</code>, <code class="inline">tuple3_zip</code>, <code class="inline">split_mass_mom3</code>,
+      <code class="inline">seq_dip2</code>). The entire 5-milestone 3D turbulent CFD solver compresses <strong>7.30&times;</strong>
+      into <strong>64 SLOC / 1,430 lexemes</strong> (expanding <strong>20.86&times;</strong> on <code class="inline">@u4_d3q19_sa_urans_step</code>)
+      and sustains <strong>321.71 MLUPS</strong> (<strong>54.05 GB/s = 79.2% of the Apple M1&rsquo;s theoretical DRAM bandwidth roofline</strong>)
+      across a <strong>96 &times; 48 &times; 48 = 221,184-cell</strong> (4.42M DOFs/step) 3D pitched NACA-4415 cambered hydrofoil
+      (&alpha; = 14&deg;) + vertical surface-piercing NACA-0012 T-strut at <strong><em>Re</em> = 1.0 &times; 10<sup>6</sup></strong>!
+    </p>
+
+    <div class="card" style="margin-bottom:1.25rem; overflow-x:auto;">
+      <div class="viz-title" style="margin-bottom:0.65rem;">Apple M1 3D D3Q19 + Spalart&ndash;Allmaras URANS Throughput &amp; Conservation (96&times;48&times;48 = 221,184 Cells, 4,423,680 DOFs/Step, <em>Re</em> = 10<sup>6</sup>)</div>
+      <table class="bench-table">
+        <thead>
+          <tr>
+            <th>Backend / Verification Metric</th>
+            <th>Latency / Step</th>
+            <th>Throughput (MLUPS)</th>
+            <th>Sustained DRAM BW / Accuracy</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Goya Single-Core C99 (<code class="inline">clang -O3 -ffast-math</code>)</strong></td>
+            <td>11.4254 ms</td>
+            <td>19.36 MLUPS</td>
+            <td>3.25 GB/s (1.00&times; baseline)</td>
+          </tr>
+          <tr>
+            <td><strong>Goya Apple M1 Metal GPU (<code class="inline">sim_metal</code>, 1,800 steps in 1.24 s)</strong></td>
+            <td><strong>0.6875 ms</strong></td>
+            <td><strong>321.71 MLUPS</strong></td>
+            <td><span class="badge-win">54.05 GB/s (79.2% M1 roofline &middot; 16.62&times; CPU)</span></td>
+          </tr>
+          <tr>
+            <td><strong>25-Step C99 vs. Metal GPU Trajectory Parity (4.42M floats)</strong></td>
+            <td colspan="2">Max |f<sub>C99</sub> &minus; f<sub>Metal</sub>| = <strong>4.172 &times; 10<sup>&minus;7</sup></strong></td>
+            <td><span class="badge-win">Mass drift &lt; 0.030% &middot; Peak &nu;<sub>t</sub>/&nu;<sub>0</sub> = 7,993&times;</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="viz-grid">
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">Mid-Semispan Plane (x&ndash;z, y=17) &mdash; Stalled &alpha;=14&deg; NACA-4415 Hydrofoil at t=1,800</div>
+          <div class="viz-controls">
+            <select id="urans-field-mode" style="font-size:0.8rem; padding:0.2rem 0.45rem; border-radius:6px; border:1px solid #cbd5e1;">
+              <option value="speed" selected>Velocity Magnitude |u| / U&infin;</option>
+              <option value="eddy">SA Turbulent Eddy Viscosity log10(1 + &nu;_t / &nu;_0)</option>
+              <option value="vort">Vorticity &omega; &middot; (C / U&infin;)</option>
+            </select>
+          </div>
+        </div>
+        <canvas id="urans-mid-canvas" class="physics-canvas" width="680" height="360"></canvas>
+        <div class="viz-footer">
+          <span>Suction-side acceleration, separated shear layer &amp; turbulent wake</span>
+          <span id="urans-mid-readout">Hover x&ndash;z slice to inspect flow</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">Downstream Cross-Wake Plane (y&ndash;z, x=50) &mdash; Twin Wingtip Vortices + T-Strut</div>
+          <div class="viz-controls">
+            <span>0.5C aft of TE &middot; 3D Tip Rollup</span>
+          </div>
+        </div>
+        <canvas id="urans-wake-canvas" class="physics-canvas" width="500" height="360"></canvas>
+        <div class="viz-footer">
+          <span>Dashed outline: projected foil + vertical T-strut</span>
+          <span id="urans-wake-readout">Hover y&ndash;z wake plane</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-bar" data-tab-group="urans" style="margin-top:1.25rem;">
+      <button class="tab-btn active" onclick="switchTab('urans', 'goya', this)">Complete 64-Line urans.goya Solver (1,430 Lexemes, 7.3&times; MDL)</button>
+      <button class="tab-btn" onclick="switchTab('urans', 'metal', this)">Compiled GPU Shader: generated_u4_urans.metal (792 Lines, Zero Spills)</button>
+    </div>
+
+    <div class="tab-panel active" data-tab-panel="urans:goya">
+      <div class="code-pane">
+        <div class="code-head">
+          <span class="lang-tag">goya_urans/urans.goya &mdash; Complete 3D D3Q19 Regularized LBM + Spalart&ndash;Allmaras URANS Corpus (58 Words + 5 Entrypoints)</span>
+          <span class="meta-tag emerald">1,430 lexemes (expanded: 10,443 &middot; @u4 expands 20.86&times;)</span>
+        </div>
+        <pre class="code-body">{hl_goya(urans_goya_src)}</pre>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="urans:metal">
+      <div class="code-pane">
+        <div class="code-head">
+          <span class="lang-tag">Goya Compiler Output &middot; goya_urans/generated_u4_urans.metal (Excerpt)</span>
+          <span class="meta-tag">221,184 GPU threads &middot; Single-component immutable shift3d loads &middot; 321.71 MLUPS</span>
+        </div>
+        <pre class="code-body">{hl_c_like(EX6_METAL_U4, METAL_KW, METAL_FN)}</pre>
+      </div>
+    </div>
+  </section>
+
 </main>
 
 <footer>
@@ -1756,6 +2100,375 @@ wakeCanvas.addEventListener('mousemove', e => {{
 
 renderWakeCanvas();
 renderSpectrumCanvas();
+
+// =========================================================================
+// Section 7: Reverse-Mode AD & 3D Wave-Cancellation Hull Optimization Plots
+// =========================================================================
+const AD_OPT = {json.dumps(ad_opt, separators=(",", ":"))};
+
+function sampleADWakeMM(grid2d, xs, ys, x, absY) {{
+  const nx = xs.length, ny = ys.length;
+  const x0 = xs[0], x1 = xs[nx - 1], yMax = ys[ny - 1];
+  const fx = Math.max(0, Math.min(nx - 1.0001, ((x - x0) / (x1 - x0)) * (nx - 1)));
+  const fy = Math.max(0, Math.min(ny - 1.0001, (absY / yMax) * (ny - 1)));
+  const ix = Math.floor(fx), iy = Math.floor(fy);
+  const tx = fx - ix, ty = fy - iy;
+  const v00 = grid2d[ix][iy] * 1000.0;
+  const v10 = grid2d[ix + 1][iy] * 1000.0;
+  const v01 = grid2d[ix][iy + 1] * 1000.0;
+  const v11 = grid2d[ix + 1][iy + 1] * 1000.0;
+  return (1 - tx) * ((1 - ty) * v00 + ty * v01) + tx * ((1 - ty) * v10 + ty * v11);
+}}
+
+function renderADWakeCanvas() {{
+  const canvas = document.getElementById('ad-wake-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const padL = 46, padR = 16, padT = 16, padB = 32;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const mode = document.getElementById('ad-wake-mode').value;
+  const xs = AD_OPT.wake_initial.xs, ys = AD_OPT.wake_initial.ys;
+  const x0 = xs[0], x1 = xs[xs.length - 1], yMax = ys[ys.length - 1];
+
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(0, 0, W, H);
+  const img = ctx.createImageData(pw, ph);
+  const data = img.data;
+  for (let py = 0; py < ph; py++) {{
+    const yPhys = yMax * (1 - 2 * (py / (ph - 1)));
+    const absY = Math.abs(yPhys);
+    for (let px = 0; px < pw; px++) {{
+      const xPhys = x0 + (x1 - x0) * (px / (pw - 1));
+      const zInit = sampleADWakeMM(AD_OPT.wake_initial.zeta, xs, ys, xPhys, absY);
+      const zOpt  = sampleADWakeMM(AD_OPT.wake_optimized.zeta, xs, ys, xPhys, absY);
+      const val = (mode === 'init') ? zInit : ((mode === 'opt') ? zOpt : (zOpt - zInit) * 1.8);
+      const rgb = wakeColorRGB(val);
+      const off = (py * pw + px) * 4;
+      data[off] = rgb[0]; data[off + 1] = rgb[1]; data[off + 2] = rgb[2]; data[off + 3] = 255;
+    }}
+  }}
+  ctx.putImageData(img, padL, padT);
+
+  const xToPx = x => padL + ((x - x0) / (x1 - x0)) * pw;
+  const yToPy = y => padT + ((yMax - y) / (2 * yMax)) * ph;
+
+  // Overlay baseline waterline (cyan dashed) vs optimized waterline (emerald solid)
+  const hx = AD_OPT.hull_curves.x;
+  const wl0 = AD_OPT.hull_curves.waterline_y_init;
+  const wl1 = AD_OPT.hull_curves.waterline_y_opt;
+
+  function drawHullWL(wlArr, stroke, dash, fill) {{
+    ctx.save();
+    if (dash) ctx.setLineDash(dash);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let i = 0; i < hx.length; i++) {{
+      const px = xToPx(hx[i]), py = yToPy(wlArr[i]);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }}
+    for (let i = hx.length - 1; i >= 0; i--) {{
+      ctx.lineTo(xToPx(hx[i]), yToPy(-wlArr[i]));
+    }}
+    ctx.closePath();
+    if (fill) {{ ctx.fillStyle = fill; ctx.fill(); }}
+    ctx.stroke();
+    ctx.restore();
+  }}
+  drawHullWL(wl1, '#10b981', null, 'rgba(15, 23, 42, 0.80)');
+  drawHullWL(wl0, '#38bdf8', [4, 3], null);
+
+  ctx.strokeStyle = '#475569';
+  ctx.strokeRect(padL, padT, pw, ph);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '11px "JetBrains Mono", Menlo, monospace';
+  ctx.textAlign = 'center';
+  for (let x = 0; x <= 20; x += 4) ctx.fillText(x + 'm', xToPx(x), H - 10);
+  ctx.textAlign = 'right';
+  [-8, -4, 0, 4, 8].forEach(y => ctx.fillText((y > 0 ? '+' : '') + y + 'm', padL - 6, yToPy(y) + 4));
+}}
+
+function renderADOptCanvas() {{
+  const canvas = document.getElementById('ad-opt-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(0, 0, W, H);
+
+  // Top subplot: R_W optimization convergence
+  const padL = 52, padR = 16;
+  const tTop = 18, hTop = 135;
+  const pw = W - padL - padR;
+  const hist = AD_OPT.history;
+  const maxIt = hist[hist.length - 1].iter;
+  const rwMin = 25.0, rwMax = 42.0;
+
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  for (let g = 0; g <= 3; g++) {{
+    const py = tTop + (g / 3) * hTop;
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(padL + pw, py); ctx.stroke();
+  }}
+  ctx.beginPath();
+  hist.forEach((pt, idx) => {{
+    const px = padL + (pt.iter / Math.max(1, maxIt)) * pw;
+    const py = tTop + hTop - ((pt.r_wave - rwMin) / (rwMax - rwMin)) * hTop;
+    if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }});
+  ctx.strokeStyle = '#34d399';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  hist.forEach(pt => {{
+    const px = padL + (pt.iter / Math.max(1, maxIt)) * pw;
+    const py = tTop + hTop - ((pt.r_wave - rwMin) / (rwMax - rwMin)) * hTop;
+    ctx.fillStyle = '#6ee7b7';
+    ctx.beginPath(); ctx.arc(px, py, 3.0, 0, 2 * Math.PI); ctx.fill();
+  }});
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(padL, tTop, pw, hTop);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '10.5px "JetBrains Mono", Menlo, monospace';
+  ctx.textAlign = 'right';
+  [40, 34, 28].forEach(v => {{
+    const py = tTop + hTop - ((v - rwMin) / (rwMax - rwMin)) * hTop;
+    ctx.fillText(v + ' N', padL - 6, py + 3);
+  }});
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText('R_W: 40.19 N → 28.80 N (-28.35%, exact V_half = 1.7775 m³)', padL + 8, tTop + 15);
+
+  // Bottom subplot: Baseline vs Optimized Waterline & Submerged Cheek Half-Beam y(x)
+  const tBot = 186, hBot = 142;
+  const hx = AD_OPT.hull_curves.x;
+  const wl0 = AD_OPT.hull_curves.waterline_y_init;
+  const wl1 = AD_OPT.hull_curves.waterline_y_opt;
+  const ch0 = AD_OPT.hull_curves.submerged_cheek_y_init;
+  const ch1 = AD_OPT.hull_curves.submerged_cheek_y_opt;
+  const yMaxB = 1.22;
+
+  for (let g = 0; g <= 3; g++) {{
+    const py = tBot + (g / 3) * hBot;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(padL + pw, py); ctx.stroke();
+  }}
+  function plotBeam(arr, color, dash) {{
+    ctx.save();
+    if (dash) ctx.setLineDash(dash);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    for (let i = 0; i < hx.length; i++) {{
+      const px = padL + (hx[i] / 8.0) * pw;
+      const py = tBot + hBot - (arr[i] / yMaxB) * hBot;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }}
+    ctx.stroke();
+    ctx.restore();
+  }}
+  plotBeam(wl0, '#38bdf8', [5, 4]);
+  plotBeam(wl1, '#34d399', null);
+  plotBeam(ch0, '#94a3b8', [3, 3]);
+  plotBeam(ch1, '#fbbf24', null);
+
+  ctx.strokeStyle = '#475569';
+  ctx.strokeRect(padL, tBot, pw, hBot);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.textAlign = 'right';
+  [1.0, 0.5, 0.0].forEach(v => {{
+    const py = tBot + hBot - (v / yMaxB) * hBot;
+    ctx.fillText(v.toFixed(1) + 'm', padL - 6, py + 3);
+  }});
+  ctx.textAlign = 'center';
+  [0, 2, 4, 6, 8].forEach(x => ctx.fillText('x=' + x + 'm', padL + (x / 8.0) * pw, H - 10));
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText('WL y(x): base (cyan) vs opt (green) · Bilge: opt (amber)', padL + 8, tBot + 15);
+}}
+
+document.getElementById('ad-wake-mode').addEventListener('change', renderADWakeCanvas);
+const adWakeCanvas = document.getElementById('ad-wake-canvas');
+adWakeCanvas.addEventListener('mousemove', e => {{
+  const rect = adWakeCanvas.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (adWakeCanvas.width / rect.width);
+  const cy = (e.clientY - rect.top) * (adWakeCanvas.height / rect.height);
+  const padL = 46, padR = 16, padT = 16, padB = 32;
+  const pw = adWakeCanvas.width - padL - padR, ph = adWakeCanvas.height - padT - padB;
+  if (cx < padL || cx > padL + pw || cy < padT || cy > padT + ph) return;
+  const xs = AD_OPT.wake_initial.xs, ys = AD_OPT.wake_initial.ys;
+  const x = xs[0] + ((cx - padL) / pw) * (xs[xs.length - 1] - xs[0]);
+  const y = ys[ys.length - 1] * (1 - 2 * ((cy - padT) / ph));
+  const z0 = sampleADWakeMM(AD_OPT.wake_initial.zeta, xs, ys, x, Math.abs(y));
+  const z1 = sampleADWakeMM(AD_OPT.wake_optimized.zeta, xs, ys, x, Math.abs(y));
+  document.getElementById('ad-wake-readout').textContent =
+    'x=' + x.toFixed(1) + 'm, y=' + y.toFixed(1) + 'm → ζ_base=' + z0.toFixed(1) + 'mm, ζ_opt=' + z1.toFixed(1) + 'mm';
+}});
+renderADWakeCanvas();
+renderADOptCanvas();
+
+// =========================================================================
+// Section 8: 3D GPU LBM D3Q19 + Spalart-Allmaras URANS Interactive Slices
+// =========================================================================
+const URANS = {json.dumps(urans_sim, separators=(",", ":"))};
+
+function viridisLikeRGB(t) {{
+  const c = Math.max(0, Math.min(1, t));
+  if (c < 0.33) {{
+    const u = c / 0.33;
+    return [Math.round(15 + u * (30 - 15)), Math.round(23 + u * (115 - 23)), Math.round(52 + u * (165 - 52))];
+  }} else if (c < 0.66) {{
+    const u = (c - 0.33) / 0.33;
+    return [Math.round(30 + u * (52 - 30)), Math.round(115 + u * (205 - 115)), Math.round(165 + u * (135 - 165))];
+  }} else {{
+    const u = (c - 0.66) / 0.34;
+    return [Math.round(52 + u * (251 - 52)), Math.round(205 + u * (191 - 205)), Math.round(135 + u * (36 - 135))];
+  }}
+}}
+
+function vortColorRGB(v, vmax) {{
+  const t = Math.max(-1, Math.min(1, v / vmax));
+  if (t < 0) {{
+    const u = -t;
+    return [Math.round(241 * (1 - u) + 14 * u), Math.round(245 * (1 - u) + 116 * u), Math.round(249 * (1 - u) + 214 * u)];
+  }} else {{
+    const u = t;
+    return [Math.round(241 * (1 - u) + 220 * u), Math.round(245 * (1 - u) + 38 * u), Math.round(249 * (1 - u) + 38 * u)];
+  }}
+}}
+
+function bilerpGrid(grid, n1, n2, f1, f2) {{
+  const c1 = Math.max(0, Math.min(n1 - 1.0001, f1));
+  const c2 = Math.max(0, Math.min(n2 - 1.0001, f2));
+  const i1 = Math.floor(c1), i2 = Math.floor(c2);
+  const t1 = c1 - i1, t2 = c2 - i2;
+  return (1 - t1) * ((1 - t2) * grid[i1][i2] + t2 * grid[i1][i2 + 1]) +
+         t1 * ((1 - t2) * grid[i1 + 1][i2] + t2 * grid[i1 + 1][i2 + 1]);
+}}
+
+function renderURANSCanvases() {{
+  const mode = document.getElementById('urans-field-mode').value;
+
+  // 1. Mid-semispan x-z slice (96 x 48)
+  const midC = document.getElementById('urans-mid-canvas');
+  if (midC) {{
+    const ctx = midC.getContext('2d');
+    const W = midC.width, H = midC.height;
+    const padL = 44, padR = 16, padT = 16, padB = 32;
+    const pw = W - padL - padR, ph = H - padT - padB;
+    ctx.fillStyle = '#0b1120'; ctx.fillRect(0, 0, W, H);
+
+    const ms = URANS.midspan_slice;
+    const grid = (mode === 'speed') ? ms.speed_ratio : ((mode === 'eddy') ? ms.eddy_visc_ratio : ms.vorticity_y);
+    const img = ctx.createImageData(pw, ph);
+    const data = img.data;
+    for (let py = 0; py < ph; py++) {{
+      const fz = (1 - py / (ph - 1)) * (ms.nz - 1);
+      const izNear = Math.round(fz);
+      for (let px = 0; px < pw; px++) {{
+        const fx = (px / (pw - 1)) * (ms.nx - 1);
+        const ixNear = Math.round(fx);
+        let rgb;
+        if (ms.solid[ixNear][izNear]) {{
+          rgb = [226, 232, 240];
+        }} else {{
+          const val = bilerpGrid(grid, ms.nx, ms.nz, fx, fz);
+          if (mode === 'speed') rgb = viridisLikeRGB(val / 1.35);
+          else if (mode === 'eddy') rgb = viridisLikeRGB(Math.log10(1 + Math.max(0, val)) / 3.85);
+          else rgb = vortColorRGB(val, 12.0);
+        }}
+        const off = (py * pw + px) * 4;
+        data[off] = rgb[0]; data[off + 1] = rgb[1]; data[off + 2] = rgb[2]; data[off + 3] = 255;
+      }}
+    }}
+    ctx.putImageData(img, padL, padT);
+    ctx.strokeStyle = '#475569'; ctx.strokeRect(padL, padT, pw, ph);
+    ctx.fillStyle = '#cbd5e1'; ctx.font = '11px "JetBrains Mono", Menlo, monospace';
+    ctx.textAlign = 'center';
+    [0, 24, 48, 72, 95].forEach(x => ctx.fillText('x=' + x, padL + (x / 95) * pw, H - 10));
+    ctx.textAlign = 'right';
+    [0, 16, 32, 47].forEach(z => ctx.fillText('z=' + z, padL - 6, padT + (1 - z / 47) * ph + 4));
+  }}
+
+  // 2. Cross-wake y-z slice at x = 50 (48 x 48)
+  const wkC = document.getElementById('urans-wake-canvas');
+  if (wkC) {{
+    const ctx = wkC.getContext('2d');
+    const W = wkC.width, H = wkC.height;
+    const padL = 44, padR = 16, padT = 16, padB = 32;
+    const pw = W - padL - padR, ph = H - padT - padB;
+    ctx.fillStyle = '#0b1120'; ctx.fillRect(0, 0, W, H);
+
+    const cs = URANS.crosswake_slice;
+    const grid = (mode === 'speed') ? cs.speed_ratio : ((mode === 'eddy') ? cs.eddy_visc_ratio : cs.vorticity_x);
+    const img = ctx.createImageData(pw, ph);
+    const data = img.data;
+    for (let py = 0; py < ph; py++) {{
+      const fz = (1 - py / (ph - 1)) * (cs.nz - 1);
+      const izN = Math.round(fz);
+      for (let px = 0; px < pw; px++) {{
+        const fy = (px / (pw - 1)) * (cs.ny - 1);
+        const iyN = Math.round(fy);
+        const val = bilerpGrid(grid, cs.ny, cs.nz, fy, fz);
+        let rgb;
+        if (mode === 'speed') rgb = viridisLikeRGB(val / 1.35);
+        else if (mode === 'eddy') rgb = viridisLikeRGB(Math.log10(1 + Math.max(0, val)) / 3.85);
+        else rgb = vortColorRGB(val, 6.0);
+        // Subtle projected hydrofoil + T-strut silhouette border
+        if (cs.foil_strut_silhouette[iyN][izN]) {{
+          rgb = [Math.round(rgb[0] * 0.72 + 70), Math.round(rgb[1] * 0.72 + 70), Math.round(rgb[2] * 0.72 + 70)];
+        }}
+        const off = (py * pw + px) * 4;
+        data[off] = rgb[0]; data[off + 1] = rgb[1]; data[off + 2] = rgb[2]; data[off + 3] = 255;
+      }}
+    }}
+    ctx.putImageData(img, padL, padT);
+    ctx.strokeStyle = '#475569'; ctx.strokeRect(padL, padT, pw, ph);
+    ctx.fillStyle = '#cbd5e1'; ctx.font = '11px "JetBrains Mono", Menlo, monospace';
+    ctx.textAlign = 'center';
+    [0, 12, 24, 36, 47].forEach(y => ctx.fillText('y=' + y, padL + (y / 47) * pw, H - 10));
+    ctx.textAlign = 'right';
+    [0, 16, 32, 47].forEach(z => ctx.fillText('z=' + z, padL - 6, padT + (1 - z / 47) * ph + 4));
+  }}
+}}
+
+document.getElementById('urans-field-mode').addEventListener('change', renderURANSCanvases);
+const uMidC = document.getElementById('urans-mid-canvas');
+uMidC.addEventListener('mousemove', e => {{
+  const rect = uMidC.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (uMidC.width / rect.width);
+  const cy = (e.clientY - rect.top) * (uMidC.height / rect.height);
+  const padL = 44, padR = 16, padT = 16, padB = 32;
+  const pw = uMidC.width - padL - padR, ph = uMidC.height - padT - padB;
+  if (cx < padL || cx > padL + pw || cy < padT || cy > padT + ph) return;
+  const ms = URANS.midspan_slice;
+  const ix = Math.min(ms.nx - 1, Math.max(0, Math.round(((cx - padL) / pw) * (ms.nx - 1))));
+  const iz = Math.min(ms.nz - 1, Math.max(0, Math.round((1 - (cy - padT) / ph) * (ms.nz - 1))));
+  if (ms.solid[ix][iz]) {{
+    document.getElementById('urans-mid-readout').textContent = '(x=' + ix + ', z=' + iz + ') → Solid NACA-4415 Hydrofoil';
+  }} else {{
+    document.getElementById('urans-mid-readout').textContent =
+      '(x=' + ix + ', z=' + iz + ') → |u|/U∞=' + ms.speed_ratio[ix][iz].toFixed(2) +
+      ', ω_y=' + ms.vorticity_y[ix][iz].toFixed(1) + ', ν_t/ν_0=' + ms.eddy_visc_ratio[ix][iz].toFixed(0) + '×';
+  }}
+}});
+const uWkC = document.getElementById('urans-wake-canvas');
+uWkC.addEventListener('mousemove', e => {{
+  const rect = uWkC.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (uWkC.width / rect.width);
+  const cy = (e.clientY - rect.top) * (uWkC.height / rect.height);
+  const padL = 44, padR = 16, padT = 16, padB = 32;
+  const pw = uWkC.width - padL - padR, ph = uWkC.height - padT - padB;
+  if (cx < padL || cx > padL + pw || cy < padT || cy > padT + ph) return;
+  const cs = URANS.crosswake_slice;
+  const iy = Math.min(cs.ny - 1, Math.max(0, Math.round(((cx - padL) / pw) * (cs.ny - 1))));
+  const iz = Math.min(cs.nz - 1, Math.max(0, Math.round((1 - (cy - padT) / ph) * (cs.nz - 1))));
+  document.getElementById('urans-wake-readout').textContent =
+    '(y=' + iy + ', z=' + iz + ') → |u|/U∞=' + cs.speed_ratio[iy][iz].toFixed(2) +
+    ', ω_x=' + cs.vorticity_x[iy][iz].toFixed(1) + ', ν_t/ν_0=' + cs.eddy_visc_ratio[iy][iz].toFixed(0) + '×';
+}});
+renderURANSCanvases();
 </script>
 </body>
 </html>
