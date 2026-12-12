@@ -16,6 +16,7 @@ KOCHIN_DIR = os.path.join(ROOT, "goya_kochin")
 AD_DIR = os.path.join(ROOT, "goya_ad")
 URANS_DIR = os.path.join(ROOT, "goya_urans")
 IF_DIR = os.path.join(ROOT, "goya_interfoam")
+MDL_PERF_DIR = os.path.join(ROOT, "goya_mdl_perf")
 DOCS_DIR = os.path.join(ROOT, "docs")
 
 # ---------------------------------------------------------------------------
@@ -58,6 +59,9 @@ with open(os.path.join(IF_DIR, "interfoam.goya")) as f:
     interfoam_goya_src = f.read().strip()
 with open(os.path.join(IF_DIR, "generated_interfoam_pipeline.metal")) as f:
     if_metal_lines = f.read().splitlines()
+
+with open(os.path.join(MDL_PERF_DIR, "mdl_perf_results.json")) as f:
+    mdl_perf_data = json.load(f)
 
 # Compact slice payloads for instant browser rendering
 if_dambreak_viz = {
@@ -1770,6 +1774,112 @@ HTML_PAGE = f"""<!DOCTYPE html>
         Once core physics operators are factored into the DAG, adding the entire Havelock wave-resistance solver (<code class="inline">K4</code>)
         required only <strong>+68 net lexemes</strong> (+1,689 expanded primitives), keeping the reasoning context small and bug-resistant.
       </div>
+    </div>
+
+    <h3 id="mdl-perf-validation">Empirical Validation: Plotting Hardware Performance Across All 130 Fixed-Point Compression Steps</h3>
+    <p>
+      Does compressing a <code class="inline">.goya</code> program <em>actually</em> make the compiled machine code faster, or could
+      dictionary abstraction layers introduce overhead? To test this rigorously with language, compiler (<code class="inline">SymVal</code> SROA),
+      <code class="inline">clang -O3 -ffast-math</code> flags, and Apple M1 hardware held <strong>100% constant</strong>, we saved and
+      benchmarked <strong>130 intermediate <code class="inline">.goya</code> snapshots</strong> (<code class="inline">goya_mdl_perf/</code>)
+      across three suites&mdash;recording <strong>every single dictionary-extraction iteration (<code class="inline">t = 0, 1, &hellip;, T<sub>s</sub></code>)
+      all the way to each stage&rsquo;s <code class="inline">NetSaved &ge; 1</code> fixed point</strong>.
+    </p>
+    <div class="callout">
+      <strong>Anti-Interference Methodology (Eliminating Competing-Load &amp; DVFS Artifacts):</strong>
+      All snapshots in a suite compile into a <strong>single multi-kernel C99 binary</strong> and a <strong>single Metal <code class="inline">MTLLibrary</code></strong>,
+      and execute across <strong>7&ndash;11 Fisher&ndash;Yates randomized interleaved rounds</strong>. CPU timings measure pure
+      on-CPU thread time (<code class="inline">CLOCK_THREAD_CPUTIME_ID</code> under <code class="inline">QOS_CLASS_USER_INTERACTIVE</code>,
+      immune to OS preemption sleep), GPU timings use hardware command-buffer timestamps after sustained DVFS warmup, and every
+      snapshot is audited for load-invariant <strong>ARM64 instruction counts</strong> (<code class="inline">llvm-objdump -d</code>)
+      and <strong>SHA-256 kernel hashes</strong>.
+    </div>
+
+    <div class="card" style="margin-bottom:1.1rem; padding:0.9rem 1.2rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+      <div>
+        <span style="font-weight:700; font-size:0.92rem; color:var(--ink);">Select Validation Suite (130 Saved Snapshots):</span>
+        <span style="font-size:0.8rem; color:var(--ink-subtle); margin-left:0.4rem;">X-axis moves left &rarr; right as lexemes shrink; diamonds mark fixed-point walls</span>
+      </div>
+      <select id="mdl-perf-suite" style="font-size:0.84rem; font-weight:600; padding:0.38rem 0.7rem; border-radius:8px; border:1px solid #94a3b8; background:#ffffff; color:#0f172a;">
+        <option value="k5_wake" selected>2D Kelvin Ship-Wake Field (@k5_kelvin_wake &middot; 42 steps: K0&rarr;K3, 766&rarr;276 lexemes)</option>
+        <option value="worked">Worked Example 3-Kernel Pipeline (@w1+@w2+@w3 &middot; 22 steps: W0&rarr;W3, 233&rarr;106 lexemes)</option>
+        <option value="k1_quad">3D Curved-Panel 3&times;3 GL Quadrature (@k1_quad_gauss9 &middot; 66 steps: S0&rarr;S3, 1,067&rarr;280 lexemes)</option>
+      </select>
+    </div>
+
+    <div class="viz-grid">
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">Single-Core C99 Latency (<code class="inline">CLOCK_THREAD_CPUTIME_ID</code>, <code class="inline">-O3</code>) vs. Compression</div>
+          <div class="viz-controls"><span id="mdl-c99-badge" class="badge badge-fast">Down &amp; Right = Faster &amp; Smaller</span></div>
+        </div>
+        <canvas id="mdl-c99-canvas" class="physics-canvas" width="680" height="390"></canvas>
+        <div class="viz-footer">
+          <span>Dots: every extraction step <code class="inline">t=0..T</code> (&plusmn;IQR bars) &middot; &loz; = Fixed Point</span>
+          <span id="mdl-c99-readout">Hover any step to inspect snapshot, SHA-256 &amp; ARM64 insns</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="viz-header">
+          <div class="viz-title">Apple M1 Metal GPU Kernel Time (<code class="inline">GPUEndTime &minus; GPUStartTime</code>) vs. Compression</div>
+          <div class="viz-controls"><span id="mdl-metal-badge" class="badge badge-blue">Interleaved Single-Queue Rounds</span></div>
+        </div>
+        <canvas id="mdl-metal-canvas" class="physics-canvas" width="500" height="390"></canvas>
+        <div class="viz-footer">
+          <span>Vertical dashed line: Stage 0 blind Re-Pair wall</span>
+          <span id="mdl-metal-readout">Hover any step to compare CPU &amp; GPU timings</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap" style="margin-top:1.15rem;">
+      <table>
+        <thead>
+          <tr>
+            <th>Validation Suite &amp; Stage Progression</th>
+            <th class="num">Snapshots<br>(Iters)</th>
+            <th class="num">Fixed-Point<br>Lexemes</th>
+            <th class="num">Unique SHA<br>Per Stage</th>
+            <th class="num">ARM64<br>Insns</th>
+            <th class="num">1-Core C99<br>(Med Thread Time)</th>
+            <th class="num">Apple M1 Metal<br>(Med &plusmn; IQR)</th>
+            <th>Key Hardware Finding</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Worked Pipeline</strong> (<code class="inline">W0 &rarr; W3</code>)<br><span style="font-size:0.77rem;color:var(--ink-subtle);">65k 2D rotations + 65k phasor energy + 256&times;4,096 wake</span></td>
+            <td class="num">22</td>
+            <td class="num">135 &rarr; <strong>106</strong><br><span style="font-size:0.75rem;color:var(--emerald);">(&minus;43.6% vs raw)</span></td>
+            <td class="num">1 / stage<br><span style="font-size:0.74rem;color:var(--ink-subtle);">0% dict tax</span></td>
+            <td class="num">1,158 &rarr; <strong>1,001</strong></td>
+            <td class="num">0.729 &rarr; <strong>0.390 ms</strong><br><span class="badge badge-fast">1.87&times; faster</span></td>
+            <td class="num">4.345 &rarr; <strong>2.458 ms</strong><br><span class="badge badge-fast">1.77&times; (&plusmn;3.3 &mu;s)</span></td>
+            <td style="font-size:0.82rem;"><code class="inline">W0&rarr;W1</code> overlaps (LLVM/Metal LICM already hoists scalar <code class="inline">cos/sin</code>); <code class="inline">W1&rarr;W2</code> tuple-reduce fusion halves CPU &amp; GPU time.</td>
+          </tr>
+          <tr>
+            <td><strong>3D Quad 3&times;3 GL</strong> (<code class="inline">S0 &rarr; S3</code>)<br><span style="font-size:0.77rem;color:var(--ink-subtle);"><code class="inline">@k1_quad_gauss9</code>: 16,384 curved panels = 147,456 nodes</span></td>
+            <td class="num">66</td>
+            <td class="num">349 &rarr; <strong>280</strong><br><span style="font-size:0.75rem;color:var(--emerald);">(3.81&times; vs S0 raw)</span></td>
+            <td class="num">1 / stage<br><span style="font-size:0.74rem;color:var(--ink-subtle);">19 dict layers</span></td>
+            <td class="num">204 &rarr; <strong>186</strong><br><span style="font-size:0.74rem;color:var(--ink-subtle);">(unrolled 1-pass)</span></td>
+            <td class="num">0.960 &rarr; <strong>0.552 ms</strong><br><span class="badge badge-fast">1.74&times; staircase</span></td>
+            <td class="num">27.1 &rarr; <strong>26.4 &mu;s</strong><br><span class="badge badge-blue">119 GB/s roofline</span></td>
+            <td style="font-size:0.82rem;">Monotonic 4-step C99 descent (<code class="inline">0.96&rarr;0.90&rarr;0.80&rarr;0.55 ms</code>); on M1 GPU all 66 kernels saturate unified memory bandwidth (620M panels/s).</td>
+          </tr>
+          <tr class="highlight-row">
+            <td><strong>2D Kelvin Ship Wake</strong> (<code class="inline">K0 &rarr; K3</code>)<br><span style="font-size:0.77rem;color:var(--ink-subtle);"><code class="inline">@k5_kelvin_wake</code>: 1,024 modes &times; 4,096 pts = 4.19M phasors</span></td>
+            <td class="num">42</td>
+            <td class="num">302 &rarr; <strong>276</strong><br><span style="font-size:0.75rem;color:var(--emerald);">(2.78&times; vs K0 raw)</span></td>
+            <td class="num">1 / stage<br><span style="font-size:0.74rem;color:var(--ink-subtle);">0.3 &mu;s GPU IQR</span></td>
+            <td class="num">666 &rarr; <strong>317</strong><br><span style="font-size:0.74rem;color:var(--emerald);">(&minus;52.4% code)</span></td>
+            <td class="num">83.88 &rarr; <strong>68.4&ndash;70.6 ms</strong><br><span class="badge badge-fast">1.22&times; faster</span></td>
+            <td class="num">0.7950 &rarr; <strong>0.5804 ms</strong><br><span class="badge badge-fast">1.37&times; (&plusmn;0.3 &mu;s)</span></td>
+            <td style="font-size:0.82rem;">Fusing <code class="inline">B+/B-</code> cuts GPU time 27% (<code class="inline">K0&rarr;K1</code>); hoisting 1,024-mode dispersion into L1 cuts CPU another 10% (<code class="inline">K1&rarr;K2/K3</code>) &amp; halves ARM64 instructions.</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </section>
 
@@ -3671,6 +3781,269 @@ ifTowC.addEventListener('mousemove', e => {{
 
 renderInterFoamDamBreak();
 renderInterFoamTowing();
+
+// =========================================================================
+// Section 3: Interactive 130-Snapshot MDL Performance vs. Compression Plots
+// =========================================================================
+const MDL_PERF = {json.dumps(mdl_perf_data["suites"], separators=(",", ":"))};
+let mdlHoveredIdx = -1;
+let mdlPointCoords = {{ c99: [], metal: [] }};
+
+const STAGE_PALETTE = ['#fb7185', '#fbbf24', '#38bdf8', '#34d399', '#c084fc'];
+
+function drawMDLTrajectoryCanvas(canvasId, metricKey, iqrKey, unitMode, suiteKey) {{
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return [];
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const padL = 56, padR = 20, padT = 36, padB = 40;
+  const pw = W - padL - padR, ph = H - padT - padB;
+
+  ctx.fillStyle = '#071324';
+  ctx.fillRect(0, 0, W, H);
+
+  const recs = MDL_PERF[suiteKey].records;
+  const scale = (unitMode === 'us') ? 1000.0 : 1.0;
+  const unitLbl = (unitMode === 'us') ? 'µs' : 'ms';
+
+  const lexVals = recs.map(r => r.total_lexemes);
+  const maxLex = Math.max(...lexVals);
+  const minLex = Math.min(...lexVals);
+  const lexSpan = Math.max(10, maxLex - minLex);
+  const xHi = maxLex + lexSpan * 0.06; // Left side (uncompressed)
+  const xLo = Math.max(0, minLex - lexSpan * 0.08); // Right side (compressed)
+
+  const yVals = recs.map(r => (r[metricKey] + (r[iqrKey] || 0) * 0.5) * scale);
+  const yMax = Math.max(...yVals) * 1.16;
+  const yMin = 0.0;
+
+  const toX = lex => padL + ((xHi - lex) / (xHi - xLo)) * pw;
+  const toY = val => padT + ph - ((val - yMin) / (yMax - yMin)) * ph;
+
+  // Subtle gridlines
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.lineWidth = 1;
+  for (let g = 1; g <= 4; g++) {{
+    const gy = padT + (g / 5) * ph;
+    ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL + pw, gy); ctx.stroke();
+  }}
+
+  // Group records by stage in order
+  const stages = [];
+  const stageMap = {{}};
+  recs.forEach((r, idx) => {{
+    if (!stageMap[r.stage]) {{
+      stageMap[r.stage] = {{ id: r.stage, label: r.stage_label, rows: [] }};
+      stages.push(stageMap[r.stage]);
+    }}
+    stageMap[r.stage].rows.push({{ r, idx }});
+  }});
+
+  // Draw Stage 0 blind syntactic Re-Pair fixed-point vertical wall
+  const s0Fixed = stages[0].rows[stages[0].rows.length - 1].r;
+  const wallX = toX(s0Fixed.total_lexemes);
+  ctx.save();
+  ctx.setLineDash([5, 4]);
+  ctx.strokeStyle = 'rgba(251, 113, 133, 0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(wallX, padT); ctx.lineTo(wallX, padT + ph); ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = '#fda4af';
+  ctx.font = '10px "JetBrains Mono", Menlo, monospace';
+  ctx.textAlign = (wallX > padL + pw * 0.62) ? 'right' : 'left';
+  ctx.fillText('Stage 0 Re-Pair Wall (' + s0Fixed.total_lexemes + ' lex)', wallX + (ctx.textAlign === 'right' ? -6 : 6), padT + ph - 8);
+
+  // Dashed structural-leap connectors from Stage s fixed-point to Stage s+1 fixed-point
+  ctx.save();
+  ctx.setLineDash([3, 3]);
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  stages.forEach((st, sIdx) => {{
+    const fp = st.rows[st.rows.length - 1].r;
+    const px = toX(fp.total_lexemes), py = toY(fp[metricKey] * scale);
+    if (sIdx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }});
+  ctx.stroke();
+  ctx.restore();
+
+  const hitList = [];
+
+  // Draw each stage's horizontal fixed-point iteration trajectory & points
+  stages.forEach((st, sIdx) => {{
+    const col = STAGE_PALETTE[sIdx % STAGE_PALETTE.length];
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    st.rows.forEach((item, k) => {{
+      const px = toX(item.r.total_lexemes);
+      const py = toY(item.r[metricKey] * scale);
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }});
+    ctx.stroke();
+
+    st.rows.forEach(item => {{
+      const r = item.r;
+      const val = r[metricKey] * scale;
+      const iqr = (r[iqrKey] || 0) * scale;
+      const px = toX(r.total_lexemes), py = toY(val);
+      hitList.push({{ px, py, idx: item.idx, r, col }});
+
+      // IQR vertical error bar
+      if (iqr > 0) {{
+        const yTop = toY(Math.min(yMax, val + 0.5 * iqr));
+        const yBot = toY(Math.max(0, val - 0.5 * iqr));
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(px, yTop); ctx.lineTo(px, yBot);
+        ctx.moveTo(px - 2.5, yTop); ctx.lineTo(px + 2.5, yTop);
+        ctx.moveTo(px - 2.5, yBot); ctx.lineTo(px + 2.5, yBot);
+        ctx.stroke();
+        ctx.globalAlpha = 1.0;
+      }}
+
+      const isHov = (item.idx === mdlHoveredIdx);
+      if (r.is_fixed_point) {{
+        // Diamond marker for fixed-point wall
+        const rad = isHov ? 7.5 : 5.8;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(px, py - rad);
+        ctx.lineTo(px + rad, py);
+        ctx.lineTo(px, py + rad);
+        ctx.lineTo(px - rad, py);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        if (isHov) {{
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
+        }}
+      }} else {{
+        const rad = isHov ? 5.5 : 3.3;
+        ctx.fillStyle = isHov ? '#ffffff' : col;
+        ctx.beginPath();
+        ctx.arc(px, py, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }}
+    }});
+  }});
+
+  // Legend along top strip
+  let lx = padL;
+  ctx.font = '10.5px -apple-system, BlinkMacSystemFont, "Inter", sans-serif';
+  ctx.textAlign = 'left';
+  stages.forEach((st, sIdx) => {{
+    const col = STAGE_PALETTE[sIdx % STAGE_PALETTE.length];
+    const fp = st.rows[st.rows.length - 1].r;
+    const shortLbl = st.id + ' (' + st.rows.length + ' steps → ' + fp.total_lexemes + ' lex)';
+    ctx.fillStyle = col;
+    ctx.fillRect(lx, 12, 9, 9);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(shortLbl, lx + 13, 20);
+    lx += ctx.measureText(shortLbl).width + 24;
+  }});
+
+  // Axes frame & ticks
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1.1;
+  ctx.strokeRect(padL, padT, pw, ph);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '10.5px "JetBrains Mono", Menlo, monospace';
+  ctx.textAlign = 'right';
+  for (let g = 0; g <= 4; g++) {{
+    const v = yMin + (1 - g / 4) * (yMax - yMin);
+    const gy = padT + (g / 4) * ph;
+    const fmt = (v >= 20) ? v.toFixed(1) : ((v >= 1) ? v.toFixed(2) : v.toFixed(3));
+    ctx.fillText(fmt + unitLbl, padL - 6, gy + 3);
+  }}
+
+  ctx.textAlign = 'center';
+  for (let g = 0; g <= 4; g++) {{
+    const lxVal = Math.round(xHi - (g / 4) * (xHi - xLo));
+    const gx = padL + (g / 4) * pw;
+    ctx.fillText(lxVal + '', gx, padT + ph + 16);
+  }}
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText('Total Corpus Lexemes (left → right = iterative compression towards fixed point)', padL + pw / 2, H - 7);
+
+  return hitList;
+}}
+
+function renderMDLPerfCanvases() {{
+  const suiteKey = document.getElementById('mdl-perf-suite').value;
+  const cUnit = 'ms';
+  const mUnit = (suiteKey === 'k1_quad') ? 'us' : 'ms';
+
+  const recs = MDL_PERF[suiteKey].records;
+  const rStart = recs.find(r => r.is_fixed_point); // Stage 0 fixed point
+  const rEnd = recs[recs.length - 1];              // Final stage fixed point
+  const cSpeedup = (rStart.c99_ms / rEnd.c99_ms).toFixed(2);
+  const mSpeedup = (rStart.metal_ms / rEnd.metal_ms).toFixed(2);
+
+  document.getElementById('mdl-c99-badge').textContent =
+    cSpeedup + '× C99 Speedup (' + rStart.total_lexemes + ' → ' + rEnd.total_lexemes + ' fixed-pt lex)';
+  document.getElementById('mdl-metal-badge').textContent =
+    (suiteKey === 'k1_quad')
+      ? '119 GB/s Roofline (~26.4 µs · 620M panels/s)'
+      : (mSpeedup + '× Metal GPU Speedup (±' + (rEnd.metal_iqr_ms * 1000).toFixed(1) + ' µs IQR)');
+
+  mdlPointCoords.c99 = drawMDLTrajectoryCanvas('mdl-c99-canvas', 'c99_ms', 'c99_iqr_ms', cUnit, suiteKey);
+  mdlPointCoords.metal = drawMDLTrajectoryCanvas('mdl-metal-canvas', 'metal_ms', 'metal_iqr_ms', mUnit, suiteKey);
+}}
+
+function bindMDLHover(canvasId, coordKey) {{
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  canvas.addEventListener('mousemove', e => {{
+    const rect = canvas.getBoundingClientRect();
+    const cx = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const cy = (e.clientY - rect.top) * (canvas.height / rect.height);
+    const pts = mdlPointCoords[coordKey] || [];
+    let best = -1, bestD2 = 900; // 30px radius
+    for (let i = 0; i < pts.length; i++) {{
+      const dx = pts[i].px - cx, dy = pts[i].py - cy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) {{ bestD2 = d2; best = i; }}
+    }}
+    const nextIdx = (best >= 0) ? pts[best].idx : -1;
+    if (nextIdx !== mdlHoveredIdx) {{
+      mdlHoveredIdx = nextIdx;
+      renderMDLPerfCanvases();
+    }}
+    if (best >= 0) {{
+      const r = pts[best].r;
+      const fpTag = r.is_fixed_point ? ' [FIXED POINT]' : (' [iter ' + r.iter + ']');
+      document.getElementById('mdl-c99-readout').textContent =
+        r.stage + fpTag + ' · ' + r.total_lexemes + ' lex (' + r.dict_words + 'w, ' + r.arm64_insns + ' ARM64 insns, SHA ' + r.c99_sha256 + ')';
+      const mStr = (r.metal_ms < 0.1)
+        ? ((r.metal_ms * 1000).toFixed(2) + ' ± ' + (r.metal_iqr_ms * 1000).toFixed(2) + ' µs')
+        : (r.metal_ms.toFixed(4) + ' ± ' + r.metal_iqr_ms.toFixed(4) + ' ms');
+      document.getElementById('mdl-metal-readout').textContent =
+        'C99: ' + r.c99_ms.toFixed(3) + ' ms · Metal: ' + mStr;
+    }}
+  }});
+  canvas.addEventListener('mouseleave', () => {{
+    if (mdlHoveredIdx !== -1) {{
+      mdlHoveredIdx = -1;
+      renderMDLPerfCanvases();
+    }}
+  }});
+}}
+
+document.getElementById('mdl-perf-suite').addEventListener('change', () => {{
+  mdlHoveredIdx = -1;
+  renderMDLPerfCanvases();
+}});
+bindMDLHover('mdl-c99-canvas', 'c99');
+bindMDLHover('mdl-metal-canvas', 'metal');
+renderMDLPerfCanvases();
 </script>
 </body>
 </html>

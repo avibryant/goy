@@ -1,0 +1,15 @@
+# === Dictionary ===
+: w2 [ swap ] dip ;
+: w3 [ dup ] dip swap ;
+: w4 [ unpair ] dip ;
+: w6 i [ i ] dip pair ;
+: w11 swap w2 ;
+: w7 [ w4 unpair w2 ] dip dup [ w11 ] dip w6 ;
+: w8 [ * ] ;
+: w9 curry w4 dup w2 w6 ;
+: w10 w2 swap ;
+: w1 unpair [ w4 [ w10 swap w3 unpair [ + ] w7 dup pair w10 select swap unpair swap ] w4 dip [ w3 dup * w3 + swap sqrt w10 pair w3 sqrt w8 w9 w3 w3 unpair drop / w10 ] w4 dip / dup * dup * -1.0 * exp * w10 * swap [ [ w8 w9 ] w9 ] dip pair ] dip w4 w8 w7 unpair ;
+: w5 w3 w4 unpair w2 * w8 dip - w11 w4 unpair w10 w2 * w8 dip + pair unpair swap drop + ;
+
+# === Solutions ===
+@k5_kelvin_wake [ [ [ pair ] zip ] dip [ unpair w3 dup * / dup sqrt w10 3.14159265 * / 0.5 * swap ] w4 dip unpair unpair swap [ w11 ] dip [ pair pair ] dip w10 pair pair pair ] dip swap [ unpair w2 unpair w2 [ w3 unpair drop - 4.0 * 40.0 w3 w3 < w11 select -40.0 w3 w3 > w11 select exp 1.0 + 1.0 swap / ] w4 dip * [ pair w3 w3 0.0 swap [ w1 + dup cos swap sin pair [ unpair drop ] dip w3 w5 ] curry reduce w11 0.0 swap [ w1 - dup cos swap sin pair [ unpair swap drop ] dip w3 w5 ] curry reduce + ] dip * ] curry map ;
