@@ -79,6 +79,24 @@ func unpackCurryNodes(depth int) []goy.Node {
 	return ns
 }
 
+func rewriteNodesToV2Sigils(ns []goy.Node) []goy.Node {
+	out := make([]goy.Node, len(ns))
+	for i, n := range ns {
+		if n.IsQuot {
+			out[i] = goy.Node{IsQuot: true, Items: rewriteNodesToV2Sigils(n.Items)}
+		} else if n.Atom == goy.AtomSym {
+			if sig, ok := goy.LegacyToSigil(n.Sym); ok {
+				out[i] = goy.SymNode(sig)
+			} else {
+				out[i] = n
+			}
+		} else {
+			out[i] = n
+		}
+	}
+	return out
+}
+
 // DefunctionalizeSeq lowers any Goya AST sequence (given input `inShapes`) into a first-order Goya AST.
 func DefunctionalizeSeq(dict map[string][]goy.Node, seq []goy.Node, inShapes []Shape) ([]goy.Node, []Shape, error) {
 	st := &dfState{dict: dict}
@@ -95,7 +113,7 @@ func DefunctionalizeSeq(dict map[string][]goy.Node, seq []goy.Node, inShapes []S
 		}
 		outShapes = append(outShapes, it.Shape)
 	}
-	return st.out, outShapes, nil
+	return rewriteNodesToV2Sigils(st.out), outShapes, nil
 }
 
 func (s *dfState) evalSubIsolated(initShapes []Shape, q dfItem) ([]goy.Node, []Shape, error) {
@@ -162,60 +180,60 @@ func (s *dfState) evalWord(name string) error {
 		return s.evalSeq(body)
 	}
 	switch name {
-	case "dup":
-		v, err := s.pop("dup")
+	case "dup", "^":
+		v, err := s.pop(name)
 		if err != nil {
 			return err
 		}
 		if v.hasSlot() {
-			s.emit(goy.SymNode("dup"))
+			s.emit(goy.SymNode("^"))
 		}
 		s.push(v)
 		s.push(v)
 		return nil
 
-	case "drop":
-		v, err := s.pop("drop")
+	case "drop", "_":
+		v, err := s.pop(name)
 		if err != nil {
 			return err
 		}
 		if v.hasSlot() {
-			s.emit(goy.SymNode("drop"))
+			s.emit(goy.SymNode("_"))
 		}
 		return nil
 
-	case "swap":
-		b, err := s.pop("swap")
+	case "swap", "~":
+		b, err := s.pop(name)
 		if err != nil {
 			return err
 		}
-		a, err := s.pop("swap")
+		a, err := s.pop(name)
 		if err != nil {
 			return err
 		}
 		if a.hasSlot() && b.hasSlot() {
-			s.emit(goy.SymNode("swap"))
+			s.emit(goy.SymNode("~"))
 		}
 		s.push(b)
 		s.push(a)
 		return nil
 
-	case "dip":
-		q, err := s.pop("dip")
+	case "dip", `\`:
+		q, err := s.pop(name)
 		if err != nil {
 			return err
 		}
 		if !q.IsQuot {
-			return fmt.Errorf("defunc dip: expected quotation")
+			return fmt.Errorf("defunc %s: expected quotation", name)
 		}
-		x, err := s.pop("dip")
+		x, err := s.pop(name)
 		if err != nil {
 			return err
 		}
 		// If q has a runtime curried payload AND x has a runtime slot, runtime stack is [..., x, q_payload].
 		// Swap them so q_payload sits below x before dipping!
 		if q.hasSlot() && x.hasSlot() {
-			s.emit(goy.SymNode("swap"))
+			s.emit(goy.SymNode("~"))
 		}
 		savedOut := s.out
 		s.out = nil
@@ -226,7 +244,7 @@ func (s *dfState) evalWord(name string) error {
 		s.out = savedOut
 		if x.hasSlot() {
 			if len(innerNodes) > 0 {
-				s.emit(goy.QuotNode(innerNodes), goy.SymNode("dip"))
+				s.emit(goy.QuotNode(innerNodes), goy.SymNode(`\`))
 			}
 		} else {
 			s.emit(innerNodes...)
@@ -244,20 +262,20 @@ func (s *dfState) evalWord(name string) error {
 		}
 		return s.execQuotInline(q)
 
-	case "curry":
-		q, err := s.pop("curry")
+	case "curry", "'":
+		q, err := s.pop(name)
 		if err != nil {
 			return err
 		}
 		if !q.IsQuot {
-			return fmt.Errorf("defunc curry: expected quotation")
+			return fmt.Errorf("defunc %s: expected quotation", name)
 		}
-		x, err := s.pop("curry")
+		x, err := s.pop(name)
 		if err != nil {
 			return err
 		}
 		if x.IsQuot {
-			return fmt.Errorf("defunc curry: cannot capture quotation")
+			return fmt.Errorf("defunc %s: cannot capture quotation", name)
 		}
 		if q.CurryDepth == 0 {
 			// x is already sitting in 1 runtime slot at this stack position!
@@ -270,7 +288,7 @@ func (s *dfState) evalWord(name string) error {
 			return nil
 		}
 		// Runtime stack has [..., x, q_payload]; pack into single runtime pair slot (x, q_payload).
-		s.emit(goy.SymNode("pair"))
+		s.emit(goy.SymNode(","))
 		s.push(dfItem{
 			IsQuot:     true,
 			Shape:      PairShape(x.Shape, q.Shape),
@@ -279,31 +297,31 @@ func (s *dfState) evalWord(name string) error {
 		})
 		return nil
 
-	case "pair":
-		b, err := s.pop("pair")
+	case "pair", ",":
+		b, err := s.pop(name)
 		if err != nil {
 			return err
 		}
-		a, err := s.pop("pair")
+		a, err := s.pop(name)
 		if err != nil {
 			return err
 		}
 		if a.IsQuot || b.IsQuot {
-			return fmt.Errorf("defunc pair: cannot pair quotation")
+			return fmt.Errorf("defunc %s: cannot pair quotation", name)
 		}
-		s.emit(goy.SymNode("pair"))
+		s.emit(goy.SymNode(","))
 		s.push(dfItem{Shape: PairShape(a.Shape, b.Shape)})
 		return nil
 
-	case "unpair":
-		p, err := s.pop("unpair")
+	case "unpair", ".":
+		p, err := s.pop(name)
 		if err != nil {
 			return err
 		}
 		if p.IsQuot || p.Shape.Kind != KindPair {
-			return fmt.Errorf("defunc unpair: expected pair, got %s", p.Shape.String())
+			return fmt.Errorf("defunc %s: expected pair, got %s", name, p.Shape.String())
 		}
-		s.emit(goy.SymNode("unpair"))
+		s.emit(goy.SymNode("."))
 		s.push(dfItem{Shape: *p.Shape.Left})
 		s.push(dfItem{Shape: *p.Shape.Right})
 		return nil
@@ -904,7 +922,7 @@ func checkIdentityAdditiveReduce(accShape, elemShape Shape, ctxShape *Shape, bod
 					return false
 				}
 				op := ns[i+1].Sym
-				if op == "dip" {
+				if op == "dip" || op == `\` {
 					x, ok := pop(st)
 					if !ok {
 						return false
@@ -956,7 +974,7 @@ func checkIdentityAdditiveReduce(accShape, elemShape Shape, ctxShape *Shape, bod
 						continue
 					}
 				}
-				if op == "curry" && i+2 < len(ns) && ns[i+2].Atom == goy.AtomSym {
+				if (op == "curry" || op == "'") && i+2 < len(ns) && ns[i+2].Atom == goy.AtomSym {
 					soac := ns[i+2].Sym
 					ctx, ok1 := pop(st)
 					if !ok1 || hasAnyAcc(ctx) {
@@ -997,19 +1015,19 @@ func checkIdentityAdditiveReduce(accShape, elemShape Shape, ctxShape *Shape, bod
 				push(st, adVal{Shape: ScalarShape(KindBool)})
 			case goy.AtomSym:
 				switch n.Sym {
-				case "dup":
+				case "dup", "^":
 					v, ok := pop(st)
 					if !ok {
 						return false
 					}
 					push(st, v)
 					push(st, v)
-				case "drop":
+				case "drop", "_":
 					_, ok := pop(st)
 					if !ok {
 						return false
 					}
-				case "swap":
+				case "swap", "~":
 					b, ok1 := pop(st)
 					a, ok2 := pop(st)
 					if !ok1 || !ok2 {
@@ -1017,7 +1035,7 @@ func checkIdentityAdditiveReduce(accShape, elemShape Shape, ctxShape *Shape, bod
 					}
 					push(st, b)
 					push(st, a)
-				case "pair":
+				case "pair", ",":
 					b, ok1 := pop(st)
 					a, ok2 := pop(st)
 					if !ok1 || !ok2 {
@@ -1025,7 +1043,7 @@ func checkIdentityAdditiveReduce(accShape, elemShape Shape, ctxShape *Shape, bod
 					}
 					la, rb := a, b
 					push(st, adVal{Shape: PairShape(a.Shape, b.Shape), Left: &la, Right: &rb})
-				case "unpair":
+				case "unpair", ".":
 					p, ok := pop(st)
 					if !ok || p.Shape.Kind != KindPair {
 						return false
@@ -1154,7 +1172,7 @@ func (t *adTracer) evalSeq(nodes []goy.Node) error {
 				return fmt.Errorf("grad: unexpected standalone quotation")
 			}
 			op := nodes[i+1].Sym
-			if op == "dip" {
+			if op == "dip" || op == `\` {
 				x, err := t.pop("dip")
 				if err != nil {
 					return err
@@ -1204,7 +1222,7 @@ func (t *adTracer) evalSeq(nodes []goy.Node) error {
 				i++
 				continue
 			}
-			if op == "curry" && i+2 < len(nodes) && nodes[i+2].Atom == goy.AtomSym {
+			if (op == "curry" || op == "'") && i+2 < len(nodes) && nodes[i+2].Atom == goy.AtomSym {
 				soac := nodes[i+2].Sym
 				if soac == "map" {
 					if err := t.traceMap(n.Items, true); err != nil {
@@ -1253,22 +1271,22 @@ func (t *adTracer) evalSeq(nodes []goy.Node) error {
 
 func (t *adTracer) tracePrim(name string) error {
 	switch name {
-	case "dup":
-		v, err := t.pop("dup")
+	case "dup", "^":
+		v, err := t.pop(name)
 		if err != nil {
 			return err
 		}
 		v1 := v
 		v2 := v
 		v2.ConstLit = v.ConstLit
-		t.emitFwd(goy.SymNode("dup"))
+		t.emitFwd(goy.SymNode("^"))
 		t.push(v1)
 		t.push(v2)
 		t.addBwd(AddShapeNodes(v.Shape)...)
 		return nil
 
-	case "drop":
-		v, err := t.pop("drop")
+	case "drop", "_":
+		v, err := t.pop(name)
 		if err != nil {
 			return err
 		}
@@ -1281,7 +1299,7 @@ func (t *adTracer) tracePrim(name string) error {
 			t.addBwd(bwd...)
 			return nil
 		}
-		t.emitFwd(goy.SymNode("drop"))
+		t.emitFwd(goy.SymNode("_"))
 		zn, err := ZeroShapeNodes(v.Shape)
 		if err != nil {
 			return err
@@ -1289,47 +1307,47 @@ func (t *adTracer) tracePrim(name string) error {
 		t.addBwd(zn...)
 		return nil
 
-	case "swap":
-		b, err := t.pop("swap")
+	case "swap", "~":
+		b, err := t.pop(name)
 		if err != nil {
 			return err
 		}
-		a, err := t.pop("swap")
+		a, err := t.pop(name)
 		if err != nil {
 			return err
 		}
-		t.emitFwd(goy.SymNode("swap"))
+		t.emitFwd(goy.SymNode("~"))
 		t.push(b)
 		t.push(a)
-		t.addBwd(goy.SymNode("swap"))
+		t.addBwd(goy.SymNode("~"))
 		return nil
 
-	case "pair":
-		b, err := t.pop("pair")
+	case "pair", ",":
+		b, err := t.pop(name)
 		if err != nil {
 			return err
 		}
-		a, err := t.pop("pair")
+		a, err := t.pop(name)
 		if err != nil {
 			return err
 		}
-		t.emitFwd(goy.SymNode("pair"))
+		t.emitFwd(goy.SymNode(","))
 		t.push(pairADVal(a, b))
-		t.addBwd(goy.SymNode("unpair"))
+		t.addBwd(goy.SymNode("."))
 		return nil
 
-	case "unpair":
-		p, err := t.pop("unpair")
+	case "unpair", ".":
+		p, err := t.pop(name)
 		if err != nil {
 			return err
 		}
 		if p.Shape.Kind != KindPair {
-			return fmt.Errorf("grad unpair: expected pair")
+			return fmt.Errorf("grad %s: expected pair", name)
 		}
-		t.emitFwd(goy.SymNode("unpair"))
+		t.emitFwd(goy.SymNode("."))
 		t.push(*p.Left)
 		t.push(*p.Right)
-		t.addBwd(goy.SymNode("pair"))
+		t.addBwd(goy.SymNode(","))
 		return nil
 
 	case "+":
@@ -2436,9 +2454,9 @@ func DifferentiateSeq(corpus *goy.Corpus, seq []goy.Node, opts GradOptions) (*Gr
 	}
 
 	return &GradOutput{
-		VJPBody:   vjp,
-		FwdBody:   tr.fwd,
-		BwdBody:   bwdFiltered,
+		VJPBody:   rewriteNodesToV2Sigils(vjp),
+		FwdBody:   rewriteNodesToV2Sigils(tr.fwd),
+		BwdBody:   rewriteNodesToV2Sigils(bwdFiltered),
 		HasTape:   hasTape,
 		TapeShape: tapeSh,
 		OutShape:  outShapes[0],

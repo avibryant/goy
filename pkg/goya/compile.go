@@ -435,8 +435,8 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		return c.evalSeq(st, body)
 	}
 	switch name {
-	case "dup":
-		v, err := st.pop("dup")
+	case "dup", "^":
+		v, err := st.pop(name)
 		if err != nil {
 			return err
 		}
@@ -450,30 +450,30 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		st.push(v)
 		st.push(v)
 		return nil
-	case "drop":
-		_, err := st.pop("drop")
+	case "drop", "_":
+		_, err := st.pop(name)
 		return err
-	case "swap":
-		b, err := st.pop("swap")
+	case "swap", "~":
+		b, err := st.pop(name)
 		if err != nil {
 			return err
 		}
-		a, err := st.pop("swap")
+		a, err := st.pop(name)
 		if err != nil {
 			return err
 		}
 		st.push(b)
 		st.push(a)
 		return nil
-	case "dip":
-		q, err := st.pop("dip")
+	case "dip", `\`:
+		q, err := st.pop(name)
 		if err != nil {
 			return err
 		}
 		if q.Kind != KindQuot {
-			return fmt.Errorf("dip: expected quotation")
+			return fmt.Errorf("%s: expected quotation", name)
 		}
-		x, err := st.pop("dip")
+		x, err := st.pop(name)
 		if err != nil {
 			return err
 		}
@@ -483,28 +483,28 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		st.push(x)
 		return nil
 
-	case "pair":
-		b, err := st.pop("pair")
+	case "pair", ",":
+		b, err := st.pop(name)
 		if err != nil {
 			return err
 		}
-		a, err := st.pop("pair")
+		a, err := st.pop(name)
 		if err != nil {
 			return err
 		}
 		if a.Kind == KindQuot || b.Kind == KindQuot {
-			return fmt.Errorf("pair: cannot pack quotation")
+			return fmt.Errorf("%s: cannot pack quotation", name)
 		}
 		la, rb := a, b
 		st.push(SymVal{Kind: KindPair, Shape: PairShape(a.Shape, b.Shape), Left: &la, Right: &rb})
 		return nil
-	case "unpair":
-		p, err := st.pop("unpair")
+	case "unpair", ".":
+		p, err := st.pop(name)
 		if err != nil {
 			return err
 		}
 		if p.Kind != KindPair {
-			return fmt.Errorf("unpair: expected pair, got %s", p.Shape.String())
+			return fmt.Errorf("%s: expected pair, got %s", name, p.Shape.String())
 		}
 		st.push(*p.Left)
 		st.push(*p.Right)
@@ -519,20 +519,20 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 			return fmt.Errorf("i: expected quotation")
 		}
 		return c.execQuot(st, q)
-	case "curry":
-		q, err := st.pop("curry")
+	case "curry", "'":
+		q, err := st.pop(name)
 		if err != nil {
 			return err
 		}
 		if q.Kind != KindQuot {
-			return fmt.Errorf("curry: expected quotation")
+			return fmt.Errorf("%s: expected quotation", name)
 		}
-		x, err := st.pop("curry")
+		x, err := st.pop(name)
 		if err != nil {
 			return err
 		}
 		if x.Kind == KindQuot {
-			return fmt.Errorf("curry: cannot capture quotation")
+			return fmt.Errorf("%s: cannot capture quotation", name)
 		}
 		x, err = c.materializeData(x)
 		if err != nil {

@@ -184,6 +184,10 @@ const MaxSpanNodes = 24
 
 // ApplyCandidate applies a Candidate to Corpus under the given new word name.
 func ApplyCandidate(c *Corpus, cand Candidate, newName string) (*Corpus, error) {
+	if IsAmbiguousLeadingDot(newName) {
+		digits := newName[1:]
+		return nil, fmt.Errorf("ambiguous leading-dot token %q: write \"0.%s\" for float literal, or \"..\" / \"._%s\" for tuple plumbing", newName, digits, digits)
+	}
 	if IsPrimitive(newName) {
 		return nil, fmt.Errorf("%q is a base primitive", newName)
 	}
@@ -234,6 +238,10 @@ func ExtractExplicitSpan(c *Corpus, newName string, spanSrc string) (*Corpus, in
 	}
 	if len(spanNodes) == 0 {
 		return nil, 0, fmt.Errorf("span cannot be empty")
+	}
+	if IsAmbiguousLeadingDot(newName) {
+		digits := newName[1:]
+		return nil, 0, fmt.Errorf("ambiguous leading-dot token %q: write \"0.%s\" for float literal, or \"..\" / \"._%s\" for tuple plumbing", newName, digits, digits)
 	}
 	if IsPrimitive(newName) {
 		return nil, 0, fmt.Errorf("%q is a base primitive", newName)
@@ -315,6 +323,10 @@ func applySpanTransform(c *Corpus, newName string, span []Node) (*Corpus, int, [
 }
 
 func applyHole1Transform(c *Corpus, newName string, A, B []Node) (*Corpus, int, []string) {
+	return applyHole1TransformWithDip(c, newName, A, B, "dip")
+}
+
+func applyHole1TransformWithDip(c *Corpus, newName string, A, B []Node, dipSym string) (*Corpus, int, []string) {
 	lenA := len(A)
 	lenB := len(B)
 	totalLen := lenA + 1 + lenB
@@ -359,7 +371,7 @@ func applyHole1Transform(c *Corpus, newName string, A, B []Node) (*Corpus, int, 
 	}
 
 	defBody := make([]Node, 0, 2+lenB)
-	defBody = append(defBody, QuotNode(A), SymNode("dip"))
+	defBody = append(defBody, QuotNode(A), SymNode(dipSym))
 	defBody = append(defBody, CloneNodes(B)...)
 
 	next := &Corpus{
@@ -386,6 +398,10 @@ func applyHole1Transform(c *Corpus, newName string, A, B []Node) (*Corpus, int, 
 }
 
 func applyHole2Transform(c *Corpus, newName string, B, C []Node) (*Corpus, int, []string) {
+	return applyHole2TransformWithDip(c, newName, B, C, "dip")
+}
+
+func applyHole2TransformWithDip(c *Corpus, newName string, B, C []Node, dipSym string) (*Corpus, int, []string) {
 	lenB := len(B)
 	lenC := len(C)
 	totalLen := 1 + lenB + 1 + lenC
@@ -432,7 +448,7 @@ func applyHole2Transform(c *Corpus, newName string, B, C []Node) (*Corpus, int, 
 	}
 
 	defBody := make([]Node, 0, 2+lenC)
-	defBody = append(defBody, QuotNode(B), SymNode("dip"))
+	defBody = append(defBody, QuotNode(B), SymNode(dipSym))
 	defBody = append(defBody, CloneNodes(C)...)
 
 	next := &Corpus{

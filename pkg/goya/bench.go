@@ -1018,3 +1018,104 @@ int main(int argc, char** argv) {
 		UniqueKernels:     nUnique,
 	}, nil
 }
+
+// PrimaryItemCount computes N_primary for dynamic op normalization:
+// max(1, outShape.ArrayLen) when output is KindArray, else max input KindArray length or 1.
+func PrimaryItemCount(inShapes []Shape, outShape Shape) int {
+	if outShape.Kind == KindArray && outShape.ArrayLen > 0 {
+		return outShape.ArrayLen
+	}
+	maxLen := 1
+	var walk func(s Shape)
+	walk = func(s Shape) {
+		switch s.Kind {
+		case KindArray:
+			if s.ArrayLen > maxLen {
+				maxLen = s.ArrayLen
+			}
+		case KindPair:
+			walk(*s.Left)
+			walk(*s.Right)
+		}
+	}
+	for _, sh := range inShapes {
+		walk(sh)
+	}
+	return maxLen
+}
+
+// EntryDynamicStat records hardware-aligned dynamic weighted op cost W_dyn(@e) for an entrypoint.
+type EntryDynamicStat struct {
+	ProblemID      string
+	TestsEvaluated int
+	MeanRawOps     float64
+	MeanPrimaryN   float64
+	WDyn           float64 // weighted ops / primary item, averaged across problem tests
+}
+
+// CorpusDynamicReport aggregates per-entrypoint W_dyn(@e) and W_dyn_total across a problem suite.
+type CorpusDynamicReport struct {
+	Entries   []EntryDynamicStat
+	ByProblem map[string]EntryDynamicStat
+	WDynTotal float64
+}
+
+// ComputeDynamicCosts evaluates each solved entrypoint across all tests in probs using VM dynamic op accounting.
+func ComputeDynamicCosts(c *goy.Corpus, probs []GoyaProblem) (*CorpusDynamicReport, error) {
+	if c == nil {
+		return nil, fmt.Errorf("nil corpus")
+	}
+	InitGoyaPrimitives()
+	if err := c.ValidateAndSortDAG(); err != nil {
+		return nil, err
+	}
+	solMap := c.SolutionMap()
+	rep := &CorpusDynamicReport{
+		ByProblem: make(map[string]EntryDynamicStat, len(probs)),
+	}
+	for _, p := range probs {
+		sol, hasSol := solMap[p.ID]
+		if !hasSol || len(p.Tests) == 0 {
+			continue
+		}
+		var sumWDyn, sumRaw, sumN float64
+		for tIdx, tc := range p.Tests {
+			inVals := make([]Value, len(tc.In))
+			inShapes := make([]Shape, len(tc.In))
+			for i, rawIn := range tc.In {
+				iv, err := ParseJSONValue(rawIn)
+				if err != nil {
+					return nil, fmt.Errorf("@%s test #%d input %d: %w", p.ID, tIdx+1, i, err)
+				}
+				inVals[i] = iv
+				inShapes[i] = iv.Shape
+			}
+			vm := NewVM(c)
+			vm.Stack = append(vm.Stack, inVals...)
+			if err := vm.EvalNodes(sol.Body); err != nil {
+				return nil, fmt.Errorf("@%s test #%d: %w", p.ID, tIdx+1, err)
+			}
+			if len(vm.Stack) != 1 {
+				return nil, fmt.Errorf("@%s test #%d: expected 1 output item, got %d", p.ID, tIdx+1, len(vm.Stack))
+			}
+			outVal := vm.Stack[0]
+			nPrim := PrimaryItemCount(inShapes, outVal.Shape)
+			rawOps := vm.DynamicOpCost()
+			sumRaw += rawOps
+			sumN += float64(nPrim)
+			sumWDyn += rawOps / float64(nPrim)
+		}
+		nt := float64(len(p.Tests))
+		st := EntryDynamicStat{
+			ProblemID:      p.ID,
+			TestsEvaluated: len(p.Tests),
+			MeanRawOps:     sumRaw / nt,
+			MeanPrimaryN:   sumN / nt,
+			WDyn:           sumWDyn / nt,
+		}
+		rep.Entries = append(rep.Entries, st)
+		rep.ByProblem[p.ID] = st
+		rep.WDynTotal += st.WDyn
+	}
+	return rep, nil
+}

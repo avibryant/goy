@@ -208,7 +208,11 @@ type PrimitiveInfo struct {
 }
 
 var BasePrimitives = []PrimitiveInfo{
-	// Stack (4)
+	// Stack Routing Sigils (v2) & Legacy Aliases (v1)
+	{"^", "route", "x -- x x", "Duplicate top item (v2 sigil)"},
+	{"_", "route", "x --", "Discard top item (v2 sigil)"},
+	{"~", "route", "x y -- y x", "Swap top two items (v2 sigil)"},
+	{"\\", "route", "x [Q] -- ... x", "Pop [Q] and x, execute Q on underlying stack, push x back (v2 sigil)"},
 	{"dup", "stack", "x -- x x", "Duplicate top item"},
 	{"drop", "stack", "x --", "Discard top item"},
 	{"swap", "stack", "x y -- y x", "Swap top two items"},
@@ -409,8 +413,8 @@ func (vm *VM) execWord(name string) error {
 		return vm.execSeq(body)
 	}
 	switch name {
-	case "dup":
-		v, err := vm.pop("dup")
+	case "dup", "^":
+		v, err := vm.pop(name)
 		if err != nil {
 			return err
 		}
@@ -418,15 +422,15 @@ func (vm *VM) execWord(name string) error {
 			return err
 		}
 		return vm.push(v)
-	case "drop":
-		_, err := vm.pop("drop")
+	case "drop", "_":
+		_, err := vm.pop(name)
 		return err
-	case "swap":
-		b, err := vm.pop("swap")
+	case "swap", "~":
+		b, err := vm.pop(name)
 		if err != nil {
 			return err
 		}
-		a, err := vm.pop("swap")
+		a, err := vm.pop(name)
 		if err != nil {
 			return err
 		}
@@ -434,12 +438,12 @@ func (vm *VM) execWord(name string) error {
 			return err
 		}
 		return vm.push(a)
-	case "dip":
-		q, err := vm.popList("dip")
+	case "dip", "\\":
+		q, err := vm.popList(name)
 		if err != nil {
 			return err
 		}
-		saved, err := vm.pop("dip")
+		saved, err := vm.pop(name)
 		if err != nil {
 			return err
 		}

@@ -214,21 +214,28 @@ func ValuesApproxEqual(got, want Value, absTol, relTol float64) bool {
 	return false
 }
 
-// GoyaPrimitives defines the 32 base primitives of Goya (unboxed tuples + parallel SOACs).
+// GoyaPrimitives defines the base primitives of Goya (MDL v2 routing sigils + legacy v1 aliases + unboxed tuples + parallel SOACs).
 var GoyaPrimitives = []goy.PrimitiveInfo{
-	// Stack (4)
-	{"dup", "stack", "x -- x x", "Duplicate top item"},
-	{"drop", "stack", "x --", "Discard top item"},
-	{"swap", "stack", "x y -- y x", "Swap top two items"},
-	{"dip", "stack", "x [Q] -- ... x", "Pop [Q] and x, run Q on stack below, push x back"},
+	// MDL v2 Compile-Time SymVal Routing Sigils (7) — 0.05 plumbing weight, 0 SSA ops
+	{"^", "route", "x -- x x", "Duplicate top item (v2 routing sigil, 0.05 weight)"},
+	{"_", "route", "x --", "Discard top item (v2 routing sigil, 0.05 weight)"},
+	{"~", "route", "x y -- y x", "Swap top two items (v2 routing sigil, 0.05 weight)"},
+	{`\`, "route", "x [Q] -- ... x", "Pop [Q] and x, run Q on stack below, push x back (v2 routing sigil, 0.05 weight)"},
+	{",", "route", "a b -- (a, b)", "Pack two data values into an unboxed compile-time pair (v2 routing sigil, 0.05 weight)"},
+	{".", "route", "(a, b) -- a b", "Unpack a pair onto the stack (v2 routing sigil, 0.05 weight)"},
+	{"'", "route", "x [Q] -- [x Q]", "Capture data value x onto the front of quotation [Q] (v2 routing sigil, 0.05 weight)"},
 
-	// Static Register Tuples (2)
-	{"pair", "tuple", "a b -- (a, b)", "Pack two data values into an unboxed compile-time pair"},
-	{"unpair", "tuple", "(a, b) -- a b", "Unpack a pair onto the stack"},
+	// Legacy v1 Stack & Tuple Routing Aliases (rejected under -strict-v2)
+	{"dup", "stack", "x -- x x", "Duplicate top item (v1 alias for ^)"},
+	{"drop", "stack", "x --", "Discard top item (v1 alias for _)"},
+	{"swap", "stack", "x y -- y x", "Swap top two items (v1 alias for ~)"},
+	{"dip", "stack", "x [Q] -- ... x", "Pop [Q] and x, run Q on stack below, push x back (v1 alias for \\)"},
+	{"pair", "tuple", "a b -- (a, b)", "Pack two data values into an unboxed compile-time pair (v1 alias for ,)"},
+	{"unpair", "tuple", "(a, b) -- a b", "Unpack a pair onto the stack (v1 alias for .)"},
 
-	// Quotations (2)
-	{"i", "comb", "[Q] -- ...", "Execute quotation [Q]"},
-	{"curry", "comb", "x [Q] -- [x Q]", "Capture data value x onto the front of quotation [Q]"},
+	// Quotations (i = 1.0 compute weight; curry = v1 alias for ')
+	{"i", "comb", "[Q] -- ...", "Execute quotation [Q] (1.0 compute weight)"},
+	{"curry", "comb", "x [Q] -- [x Q]", "Capture data value x onto the front of quotation [Q] (v1 alias for ')"},
 
 	// Scalar Math, Comparison & Branchless Select (13)
 	{"+", "arith", "a b -- (a+b)", "Addition (i32+i32 -> i32, else f32)"},
@@ -271,11 +278,16 @@ func InitGoyaPrimitives() {
 }
 
 type VM struct {
-	Stack    []Value
-	Dict     map[string][]goy.Node
-	Steps    int
-	MaxSteps int
-	depth    int
+	Stack       []Value
+	Dict        map[string][]goy.Node
+	Steps       int
+	OpHalfUnits int64 // exact dynamic weighted op accumulator in half-units (2 = 1.0, 3 = 1.5, 4 = 2.0, 8 = 4.0)
+	MaxSteps    int
+	depth       int
+}
+
+func (vm *VM) DynamicOpCost() float64 {
+	return float64(vm.OpHalfUnits) * 0.5
 }
 
 func NewVM(c *goy.Corpus) *VM {
@@ -295,11 +307,12 @@ func (vm *VM) subVM(initStack ...Value) *VM {
 	s := make([]Value, len(initStack))
 	copy(s, initStack)
 	return &VM{
-		Stack:    s,
-		Dict:     vm.Dict,
-		Steps:    vm.Steps,
-		MaxSteps: vm.MaxSteps,
-		depth:    vm.depth,
+		Stack:       s,
+		Dict:        vm.Dict,
+		Steps:       vm.Steps,
+		OpHalfUnits: vm.OpHalfUnits,
+		MaxSteps:    vm.MaxSteps,
+		depth:       vm.depth,
 	}
 }
 
@@ -469,33 +482,33 @@ func (vm *VM) execWord(name string) error {
 		return vm.EvalNodes(body)
 	}
 	switch name {
-	case "dup":
-		v, err := vm.pop("dup")
+	case "dup", "^":
+		v, err := vm.pop(name)
 		if err != nil {
 			return err
 		}
 		_ = vm.push(v)
 		return vm.push(v)
-	case "drop":
-		_, err := vm.pop("drop")
+	case "drop", "_":
+		_, err := vm.pop(name)
 		return err
-	case "swap":
-		b, err := vm.pop("swap")
+	case "swap", "~":
+		b, err := vm.pop(name)
 		if err != nil {
 			return err
 		}
-		a, err := vm.pop("swap")
+		a, err := vm.pop(name)
 		if err != nil {
 			return err
 		}
 		_ = vm.push(b)
 		return vm.push(a)
-	case "dip":
-		q, err := vm.popQuot("dip")
+	case "dip", `\`:
+		q, err := vm.popQuot(name)
 		if err != nil {
 			return err
 		}
-		x, err := vm.pop("dip")
+		x, err := vm.pop(name)
 		if err != nil {
 			return err
 		}
@@ -504,12 +517,12 @@ func (vm *VM) execWord(name string) error {
 		}
 		return vm.push(x)
 
-	case "pair":
-		b, err := vm.pop("pair")
+	case "pair", ",":
+		b, err := vm.pop(name)
 		if err != nil {
 			return err
 		}
-		a, err := vm.pop("pair")
+		a, err := vm.pop(name)
 		if err != nil {
 			return err
 		}
@@ -518,13 +531,13 @@ func (vm *VM) execWord(name string) error {
 			return err
 		}
 		return vm.push(pv)
-	case "unpair":
-		p, err := vm.pop("unpair")
+	case "unpair", ".":
+		p, err := vm.pop(name)
 		if err != nil {
 			return err
 		}
 		if p.Kind != KindPair {
-			return fmt.Errorf("unpair: expected pair, got %s", p.String())
+			return fmt.Errorf("%s: expected pair, got %s", name, p.String())
 		}
 		_ = vm.push(*p.Left)
 		return vm.push(*p.Right)
@@ -535,17 +548,17 @@ func (vm *VM) execWord(name string) error {
 			return err
 		}
 		return vm.execQuot(q)
-	case "curry":
-		q, err := vm.popQuot("curry")
+	case "curry", "'":
+		q, err := vm.popQuot(name)
 		if err != nil {
 			return err
 		}
-		x, err := vm.pop("curry")
+		x, err := vm.pop(name)
 		if err != nil {
 			return err
 		}
 		if x.Kind == KindQuot {
-			return fmt.Errorf("curry: expected data value to capture (use concatenation inside quotations for code)")
+			return fmt.Errorf("%s: expected data value to capture (use concatenation inside quotations for code)", name)
 		}
 		bound := make([]Value, 0, len(q.Bound)+1)
 		bound = append(bound, x)
@@ -561,6 +574,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 2 // 1.0
 		if a.Kind == KindInt && b.Kind == KindInt {
 			return vm.push(IntVal(a.I32 + b.I32))
 		}
@@ -574,6 +588,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 2 // 1.0
 		if a.Kind == KindInt && b.Kind == KindInt {
 			return vm.push(IntVal(a.I32 - b.I32))
 		}
@@ -587,6 +602,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 2 // 1.0
 		if a.Kind == KindInt && b.Kind == KindInt {
 			return vm.push(IntVal(a.I32 * b.I32))
 		}
@@ -600,6 +616,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 8 // 4.0
 		if a.Kind == KindInt && b.Kind == KindInt {
 			if b.I32 == 0 {
 				return fmt.Errorf("/: integer division by zero")
@@ -624,6 +641,7 @@ func (vm *VM) execWord(name string) error {
 		if b == 0 {
 			return fmt.Errorf("%%: modulo by zero")
 		}
+		vm.OpHalfUnits += 8 // 4.0
 		_, r := euclidDivMod32(a, b)
 		return vm.push(IntVal(r))
 	case "sin":
@@ -631,18 +649,21 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 8 // 4.0
 		return vm.push(FloatVal(float32(math.Sin(float64(x.AsF32())))))
 	case "cos":
 		x, err := vm.popNum("cos")
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 8 // 4.0
 		return vm.push(FloatVal(float32(math.Cos(float64(x.AsF32())))))
 	case "exp":
 		x, err := vm.popNum("exp")
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 8 // 4.0
 		return vm.push(FloatVal(float32(math.Exp(float64(x.AsF32())))))
 	case "sqrt":
 		x, err := vm.popNum("sqrt")
@@ -657,6 +678,7 @@ func (vm *VM) execWord(name string) error {
 				return fmt.Errorf("sqrt: negative argument %v", xf)
 			}
 		}
+		vm.OpHalfUnits += 8 // 4.0
 		return vm.push(FloatVal(float32(math.Sqrt(float64(xf)))))
 
 	case "=":
@@ -668,6 +690,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 2 // 1.0
 		if a.IsNumeric() && b.IsNumeric() {
 			if a.Kind == KindInt && b.Kind == KindInt {
 				return vm.push(BoolVal(a.I32 == b.I32))
@@ -687,6 +710,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 2 // 1.0
 		if a.Kind == KindInt && b.Kind == KindInt {
 			return vm.push(BoolVal(a.I32 < b.I32))
 		}
@@ -700,6 +724,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 2 // 1.0
 		if a.Kind == KindInt && b.Kind == KindInt {
 			return vm.push(BoolVal(a.I32 > b.I32))
 		}
@@ -721,6 +746,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 2 // 1.0
 		return vm.push(out)
 
 	case "not":
@@ -728,6 +754,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 2 // 1.0
 		return vm.push(BoolVal(!b))
 	case "and":
 		b, err := vm.popBool("and")
@@ -738,6 +765,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 2 // 1.0
 		return vm.push(BoolVal(a && b))
 	case "or":
 		b, err := vm.popBool("or")
@@ -748,6 +776,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 2 // 1.0
 		return vm.push(BoolVal(a || b))
 
 	case "branch":
@@ -763,6 +792,7 @@ func (vm *VM) execWord(name string) error {
 		if err != nil {
 			return err
 		}
+		vm.OpHalfUnits += 2 // +1.0 structured branch overhead
 		if cond {
 			return vm.execQuot(tQ)
 		}
@@ -790,11 +820,13 @@ func (vm *VM) execWord(name string) error {
 			if vm.Steps > vm.MaxSteps {
 				return fmt.Errorf("step limit (%d) exceeded in while", vm.MaxSteps)
 			}
+			vm.OpHalfUnits += 4 // +2.0 dynamic loop-carry / branch overhead per condition check
 			cvm := vm.subVM(state)
 			if err := cvm.execQuot(condQ); err != nil {
 				return err
 			}
 			vm.Steps = cvm.Steps
+			vm.OpHalfUnits = cvm.OpHalfUnits
 			if len(cvm.Stack) != 1 || cvm.Stack[0].Kind != KindBool {
 				return fmt.Errorf("while: cond quotation must map (state -- bool), left %d items", len(cvm.Stack))
 			}
@@ -806,6 +838,7 @@ func (vm *VM) execWord(name string) error {
 				return err
 			}
 			vm.Steps = bvm.Steps
+			vm.OpHalfUnits = bvm.OpHalfUnits
 			if len(bvm.Stack) != 1 || !bvm.Stack[0].Shape.Equal(initShape) {
 				gotStr := "(wrong arity)"
 				if len(bvm.Stack) == 1 {
@@ -832,6 +865,7 @@ func (vm *VM) execWord(name string) error {
 				return err
 			}
 			vm.Steps = sub.Steps
+			vm.OpHalfUnits = sub.OpHalfUnits
 			if len(sub.Stack) != 1 {
 				return fmt.Errorf("map: quotation must map (elem -- elem'), left %d items", len(sub.Stack))
 			}
@@ -866,6 +900,7 @@ func (vm *VM) execWord(name string) error {
 				return err
 			}
 			vm.Steps = sub.Steps
+			vm.OpHalfUnits = sub.OpHalfUnits
 			if len(sub.Stack) != 1 {
 				return fmt.Errorf("zip: quotation must map (a b -- c), left %d items", len(sub.Stack))
 			}
@@ -900,6 +935,7 @@ func (vm *VM) execWord(name string) error {
 				return err
 			}
 			vm.Steps = sub.Steps
+			vm.OpHalfUnits = sub.OpHalfUnits
 			if len(sub.Stack) != 1 || !sub.Stack[0].Shape.Equal(accShape) {
 				return fmt.Errorf("reduce: step must preserve accumulator shape %s", accShape.String())
 			}
@@ -1016,6 +1052,7 @@ func (vm *VM) execWord(name string) error {
 		if idx < 0 || int(idx) >= len(arr.Elems) {
 			return fmt.Errorf("at: index %d out of bounds [0, %d)", idx, len(arr.Elems))
 		}
+		vm.OpHalfUnits += 3 // 1.5
 		return vm.push(arr.Elems[idx])
 
 	case "length":

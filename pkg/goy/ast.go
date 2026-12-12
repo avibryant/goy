@@ -361,6 +361,10 @@ func parseAtom(tok string) (Node, error) {
 		}
 		return StrNode(unq), nil
 	}
+	if IsAmbiguousLeadingDot(tok) {
+		digits := tok[1:]
+		return Node{}, fmt.Errorf("ambiguous leading-dot token %q: write \"0.%s\" for float literal, or \"..\" / \"._%s\" for tuple plumbing", tok, digits, digits)
+	}
 	if tok == "true" {
 		return BoolNode(true), nil
 	}
@@ -378,12 +382,38 @@ func parseAtom(tok string) (Node, error) {
 	return SymNode(tok), nil
 }
 
-func isFloatLiteralToken(tok string) bool {
-	lower := strings.ToLower(tok)
-	if strings.Contains(lower, "nan") || strings.Contains(lower, "inf") || strings.HasPrefix(lower, "0x") {
+// IsAmbiguousLeadingDot matches `^\.[0-9]+$` (e.g. `.3`, `.25`), which is rejected to prevent
+// confusion between leading-dot float literals (`0.3`) and tuple-unpair sigil words (`..`, `._3`).
+func IsAmbiguousLeadingDot(tok string) bool {
+	if len(tok) < 2 || tok[0] != '.' {
 		return false
 	}
-	return strings.ContainsAny(tok, ".eE") && (unicode.IsDigit(rune(tok[0])) || (len(tok) > 1 && (tok[0] == '-' || tok[0] == '+' || tok[0] == '.')))
+	for i := 1; i < len(tok); i++ {
+		if tok[i] < '0' || tok[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isFloatLiteralToken(tok string) bool {
+	if len(tok) == 0 || strings.ContainsRune(tok, '_') {
+		return false
+	}
+	lower := strings.ToLower(tok)
+	if strings.Contains(lower, "nan") || strings.Contains(lower, "inf") || strings.Contains(lower, "0x") {
+		return false
+	}
+	if !strings.ContainsAny(tok, ".eE") {
+		return false
+	}
+	startsWithDigit := unicode.IsDigit(rune(tok[0])) ||
+		(len(tok) > 1 && (tok[0] == '-' || tok[0] == '+') && unicode.IsDigit(rune(tok[1])))
+	if !startsWithDigit {
+		return false
+	}
+	_, err := strconv.ParseFloat(tok, 64)
+	return err == nil
 }
 
 // ParseSeq parses a standalone sequence of Goy tokens (such as a single expression or test stack).
@@ -454,6 +484,10 @@ func ParseCorpus(src string) (*Corpus, error) {
 			name := toks[pos+1]
 			if name == ":" || name == ";" || name == "[" || name == "]" || strings.HasPrefix(name, "@") || strings.HasPrefix(name, "\"") {
 				return nil, fmt.Errorf("invalid word name %q", name)
+			}
+			if IsAmbiguousLeadingDot(name) {
+				digits := name[1:]
+				return nil, fmt.Errorf("ambiguous leading-dot token %q: write \"0.%s\" for float literal, or \"..\" / \"._%s\" for tuple plumbing", name, digits, digits)
 			}
 			if _, err := strconv.ParseInt(name, 10, 64); err == nil || isFloatLiteralToken(name) || name == "true" || name == "false" {
 				return nil, fmt.Errorf("word name %q cannot be a literal", name)
@@ -603,6 +637,19 @@ func (c *Corpus) ValidateAndSortDAG() error {
 		}
 	}
 	c.Dict = sorted
+
+	// Always enforce MDL v2 sigil naming direction 1: any dictionary word whose name consists
+	// solely of sigils (^ _ ~ \ , . ') and digits (with >=1 sigil, 0 letters) MUST be pure-plumbing.
+	plumbMap := c.ClassifyPlumbingWords(false)
+	for _, w := range c.Dict {
+		if IsAmbiguousLeadingDot(w.Name) {
+			digits := w.Name[1:]
+			return fmt.Errorf("ambiguous leading-dot token %q: write \"0.%s\" for float literal, or \"..\" / \"._%s\" for tuple plumbing", w.Name, digits, digits)
+		}
+		if IsSigilAndDigitOnly(w.Name) && !plumbMap[w.Name] {
+			return fmt.Errorf("pure-plumbing sigil word %q cannot contain compute operations", w.Name)
+		}
+	}
 	return nil
 }
 

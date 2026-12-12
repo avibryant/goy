@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -45,6 +46,8 @@ func main() {
 		err = cmdPipeline(args)
 	case "grad":
 		err = cmdGrad(args)
+	case "migrate-v2":
+		err = cmdMigrateV2(args)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n", cmd)
 		printUsage()
@@ -60,18 +63,46 @@ func printUsage() {
 	fmt.Println(`goya — Concatenative Unboxed-Tuple & Parallel-SOAC Compiler (C99 SIMD + Apple Metal MSL)
 
 Commands:
-  primitives   List the 33 base Goya primitives
-  check        Verify DAG, Metal compilability, and run tests (-backend vm|c)
-  stats        Exact lexeme ledger, per-word ROI, and expansion ratio
-  suggest      Mine contiguous spans & higher-order combinators + Re-Pair lookahead
-  extract      Deterministically extract a candidate (-id N or -span "...") under -name
-  inline       Deterministically inline and remove a word
-  prune        Inline and remove unprofitable words (NetSaved <= 0)
-  repair       Run mechanical greedy AST Re-Pair to fixed point
+  primitives   List base Goya primitives (including MDL v2 routing sigils ^ _ ~ \ , . ')
+  check        Verify DAG, Metal compilability, and run tests (-backend vm|c, -strict-v2)
+  stats        Exact v1 lexeme & MDL v2 static/dynamic ledger (-problems, -strict-v2)
+  suggest      Mine contiguous spans & higher-order combinators (-v2, -strict-v2)
+  extract      Deterministically extract a candidate (-id N or -span "...") under -name (-v2, -strict-v2)
+  inline       Deterministically inline and remove a word (-strict-v2)
+  prune        Inline and remove unprofitable words (NetSaved <= 0; -v2, -strict-v2)
+  repair       Run mechanical greedy AST Re-Pair to fixed point (-v2, -strict-v2)
   expand       Inline all dictionary words down to base primitives
+  migrate-v2   Deterministically rewrite a v1 corpus into strict MDL v2 sigils & sigil+digit plumbing names
   compile      Compile an entrypoint to C99 (-O3) and Apple Metal (.metal + GPU runner)
   pipeline     Compile a multi-stage PDE schedule (e.g. VOF + Mom + Poisson + Project) into C99 & Metal runners
   grad         Source-to-source concatenative reverse-mode AD (.goya -> .goya VJP / fwd+bwd)`)
+}
+
+func loadCorpusOpts(path string, strictV2 bool) (*goy.Corpus, error) {
+	c, err := loadCorpus(path)
+	if err != nil {
+		return nil, err
+	}
+	if strictV2 {
+		if err := c.ValidateStrictV2(); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+func saveCorpusOpts(path string, c *goy.Corpus, strictV2 bool) error {
+	goya.InitGoyaPrimitives()
+	if strictV2 {
+		if err := c.ValidateStrictV2(); err != nil {
+			return err
+		}
+	} else {
+		if err := c.ValidateAndSortDAG(); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(path, []byte(goy.FormatCorpus(c)), 0644)
 }
 
 func loadCorpus(path string) (*goy.Corpus, error) {
@@ -106,10 +137,11 @@ func cmdCheck(args []string) error {
 	probsPath := fs.String("problems", "problems.json", "path to problems .json")
 	requireAll := fs.Bool("all", false, "require all problems solved")
 	backend := fs.String("backend", "vm", "execution backend: vm (fast + Metal shape check) or c (clang -O3)")
+	strictV2 := fs.Bool("strict-v2", false, "enforce strict MDL v2 sigil & pure-plumbing naming contract")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	c, err := loadCorpus(*corpusPath)
+	c, err := loadCorpusOpts(*corpusPath, *strictV2)
 	if err != nil {
 		return err
 	}
@@ -132,18 +164,22 @@ func cmdCheck(args []string) error {
 	if exp != nil {
 		expLex = exp.TotalLexemes()
 	}
-	fmt.Printf("\nSummary: %d/%d passed | Dict: %d lexemes (%d words) | Entrypoints: %d lexemes | TOTAL: %d lexemes (expanded: %d)\n",
-		passed, len(results), c.DictLexemes(), len(c.Dict), c.SolutionLexemes(), c.TotalLexemes(), expLex)
+	led := c.ComputeV2Ledger(*strictV2)
+	fmt.Printf("\nSummary: %d/%d passed | Dict: %d lexemes (%d words) | Entrypoints: %d lexemes | TOTAL: %d lexemes (expanded: %d) | MDL v2 L_static: %.2f (L_comp: %.2f + L_plumb: %.2f)\n",
+		passed, len(results), c.DictLexemes(), len(c.Dict), c.SolutionLexemes(), c.TotalLexemes(), expLex,
+		led.LStatic(), led.LCompute(), led.LPlumbing())
 	return verifyErr
 }
 
 func cmdStats(args []string) error {
 	fs := flag.NewFlagSet("stats", flag.ContinueOnError)
 	corpusPath := fs.String("corpus", "hydrostatics.goya", "path to .goya corpus")
+	probsPath := fs.String("problems", "", "optional problems.json to compute hardware-aligned dynamic op cost W_dyn")
+	strictV2 := fs.Bool("strict-v2", false, "enforce strict MDL v2 sigil & pure-plumbing naming contract")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	c, err := loadCorpus(*corpusPath)
+	c, err := loadCorpusOpts(*corpusPath, *strictV2)
 	if err != nil {
 		return err
 	}
@@ -164,43 +200,141 @@ func cmdStats(args []string) error {
 	fmt.Printf("  Expanded Primitives: %4d lexemes  (%.1f%% of expanded, %+d net)\n",
 		expTotal, ratio*100.0, total-expTotal)
 
-	wStats := goy.ComputeWordStats(c)
+	led := c.ComputeV2Ledger(*strictV2)
+	expLed := exp.ComputeV2Ledger(*strictV2)
+	fmt.Printf("\n=== Goya MDL v2 Ledger ===\n")
+	fmt.Printf("  Dictionary V2:       %8.2f  (%d words: %d [plumb], %d [comp])\n",
+		led.LDict(), len(c.Dict), led.PlumbWords, led.CompWords)
+	fmt.Printf("  Entrypoints V2:      %8.2f  (%d problems, +1.00 framing each)\n",
+		led.LEntry(), len(c.Solutions))
+	fmt.Printf("  L_compute:           %8.2f  (%d units)\n", led.LCompute(), led.ComputeUnits)
+	fmt.Printf("  L_plumbing:          %8.2f  (%d tokens * 0.05)\n", led.LPlumbing(), led.PlumbingUnits)
+	fmt.Printf("  L_static:            %8.2f  (L_compute + L_plumbing, %d units; expanded: %.2f)\n",
+		led.LStatic(), led.StaticUnits, expLed.LStatic())
+
+	var dynRep *goya.CorpusDynamicReport
+	if *probsPath != "" {
+		probs, err := goya.LoadGoyaProblems(*probsPath)
+		if err != nil {
+			return err
+		}
+		dynRep, err = goya.ComputeDynamicCosts(c, probs)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("\n=== Dynamic Op Cost (W_dyn, Hardware-Aligned) ===\n")
+		for _, ed := range dynRep.Entries {
+			fmt.Printf("  @%-23s W_dyn = %9.2f  (mean raw ops: %.1f / N_primary: %.1f across %d tests)\n",
+				ed.ProblemID, ed.WDyn, ed.MeanRawOps, ed.MeanPrimaryN, ed.TestsEvaluated)
+		}
+		fmt.Printf("  W_dyn_total:         %8.2f\n", dynRep.WDynTotal)
+		fmt.Printf("  Combined Score:      %8.2f  (L_static %.2f + W_dyn_total %.2f)\n",
+			led.LStatic()+dynRep.WDynTotal, led.LStatic(), dynRep.WDynTotal)
+	}
+
+	wStats := goy.ComputeWordStatsV2(c, *strictV2)
 	if len(wStats) > 0 {
 		fmt.Printf("\n=== Dictionary Words ===\n")
-		fmt.Printf("  %-20s %5s %5s %8s  %s\n", "WORD", "COST", "USES", "NET_SAVE", "BODY")
-		fmt.Printf("  %-20s %5s %5s %8s  %s\n", "----", "----", "----", "--------", "----")
+		fmt.Printf("  %-18s %-7s %5s %5s %8s %7s %8s  %s\n",
+			"WORD", "TAG", "USES", "V1_C", "V1_SAVE", "V2_COST", "V2_SAVE", "BODY")
+		fmt.Printf("  %-18s %-7s %5s %5s %8s %7s %8s  %s\n",
+			"----", "---", "----", "----", "-------", "-------", "-------", "----")
 		for _, st := range wStats {
 			flagStr := ""
-			if st.NetSaved <= 0 {
-				flagStr = "  <-- UNPROFITABLE"
+			if st.NetSavedUnits <= 0 {
+				flagStr = "  <-- V2_UNPROFITABLE"
+			} else if st.V1NetSaved <= 0 {
+				flagStr = "  <-- V1_UNPROFITABLE"
 			}
-			fmt.Printf("  %-20s %5d %5d %+8d  %s%s\n", st.Name, st.DefCost, st.Uses, st.NetSaved, st.Body, flagStr)
+			fmt.Printf("  %-18s %-7s %5d %5d %+8d %7.2f %+8.2f  %s%s\n",
+				st.Name, st.Tag, st.Uses, st.V1DefCost, st.V1NetSaved, st.DefCost(), st.NetSaved(), st.Body, flagStr)
 		}
 	}
 	expMap := exp.SolutionMap()
 	if len(c.Solutions) > 0 {
 		fmt.Printf("\n=== Entrypoints ===\n")
 		for _, s := range c.Solutions {
-			fmt.Printf("  @%-23s %4d (expanded %5d)  %s\n",
-				s.ProblemID, s.Lexemes(), expMap[s.ProblemID].Lexemes(), goy.FormatSeq(s.Body))
+			eStatic := goy.UnitsToScore(led.EntryUnitsByID[s.ProblemID])
+			expStatic := goy.UnitsToScore(expLed.EntryUnitsByID[s.ProblemID])
+			if dynRep != nil {
+				if ed, ok := dynRep.ByProblem[s.ProblemID]; ok {
+					fmt.Printf("  @%-23s %4d lex (exp %5d) | L_static=%6.2f (exp %7.2f) | W_dyn=%8.2f  %s\n",
+						s.ProblemID, s.Lexemes(), expMap[s.ProblemID].Lexemes(), eStatic, expStatic, ed.WDyn, goy.FormatSeq(s.Body))
+					continue
+				}
+			}
+			fmt.Printf("  @%-23s %4d lex (exp %5d) | L_static=%6.2f (exp %7.2f)  %s\n",
+				s.ProblemID, s.Lexemes(), expMap[s.ProblemID].Lexemes(), eStatic, expStatic, goy.FormatSeq(s.Body))
 		}
 	}
 	return nil
 }
 
+func v2MinUnitsFromFlag(minFlag float64) int {
+	if minFlag <= 0 {
+		return 1 // strictly profitable: BeforeUnits - AfterUnits > 0 (>= 0.05)
+	}
+	u := int(math.Round(minFlag * float64(goy.V2UnitScale)))
+	if u < 1 {
+		return 1
+	}
+	return u
+}
+
 func cmdSuggest(args []string) error {
 	fs := flag.NewFlagSet("suggest", flag.ContinueOnError)
 	corpusPath := fs.String("corpus", "hydrostatics.goya", "path to .goya corpus")
-	minSaved := fs.Int("min", 0, "minimum NetSaved")
+	minSaved := fs.Float64("min", 0, "minimum NetSaved (lexemes in v1, L_static score in -v2)")
 	limit := fs.Int("limit", 20, "max candidates")
 	lookahead := fs.Bool("lookahead", true, "run Re-Pair lookahead")
+	useV2 := fs.Bool("v2", false, "rank candidates using MDL v2 L_static units")
+	strictV2 := fs.Bool("strict-v2", false, "enforce strict MDL v2 sigil & pure-plumbing naming contract")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	c, err := loadCorpus(*corpusPath)
+	c, err := loadCorpusOpts(*corpusPath, *strictV2)
 	if err != nil {
 		return err
 	}
+	if *useV2 {
+		led := c.ComputeV2Ledger(*strictV2)
+		fmt.Printf("Current MDL v2 L_static: %.2f (L_compute: %.2f + L_plumbing: %.2f | %d lexemes)\n\n",
+			led.LStatic(), led.LCompute(), led.LPlumbing(), c.TotalLexemes())
+		for _, st := range goy.ComputeWordStatsV2(c, *strictV2) {
+			if st.NetSavedUnits <= 0 {
+				fmt.Printf("NOTE: %s %q has v2 NetSaved=%+.2f -- run `goya prune -v2`.\n", st.Tag, st.Name, st.NetSaved())
+			}
+		}
+		minUnits := v2MinUnitsFromFlag(*minSaved)
+		cands := goy.MineCandidatesV2(c, minUnits, *limit, *strictV2)
+		if len(cands) == 0 {
+			fmt.Printf("No single-step v2 candidates with NetSaved >= %.2f.\n", goy.UnitsToScore(minUnits))
+		} else {
+			fmt.Printf("  %-4s %-7s %-6s %-6s %5s %7s %8s  %-34s  %s\n",
+				"ID", "TAG", "NAME", "KIND", "OCCS", "V2_COST", "V2_SAVE", "DEFINITION", "SITES")
+			for _, cand := range cands {
+				fmt.Printf("  #%-3d %-7s %-6s %-6s %5d %7.2f %+8.2f  %-34s  [%s]\n",
+					cand.ID, cand.Tag, cand.SuggestedName, cand.Kind, cand.Occurrences,
+					cand.DefCost(), cand.NetSaved(), cand.DefBodyStr, strings.Join(cand.Sites, ", "))
+				if cand.Kind != "span" {
+					fmt.Printf("       rewrite: %s\n", cand.Pattern)
+				}
+			}
+		}
+		if *lookahead {
+			incRP, err1 := goy.GreedyRePairV2(c, false, *strictV2)
+			primRP, err2 := goy.GreedyRePairV2(c, true, *strictV2)
+			if err1 == nil && err2 == nil {
+				incL := incRP.ComputeV2Ledger(*strictV2).LStatic()
+				primL := primRP.ComputeV2Ledger(*strictV2).LStatic()
+				fmt.Printf("\nIncremental Re-Pair v2 floor:     %.2f (%+.2f)\n", incL, incL-led.LStatic())
+				fmt.Printf("From-Primitives Re-Pair v2 floor: %.2f (%+.2f)\n", primL, primL-led.LStatic())
+			}
+		}
+		return nil
+	}
+
+	minV1 := int(math.Round(*minSaved))
 	fmt.Printf("Current total: %d lexemes (Dict: %d, Entrypoints: %d)\n\n",
 		c.TotalLexemes(), c.DictLexemes(), c.SolutionLexemes())
 	for _, st := range goy.ComputeWordStats(c) {
@@ -208,9 +342,9 @@ func cmdSuggest(args []string) error {
 			fmt.Printf("NOTE: %q has NetSaved=%+d -- run `goya prune`.\n", st.Name, st.NetSaved)
 		}
 	}
-	cands := goy.MineCandidates(c, *minSaved, *limit)
+	cands := goy.MineCandidates(c, minV1, *limit)
 	if len(cands) == 0 {
-		fmt.Printf("No single-step candidates with NetSaved >= %d.\n", *minSaved)
+		fmt.Printf("No single-step candidates with NetSaved >= %d.\n", minV1)
 	} else {
 		fmt.Printf("  %-4s %-6s %5s %5s %8s  %-34s  %s\n", "ID", "KIND", "OCCS", "COST", "NET_SAVE", "DEFINITION", "SITES")
 		for _, cand := range cands {
@@ -236,34 +370,63 @@ func cmdExtract(args []string) error {
 	fs := flag.NewFlagSet("extract", flag.ContinueOnError)
 	corpusPath := fs.String("corpus", "hydrostatics.goya", "path to .goya corpus")
 	probsPath := fs.String("problems", "", "optional problems.json to verify")
-	name := fs.String("name", "", "word name")
+	name := fs.String("name", "", "word name (optional in -v2 -id mode, where suggested name is used if omitted)")
 	id := fs.Int("id", 0, "candidate ID")
 	span := fs.String("span", "", "explicit span")
-	minSaved := fs.Int("min", 0, "minSaved matching suggest")
+	minSaved := fs.Float64("min", 0, "minSaved matching suggest")
 	limit := fs.Int("limit", 20, "limit matching suggest")
+	useV2 := fs.Bool("v2", false, "extract candidate from MDL v2 suggest ranking")
+	strictV2 := fs.Bool("strict-v2", false, "enforce strict MDL v2 sigil & pure-plumbing naming contract")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *name == "" || ((*id == 0) == (*span == "")) {
-		return fmt.Errorf("specify -name <word> and one of -id or -span")
+	if (*id == 0) == (*span == "") {
+		return fmt.Errorf("specify exactly one of -id or -span")
 	}
-	c, err := loadCorpus(*corpusPath)
+	if *name == "" && !(*useV2 && *id != 0) {
+		return fmt.Errorf("specify -name <word>")
+	}
+	c, err := loadCorpusOpts(*corpusPath, *strictV2)
 	if err != nil {
 		return err
 	}
 	before := c.TotalLexemes()
+	beforeV2 := c.ComputeV2Ledger(*strictV2).LStatic()
+	chosenName := *name
+
 	var next *goy.Corpus
-	if *id != 0 {
-		cands := goy.MineCandidates(c, *minSaved, *limit)
-		if *id < 1 || *id > len(cands) {
-			return fmt.Errorf("id #%d out of range", *id)
+	if *useV2 {
+		if *id != 0 {
+			minUnits := v2MinUnitsFromFlag(*minSaved)
+			cands := goy.MineCandidatesV2(c, minUnits, *limit, *strictV2)
+			if *id < 1 || *id > len(cands) {
+				return fmt.Errorf("id #%d out of range (1..%d)", *id, len(cands))
+			}
+			if chosenName == "" {
+				chosenName = cands[*id-1].SuggestedName
+			}
+			next, err = goy.ApplyCandidateV2(c, cands[*id-1], chosenName, *strictV2)
+		} else {
+			next, _, err = goy.ExtractExplicitSpan(c, chosenName, *span)
 		}
-		next, err = goy.ApplyCandidate(c, cands[*id-1], *name)
 	} else {
-		next, _, err = goy.ExtractExplicitSpan(c, *name, *span)
+		if *id != 0 {
+			cands := goy.MineCandidates(c, int(math.Round(*minSaved)), *limit)
+			if *id < 1 || *id > len(cands) {
+				return fmt.Errorf("id #%d out of range", *id)
+			}
+			next, err = goy.ApplyCandidate(c, cands[*id-1], chosenName)
+		} else {
+			next, _, err = goy.ExtractExplicitSpan(c, chosenName, *span)
+		}
 	}
 	if err != nil {
 		return err
+	}
+	if *strictV2 {
+		if err := next.ValidateStrictV2(); err != nil {
+			return err
+		}
 	}
 	if *probsPath != "" {
 		probs, err := goya.LoadGoyaProblems(*probsPath)
@@ -274,10 +437,16 @@ func cmdExtract(args []string) error {
 			return fmt.Errorf("verification failed (aborted): %w", err)
 		}
 	}
-	if err := saveCorpus(*corpusPath, next); err != nil {
+	if err := saveCorpusOpts(*corpusPath, next, *strictV2); err != nil {
 		return err
 	}
-	fmt.Printf("Extracted %q: %d -> %d lexemes (%+d)\n", *name, before, next.TotalLexemes(), next.TotalLexemes()-before)
+	if *useV2 {
+		afterV2 := next.ComputeV2Ledger(*strictV2).LStatic()
+		fmt.Printf("Extracted %q: L_static %.2f -> %.2f (%+.2f) | %d -> %d lexemes (%+d)\n",
+			chosenName, beforeV2, afterV2, afterV2-beforeV2, before, next.TotalLexemes(), next.TotalLexemes()-before)
+	} else {
+		fmt.Printf("Extracted %q: %d -> %d lexemes (%+d)\n", chosenName, before, next.TotalLexemes(), next.TotalLexemes()-before)
+	}
 	return nil
 }
 
@@ -286,10 +455,11 @@ func cmdInline(args []string) error {
 	corpusPath := fs.String("corpus", "hydrostatics.goya", "path to .goya corpus")
 	probsPath := fs.String("problems", "", "optional problems.json")
 	name := fs.String("name", "", "word name")
+	strictV2 := fs.Bool("strict-v2", false, "enforce strict MDL v2 sigil & pure-plumbing naming contract")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	c, err := loadCorpus(*corpusPath)
+	c, err := loadCorpusOpts(*corpusPath, *strictV2)
 	if err != nil {
 		return err
 	}
@@ -307,7 +477,7 @@ func cmdInline(args []string) error {
 			return fmt.Errorf("verification failed: %w", err)
 		}
 	}
-	if err := saveCorpus(*corpusPath, next); err != nil {
+	if err := saveCorpusOpts(*corpusPath, next, *strictV2); err != nil {
 		return err
 	}
 	fmt.Printf("Inlined %q: %d -> %d lexemes (%+d)\n", *name, before, next.TotalLexemes(), next.TotalLexemes()-before)
@@ -318,17 +488,30 @@ func cmdPrune(args []string) error {
 	fs := flag.NewFlagSet("prune", flag.ContinueOnError)
 	corpusPath := fs.String("corpus", "hydrostatics.goya", "path to .goya corpus")
 	probsPath := fs.String("problems", "", "optional problems.json")
+	useV2 := fs.Bool("v2", false, "prune words with MDL v2 NetSaved <= 0")
+	strictV2 := fs.Bool("strict-v2", false, "enforce strict MDL v2 sigil & pure-plumbing naming contract")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	c, err := loadCorpus(*corpusPath)
+	c, err := loadCorpusOpts(*corpusPath, *strictV2)
 	if err != nil {
 		return err
 	}
 	before := c.TotalLexemes()
-	next, pruned := goy.PruneUnprofitable(c, 0)
+	beforeV2 := c.ComputeV2Ledger(*strictV2).LStatic()
+	var next *goy.Corpus
+	var pruned []string
+	if *useV2 {
+		next, pruned = goy.PruneUnprofitableV2(c, 0, *strictV2)
+	} else {
+		next, pruned = goy.PruneUnprofitable(c, 0)
+	}
 	if len(pruned) == 0 {
-		fmt.Printf("No unprofitable words (total: %d lexemes).\n", before)
+		if *useV2 {
+			fmt.Printf("No v2-unprofitable words (L_static: %.2f, %d lexemes).\n", beforeV2, before)
+		} else {
+			fmt.Printf("No unprofitable words (total: %d lexemes).\n", before)
+		}
 		return nil
 	}
 	if *probsPath != "" {
@@ -340,11 +523,18 @@ func cmdPrune(args []string) error {
 			return fmt.Errorf("verification failed: %w", err)
 		}
 	}
-	if err := saveCorpus(*corpusPath, next); err != nil {
+	if err := saveCorpusOpts(*corpusPath, next, *strictV2); err != nil {
 		return err
 	}
-	fmt.Printf("Pruned %d words (%s): %d -> %d lexemes (%+d)\n",
-		len(pruned), strings.Join(pruned, ", "), before, next.TotalLexemes(), next.TotalLexemes()-before)
+	if *useV2 {
+		afterV2 := next.ComputeV2Ledger(*strictV2).LStatic()
+		fmt.Printf("Pruned %d words (%s): L_static %.2f -> %.2f (%+.2f) | %d -> %d lexemes (%+d)\n",
+			len(pruned), strings.Join(pruned, ", "), beforeV2, afterV2, afterV2-beforeV2,
+			before, next.TotalLexemes(), next.TotalLexemes()-before)
+	} else {
+		fmt.Printf("Pruned %d words (%s): %d -> %d lexemes (%+d)\n",
+			len(pruned), strings.Join(pruned, ", "), before, next.TotalLexemes(), next.TotalLexemes()-before)
+	}
 	return nil
 }
 
@@ -353,25 +543,75 @@ func cmdRePair(args []string) error {
 	corpusPath := fs.String("corpus", "hydrostatics.goya", "path to .goya corpus")
 	outPath := fs.String("out", "", "output file")
 	fromPrims := fs.Bool("from-primitives", true, "expand first")
+	useV2 := fs.Bool("v2", false, "compress under MDL v2 L_static with ~N / wN auto-naming")
+	strictV2 := fs.Bool("strict-v2", false, "enforce strict MDL v2 sigil & pure-plumbing naming contract")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	c, err := loadCorpusOpts(*corpusPath, *strictV2)
+	if err != nil {
+		return err
+	}
+	var rp *goy.Corpus
+	if *useV2 || *strictV2 {
+		rp, err = goy.GreedyRePairV2(c, *fromPrims, *strictV2)
+	} else {
+		rp, err = goy.GreedyRePair(c, *fromPrims, "w")
+	}
+	if err != nil {
+		return err
+	}
+	if *outPath != "" {
+		if err := saveCorpusOpts(*outPath, rp, *strictV2); err != nil {
+			return err
+		}
+		fmt.Printf("Wrote Re-Pair to %s: %d -> %d lexemes | L_static %.2f -> %.2f (%d words)\n",
+			*outPath, c.TotalLexemes(), rp.TotalLexemes(),
+			c.ComputeV2Ledger(*strictV2).LStatic(), rp.ComputeV2Ledger(*strictV2).LStatic(), len(rp.Dict))
+	} else {
+		fmt.Print(goy.FormatCorpus(rp))
+	}
+	return nil
+}
+
+func cmdMigrateV2(args []string) error {
+	fs := flag.NewFlagSet("migrate-v2", flag.ContinueOnError)
+	corpusPath := fs.String("corpus", "", "path to input .goya corpus")
+	outPath := fs.String("out", "", "optional output .goya file (prints to stdout if omitted)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *corpusPath == "" {
+		return fmt.Errorf("usage: goya migrate-v2 -corpus <in.goya> [-out <out.goya>]")
 	}
 	c, err := loadCorpus(*corpusPath)
 	if err != nil {
 		return err
 	}
-	rp, err := goy.GreedyRePair(c, *fromPrims, "w")
+	migrated, renameMap, err := goy.MigrateCorpusV2(c)
 	if err != nil {
 		return err
 	}
+	formatted := goy.FormatCorpus(migrated)
+	// Verify round-trip parse + ValidateStrictV2 on formatted text!
+	reparsed, err := goy.ParseCorpus(formatted)
+	if err != nil {
+		return fmt.Errorf("migrate-v2 round-trip parse failed: %w", err)
+	}
+	if err := reparsed.ValidateStrictV2(); err != nil {
+		return fmt.Errorf("migrate-v2 round-trip strict-v2 check failed: %w", err)
+	}
 	if *outPath != "" {
-		if err := saveCorpus(*outPath, rp); err != nil {
+		if err := os.WriteFile(*outPath, []byte(formatted), 0644); err != nil {
 			return err
 		}
-		fmt.Printf("Wrote Re-Pair to %s: %d -> %d lexemes (%d words)\n", *outPath, c.TotalLexemes(), rp.TotalLexemes(), len(rp.Dict))
-	} else {
-		fmt.Print(goy.FormatCorpus(rp))
+		led := reparsed.ComputeV2Ledger(true)
+		fmt.Printf("Migrated %s -> %s: %d words (%d [plumb], %d [comp]; %d renamed) | %d lexemes | MDL v2 L_static: %.2f (L_comp: %.2f + L_plumb: %.2f)\n",
+			*corpusPath, *outPath, len(reparsed.Dict), led.PlumbWords, led.CompWords, len(renameMap),
+			reparsed.TotalLexemes(), led.LStatic(), led.LCompute(), led.LPlumbing())
+		return nil
 	}
+	fmt.Print(formatted)
 	return nil
 }
 
@@ -478,13 +718,14 @@ func cmdGrad(args []string) error {
 	split := fs.Bool("split", false, "also emit <name>_fwd and <name>_bwd dictionary words")
 	keepPrimal := fs.Bool("keep-primal", false, "leave primal output below active gradients in VJP")
 	writeInPlace := fs.Bool("write", false, "append generated word(s) back into -corpus")
+	strictV2 := fs.Bool("strict-v2", false, "enforce strict MDL v2 sigil & pure-plumbing naming contract")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *target == "" || *inSpec == "" {
 		return fmt.Errorf("usage: goya grad -corpus <file.goya> -word <word|@entry> -in \"shape1; shape2\"")
 	}
-	c, err := loadCorpus(*corpusPath)
+	c, err := loadCorpusOpts(*corpusPath, *strictV2)
 	if err != nil {
 		return err
 	}
@@ -559,7 +800,7 @@ func cmdGrad(args []string) error {
 			upsert(baseName+"_bwd", res.BwdBody)
 		}
 		upsert(vjpName, res.VJPBody)
-		if err := saveCorpus(*corpusPath, c); err != nil {
+		if err := saveCorpusOpts(*corpusPath, c, *strictV2); err != nil {
 			return err
 		}
 		fmt.Printf("Wrote : %s (%d lexemes, hasTape=%v) into %s\n",
