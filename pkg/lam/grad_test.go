@@ -286,10 +286,20 @@ func TestGradUnsupportedDiagnosticsAndLengthAD(t *testing.T) {
 		wantSub string
 	}{
 		{"prod_red", []Shape{arr4Sh}, "non-additive reduce"},
-		{"use_at", []Shape{arr4Sh}, "view primitive \"at\" is not supported"},
-		{"use_slice", []Shape{arr4Sh}, "view primitive \"slice\" is not supported"},
-		{"use_branch", []Shape{ScalarShape(KindFloat)}, "control-flow primitive \"branch\" is not supported"},
 		{"use_while", []Shape{ScalarShape(KindFloat)}, "control-flow primitive \"while\" is not supported"},
+	}
+	// `at`, `slice`, and `branch` are differentiable (see TestGradSliceAtBranchIota for numeric checks).
+	for _, ok := range []struct {
+		entry  string
+		shapes []Shape
+	}{
+		{"use_at", []Shape{arr4Sh}},
+		{"use_slice", []Shape{arr4Sh}},
+		{"use_branch", nil},
+	} {
+		if _, err := DifferentiateSeq(c, c.SolutionMap()[ok.entry].Body, GradOptions{InShapes: ok.shapes}); err != nil {
+			t.Fatalf("@%s: expected lam grad to accept it, got %v", ok.entry, err)
+		}
 	}
 	for _, tc := range rejectCases {
 		_, err := DifferentiateSeq(c, c.SolutionMap()[tc.entry].Body, GradOptions{InShapes: tc.shapes})

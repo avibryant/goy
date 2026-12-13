@@ -48,24 +48,31 @@ var GradSupport = map[string]GradSupportInfo{
 	"and":     {GradZero, "bool result"},
 	"or":      {GradZero, "bool result"},
 	"select":  {GradYes, "gradient flows to the chosen arm only; none to the condition"},
-	"branch":  {GradNo, "use select"},
+	"branch":  {GradPartial, "arms may differentiate scalars and tuples only (no map/zip/reduce/at/slice inside an arm), and may not capture values with '"},
 	"while":   {GradNo, "unroll a fixed number of steps, or use select"},
 	"map":     {GradYes, ""},
 	"zip":     {GradYes, ""},
 	"reduce":  {GradPartial, "additive folds only: acc' = acc + f(elem), optionally guarded by a condition on elem"},
 	"rotate":  {GradYes, "adjoint is rotate by -k"},
 	"shift3d": {GradYes, "adjoint is shift3d by -delta"},
-	"slice":   {GradNo, "use rotate or shift3d to bring the element into place"},
-	"at":      {GradNo, "use rotate or shift3d to bring the element into place"},
+	"slice":   {GradYes, "adjoint is zero-padding; bounds must be integer literals; not for arrays of arrays"},
+	"at":      {GradYes, "adjoint is a one-hot array, so a gather (at inside map) costs N work per lookup; not for arrays of arrays"},
 	"length":  {GradZero, "integer result"},
+	"iota":    {GradZero, "integer result"},
 }
 
 // GradSupportSummary is the short text printed by `lam grad -h`.
 const GradSupportSummary = `Differentiable subset (run 'lam primitives' for the per-primitive GRAD column):
-  yes      ^ _ ~ \ , . ' i   + - * /   sin cos exp sqrt   select   map zip   rotate shift3d
-  zero     % = < > not and or length   (accepted; integer/bool results carry no gradient)
-  partial  reduce                      (additive folds only: acc' = acc + f(elem))
-  no       branch while at slice       (rejected with a diagnostic)
+  yes      ^ _ ~ \ , . ' i   + - * /   sin cos exp sqrt   select   map zip   rotate shift3d slice at
+  zero     % = < > not and or length iota   (accepted; integer/bool results carry no gradient)
+  partial  reduce   additive folds only: acc' = acc + f(elem)
+           branch   arms may differentiate scalars and tuples only, and may not capture values with '
+  no       while    rejected with a diagnostic (unroll a fixed number of steps, or use select)
+
+Limits of the array views:
+  slice    bounds must be integer literals
+  at       the adjoint is a one-hot array, so 'at' inside a map costs N work per lookup
+  both     not supported on arrays of arrays
 
 Additive reduce examples:
   accepted   0.0 [ + ] reduce                       sum

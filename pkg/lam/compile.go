@@ -1283,6 +1283,26 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		st.push(el)
 		return nil
 
+	case "iota":
+		arrV, err := st.pop("iota")
+		if err != nil {
+			return err
+		}
+		if arrV.Kind != KindArray {
+			return fmt.Errorf("iota: expected array")
+		}
+		n := arrV.Arr.Len
+		idxArr := &SymArray{
+			Len:        n,
+			ElemShape:  ScalarShape(KindInt),
+			IsComputed: false,
+			ElemAt: func(cc *compiler, idxExpr string) (SymVal, error) {
+				return SymVal{Kind: KindInt, Shape: ScalarShape(KindInt), Expr: fmt.Sprintf("(%s)", idxExpr)}, nil
+			},
+		}
+		st.push(SymVal{Kind: KindArray, Shape: ArrayShape(n, ScalarShape(KindInt)), Arr: idxArr})
+		return nil
+
 	case "length":
 		arrV, err := st.pop("length")
 		if err != nil {

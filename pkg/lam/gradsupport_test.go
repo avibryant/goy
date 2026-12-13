@@ -48,6 +48,7 @@ func TestGradSupportTableMatchesBehavior(t *testing.T) {
 		"slice":   {"1 0 slice 0.0 [ + ] reduce", "[4]f32"},
 		"at":      {"2 at", "[4]f32"},
 		"length":  {"^ length ~ 0.0 [ + ] reduce ~ /", "[4]f32"},
+		"iota":    {"^ iota [ * ] zip 0.0 [ + ] reduce", "[4]f32"},
 	}
 
 	tryGrad := func(src, shapes string) error {
@@ -73,8 +74,8 @@ func TestGradSupportTableMatchesBehavior(t *testing.T) {
 			t.Errorf("primitive %q has no GradSupport entry", p.Name)
 			continue
 		}
-		if p.Name == "reduce" {
-			continue // covered by the additive/non-additive cases below
+		if p.Name == "reduce" || p.Name == "branch" {
+			continue // partial support: covered by the accepted/rejected cases below
 		}
 		probe, ok := probes[p.Name]
 		if !ok {
@@ -95,6 +96,30 @@ func TestGradSupportTableMatchesBehavior(t *testing.T) {
 	}
 	if len(GradSupport) != len(LamPrimitives) {
 		t.Errorf("GradSupport has %d entries for %d primitives", len(GradSupport), len(LamPrimitives))
+	}
+
+	// branch: scalar/tuple arms are accepted; arms that differentiate arrays or capture values are rejected.
+	if GradSupport["branch"].Status != GradPartial {
+		t.Errorf("branch should be documented as partial")
+	}
+	branchCases := []struct {
+		src, shapes string
+		accepted    bool
+	}{
+		{"^ 0.0 > [ ^ * ] [ -1.0 * ] branch", "f32", true},
+		{". ^ 0.0 > [ * ] [ + ] branch", "(f32,f32)", true},
+		{"[ ^ 0.0 > [ ^ * ] [ sin ] branch ] map 0.0 [ + ] reduce", "[4]f32", true},
+		{"^ 0 at 0.0 > [ [ ^ * ] map ] [ [ 2.0 * ] map ] branch 0.0 [ + ] reduce", "[4]f32", false},
+		{"^ ^ ^ 0.0 > ~ [ * ] ' [ ^ * ] branch", "f32", false},
+	}
+	for _, bc := range branchCases {
+		err := tryGrad(bc.src, bc.shapes)
+		if bc.accepted && err != nil {
+			t.Errorf("branch `%s` should be accepted: %v", bc.src, err)
+		}
+		if !bc.accepted && err == nil {
+			t.Errorf("branch `%s` should be rejected", bc.src)
+		}
 	}
 
 	// reduce: the documented accepted and rejected folds (same examples as README.md, docs/index.html, `lam grad -h`).

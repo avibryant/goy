@@ -4,7 +4,7 @@ Generates `docs/index.html` — Part I of the Laminate documentation:
 The Laminate Language, Symbolic Pull-Array Compiler, Reverse-Mode AD, and Agent W_dyn Pipeline.
 
 Assumes zero CFD background so any systems, compiler, GPU, or AI/agent engineer can understand
-the 34-primitive language and compiler pipeline end-to-end before exploring `docs/cfd.html`.
+the 35-primitive language and compiler pipeline end-to-end before exploring `docs/cfd.html`.
 """
 
 SHARED_SITE_BANNER_CSS = """
@@ -174,7 +174,7 @@ QUICKSTART_CLI = """# Build and run the Go compiler, VM, reverse-mode AD, and co
 $ go test ./...
 $ go build -buildvcs=false -o lam ./cmd/lam
 
-# 1. Inspect the 34 primitives (7 routing sigils + 27 compute/SOAC primitives)
+# 1. Inspect the 35 primitives (7 routing sigils + 28 compute/SOAC primitives)
 $ ./lam primitives
 
 # 2. Validate acyclic DAG, [plumb]/[comp] naming, GPU shapes, and multi-backend parity (-backend both, or -backend all with Metal GPU)
@@ -226,7 +226,7 @@ def build_language_page(
 <header class="hero">
   <div class="container">
     <div class="eyebrow">Part I &middot; Language, Symbolic Pull-Array Compiler &amp; Agent Co-Design Pipeline</div>
-    <h1>Laminate: A 34-Primitive Concatenative Array Language That Compiles to Zero-Overhead C99 &amp; Apple Metal</h1>
+    <h1>Laminate: A 35-Primitive Concatenative Array Language That Compiles to Zero-Overhead C99 &amp; Apple Metal</h1>
     <p class="lead">
       <strong>Laminate</strong> (<code style="color:#7dd3fc;">.lam</code>, CLI <code style="color:#7dd3fc;">./lam</code>) is an
       agent-native, point-free array language designed around a simple compiler guarantee: stack routing sigils
@@ -238,8 +238,8 @@ def build_language_page(
     </p>
     <div class="stat-grid">
       <div class="stat-card">
-        <div class="val">34 Primitives</div>
-        <div class="lbl">7 Zero-SSA Sigils + 27 Compute/SOACs</div>
+        <div class="val">35 Primitives</div>
+        <div class="lbl">7 Zero-SSA Sigils + 28 Compute/SOACs</div>
         <div class="sub">Complete vocabulary for geometry, linear/nonlinear solvers, stencils &amp; parallel reductions</div>
       </div>
       <div class="stat-card">
@@ -264,7 +264,7 @@ def build_language_page(
 <nav class="toc">
   <div class="container">
     <a href="#why-laminate">1. Why Laminate?</a>
-    <a href="#primitives-sigils">2. Sigils &amp; 34 Primitives</a>
+    <a href="#primitives-sigils">2. Sigils &amp; 35 Primitives</a>
     <a href="#compiler-pipeline">3. Symbolic Compiler &amp; Layup Fusion</a>
     <a href="#reverse-ad">4. Reverse-Mode AD (lam grad)</a>
     <a href="#agent-wdyn">5. Agent Co-Design &amp; W<sub>dyn</sub></a>
@@ -302,10 +302,10 @@ def build_language_page(
   </section>
 
   <!-- ===================================================================== -->
-  <!-- SECTION 2: THE 34 PRIMITIVES & TWO-TIER ROUTING SIGILS                -->
+  <!-- SECTION 2: THE 35 PRIMITIVES & TWO-TIER ROUTING SIGILS                -->
   <!-- ===================================================================== -->
   <section id="primitives-sigils">
-    <h2>2. The 34 Primitives &amp; Two-Tier Sigil Naming Contract</h2>
+    <h2>2. The 35 Primitives &amp; Two-Tier Sigil Naming Contract</h2>
     <p>
       A Laminate corpus (<code class="inline">.lam</code>) consists of an acyclic dictionary of helper plies
       (<code class="inline">: name body... ;</code>) followed by one or more compiled entrypoints
@@ -407,7 +407,7 @@ def build_language_page(
       <pre class="code-body">{hl_lam(SIGIL_TRACE_LAM)}</pre>
     </div>
 
-    <h3>B. The 27 Compute, Control &amp; Parallel Array Primitives</h3>
+    <h3>B. The 28 Compute, Control &amp; Parallel Array Primitives</h3>
     <div class="table-wrap">
       <table>
         <thead>
@@ -444,9 +444,9 @@ def build_language_page(
             <td>Top-level <code class="inline">map</code>/<code class="inline">zip</code> becomes the parallel Apple Metal thread grid (<code class="inline">gid</code>) or vectorized C99 loop; <code class="inline">arr init [op] reduce</code> folds an arbitrarily nested scalar/tuple accumulator in registers.</td>
           </tr>
           <tr>
-            <td><strong>Zero-Copy Array Views (5)</strong></td>
-            <td><code class="inline">rotate  shift3d  slice  at  length</code></td>
-            <td><code class="inline">rotate</code> (1D cyclic), <code class="inline">shift3d</code> (3D <code class="inline">(nx,ny,nz)</code> cyclic stencil view), and <code class="inline">slice</code> allocate <strong>0 bytes</strong>&mdash;they simply compose index rewrites on lazy pull-arrays!</td>
+            <td><strong>Zero-Copy Array Views (6)</strong></td>
+            <td><code class="inline">rotate  shift3d  slice  at  length  iota</code></td>
+            <td><code class="inline">rotate</code> (1D cyclic), <code class="inline">shift3d</code> (3D <code class="inline">(nx,ny,nz)</code> cyclic stencil view), and <code class="inline">slice</code> allocate <strong>0 bytes</strong>&mdash;they simply compose index rewrites on lazy pull-arrays! <code class="inline">iota</code> (<code class="inline">arr -- [0 1 .. N-1]</code>) yields each element&rsquo;s own index, also at zero cost.</td>
           </tr>
         </tbody>
       </table>
@@ -528,7 +528,7 @@ def build_language_page(
     <p>
       In imperative languages (C++, Swift, Python, Fortran), reverse-mode automatic differentiation requires building a dynamic
       execution tape or complex SSA-graph mutation pass to track variable aliasing and control flow. Across Laminate&rsquo;s
-      <strong>static-control differentiable subset</strong>, every program is an explicit sequence of point-free morphisms
+      <strong>differentiable subset</strong>, every program is an explicit sequence of point-free morphisms
       <code class="inline">f g h</code>, so reverse-mode differentiation acts as a word-by-word algebraic involution:
     </p>
 
@@ -621,13 +621,14 @@ def build_language_page(
         <tbody>
           <tr>
             <td><strong>Differentiated</strong></td>
-            <td><code class="inline">^</code> <code class="inline">_</code> <code class="inline">~</code> <code class="inline">&#92;</code> <code class="inline">,</code> <code class="inline">.</code> <code class="inline">&apos;</code> <code class="inline">i</code> &middot; <code class="inline">+</code> <code class="inline">-</code> <code class="inline">*</code> <code class="inline">/</code> &middot; <code class="inline">sin</code> <code class="inline">cos</code> <code class="inline">exp</code> <code class="inline">sqrt</code> &middot; <code class="inline">select</code> <code class="inline">map</code> <code class="inline">zip</code> <code class="inline">rotate</code> <code class="inline">shift3d</code></td>
-            <td>Cotangents flow through. <code class="inline">select</code> sends the gradient to the chosen arm only. <code class="inline">sqrt</code> uses gradient 0 where the square root is 0.</td>
+            <td><code class="inline">^</code> <code class="inline">_</code> <code class="inline">~</code> <code class="inline">&#92;</code> <code class="inline">,</code> <code class="inline">.</code> <code class="inline">&apos;</code> <code class="inline">i</code> &middot; <code class="inline">+</code> <code class="inline">-</code> <code class="inline">*</code> <code class="inline">/</code> &middot; <code class="inline">sin</code> <code class="inline">cos</code> <code class="inline">exp</code> <code class="inline">sqrt</code> &middot; <code class="inline">select</code> <code class="inline">map</code> <code class="inline">zip</code> <code class="inline">rotate</code> <code class="inline">shift3d</code> <code class="inline">slice</code> <code class="inline">at</code></td>
+            <td>Cotangents flow through. <code class="inline">select</code> sends the gradient to the chosen arm only. <code class="inline">sqrt</code> uses gradient 0 where the square root is 0.
+                The adjoint of <code class="inline">slice</code> is zero-padding and the adjoint of <code class="inline">at</code> is a one-hot array (both built with <code class="inline">iota</code>).</td>
           </tr>
           <tr>
             <td><strong>Accepted, zero gradient</strong></td>
-            <td><code class="inline">%</code> <code class="inline">=</code> <code class="inline">&lt;</code> <code class="inline">&gt;</code> <code class="inline">not</code> <code class="inline">and</code> <code class="inline">or</code> <code class="inline">length</code> (and integer <code class="inline">/</code>)</td>
-            <td>The result is an integer or a bool, so it carries no gradient. Use these freely for masks and conditions.</td>
+            <td><code class="inline">%</code> <code class="inline">=</code> <code class="inline">&lt;</code> <code class="inline">&gt;</code> <code class="inline">not</code> <code class="inline">and</code> <code class="inline">or</code> <code class="inline">length</code> <code class="inline">iota</code> (and integer <code class="inline">/</code>)</td>
+            <td>The result is an integer or a bool, so it carries no gradient. Use these freely for masks, indices and conditions.</td>
           </tr>
           <tr>
             <td><strong>Restricted</strong></td>
@@ -636,14 +637,26 @@ def build_language_page(
                 The accumulator may be a scalar or a tuple, and <em>f</em> may use a curried context value.</td>
           </tr>
           <tr>
+            <td><strong>Restricted</strong></td>
+            <td><code class="inline">branch</code></td>
+            <td>The taken arm is differentiated and the condition is saved for the backward pass. Arms may differentiate scalars and tuples only:
+                an arm that contains <code class="inline">map</code>, <code class="inline">zip</code>, <code class="inline">reduce</code>, <code class="inline">at</code> or <code class="inline">slice</code> on a differentiated value is rejected,
+                as is an arm that captures a value with <code class="inline">&apos;</code>. A <code class="inline">branch</code> inside a <code class="inline">map</code> body is fine.</td>
+          </tr>
+          <tr>
             <td><strong>Rejected</strong> (explicit error)</td>
-            <td><code class="inline">branch</code> <code class="inline">while</code> <code class="inline">at</code> <code class="inline">slice</code></td>
-            <td>Replace <code class="inline">branch</code> with <code class="inline">select</code>; unroll <code class="inline">while</code> to a fixed number of steps;
-                replace <code class="inline">at</code> / <code class="inline">slice</code> with <code class="inline">rotate</code> or <code class="inline">shift3d</code>.</td>
+            <td><code class="inline">while</code></td>
+            <td>Unroll a fixed number of steps, or use <code class="inline">select</code>.</td>
           </tr>
         </tbody>
       </table>
     </div>
+    <p>
+      Limits of the array views: <code class="inline">slice</code> bounds must be integer literals; neither
+      <code class="inline">slice</code> nor <code class="inline">at</code> is differentiated on an array of arrays; and because
+      there is no scatter, an <code class="inline">at</code> inside a <code class="inline">map</code> (a gather) costs work
+      proportional to the array length for every lookup in the backward pass.
+    </p>
     <p>Examples of <code class="inline">reduce</code> folds:</p>
     <div class="table-wrap">
       <table>
@@ -859,7 +872,7 @@ def build_language_page(
         <div class="eyebrow" style="margin-bottom:0.55rem;">Continue to Part II &middot; Real 3D GPU Physics &amp; Benchmarks</div>
         <h3>How Far Do Compact Point-Free Laminate Corpora Scale on 3D Physics?</h3>
         <p>
-          In <strong>Part II</strong>, we push this 34-primitive compiler across six 3D physics corpora
+          In <strong>Part II</strong>, we push this 35-primitive compiler across six 3D physics corpora
           (<code style="color:#7dd3fc;">876&ndash;2,501</code> tokens / <code style="color:#7dd3fc;">36&ndash;89</code> non-blank lines for primal solvers)&mdash;starting
           with a <strong>plain-English layman&rsquo;s guide to CFD</strong> and a transparent scorecard of <strong>wall-clock speed</strong>
           (<code style="color:#6ee7b7;">8.4&times;&ndash;25.2&times;</code> faster than external <code style="color:#7dd3fc;">Chine</code> Swift+MLX,

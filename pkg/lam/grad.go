@@ -580,8 +580,69 @@ func (s *dfState) evalWord(name string) error {
 		s.push(dfItem{Shape: ArrayShape(arr.Shape.ArrayLen-stIdx-deIdx, *arr.Shape.Elem)})
 		return nil
 
-	case "branch", "while":
-		return fmt.Errorf("grad: control-flow primitive %q is not supported by reverse-mode AD (use branchless select or static SOACs)", name)
+	case "iota":
+		arr, err := s.pop("iota")
+		if err != nil {
+			return err
+		}
+		if arr.IsQuot || arr.Shape.Kind != KindArray {
+			return fmt.Errorf("defunc iota: expected array")
+		}
+		s.emit(ast.SymNode("iota"))
+		s.push(dfItem{Shape: ArrayShape(arr.Shape.ArrayLen, ScalarShape(KindInt))})
+		return nil
+
+	case "branch":
+		fQ, err := s.pop("branch")
+		if err != nil {
+			return err
+		}
+		tQ, err := s.pop("branch")
+		if err != nil {
+			return err
+		}
+		cond, err := s.pop("branch")
+		if err != nil {
+			return err
+		}
+		if !tQ.IsQuot || !fQ.IsQuot || cond.IsQuot || cond.Shape.Kind != KindBool {
+			return fmt.Errorf("defunc branch: expected (bool [T] [F])")
+		}
+		if tQ.hasSlot() || fQ.hasSlot() {
+			return fmt.Errorf("grad: branch arms that capture values with ' are not supported by reverse-mode AD (compute the value before the branch and leave it on the stack)")
+		}
+		runArm := func(q dfItem) ([]ast.Node, []dfItem, error) {
+			sub := &dfState{dict: s.dict, depth: s.depth, stack: append([]dfItem(nil), s.stack...)}
+			if err := sub.evalSeq(q.QuotBody); err != nil {
+				return nil, nil, err
+			}
+			return sub.out, sub.stack, nil
+		}
+		tOut, tStack, err := runArm(tQ)
+		if err != nil {
+			return err
+		}
+		fOut, fStack, err := runArm(fQ)
+		if err != nil {
+			return err
+		}
+		if len(tStack) != len(fStack) {
+			return fmt.Errorf("defunc branch: arms leave different stack heights (%d vs %d)", len(tStack), len(fStack))
+		}
+		for i := range tStack {
+			a, b := tStack[i], fStack[i]
+			if a.IsQuot != b.IsQuot || a.CurryDepth != b.CurryDepth ||
+				(a.IsQuot && ast.FormatSeq(a.QuotBody) != ast.FormatSeq(b.QuotBody)) ||
+				(a.hasSlot() && !a.Shape.Equal(b.Shape)) {
+				return fmt.Errorf("grad: branch arms must leave identical stack shapes for reverse-mode AD (item %d differs)", i)
+			}
+		}
+		s.emit(ast.QuotNode(tOut), ast.QuotNode(fOut), ast.SymNode("branch"))
+		s.stack = tStack
+		return nil
+
+	case "while":
+		return fmt.Errorf("grad: control-flow primitive %q is not supported by reverse-mode AD (unroll a fixed number of steps, or use select)", name)
 
 	default:
 		return fmt.Errorf("defunc: unsupported word %q", name)
@@ -787,6 +848,8 @@ type adTracer struct {
 	fwd        []ast.Node
 	bwdSteps   [][]ast.Node // reversed at end
 	tapeShapes []Shape
+	baseLen    int // initial stack height (set only by traceBranch probes)
+	reach      int // deepest number of initial stack items popped so far (valid when baseLen is set)
 }
 
 func (t *adTracer) push(v adVal) { t.stack = append(t.stack, v) }
@@ -796,6 +859,9 @@ func (t *adTracer) pop(op string) (adVal, error) {
 	}
 	v := t.stack[len(t.stack)-1]
 	t.stack = t.stack[:len(t.stack)-1]
+	if d := t.baseLen - len(t.stack); d > t.reach {
+		t.reach = d
+	}
 	return v, nil
 }
 
@@ -1153,6 +1219,14 @@ func (t *adTracer) evalSeq(nodes []ast.Node) error {
 	for i := 0; i < len(nodes); i++ {
 		n := nodes[i]
 		if n.IsQuot {
+			if i+2 < len(nodes) && nodes[i+1].IsQuot && !nodes[i+2].IsQuot &&
+				nodes[i+2].Atom == ast.AtomSym && nodes[i+2].Sym == "branch" {
+				if err := t.traceBranch(n.Items, nodes[i+1].Items); err != nil {
+					return err
+				}
+				i += 2
+				continue
+			}
 			if i+1 >= len(nodes) || nodes[i+1].IsQuot || nodes[i+1].Atom != ast.AtomSym {
 				return fmt.Errorf("grad: unexpected standalone quotation")
 			}
@@ -1823,12 +1897,289 @@ func (t *adTracer) tracePrim(name string) error {
 		t.addBwd(bwd...)
 		return nil
 
-	case "at", "slice":
-		return fmt.Errorf("grad: view primitive %q is not supported by reverse-mode AD (use map, zip, reduce, rotate, or shift3d)", name)
+	case "iota":
+		arrV, err := t.pop("iota")
+		if err != nil {
+			return err
+		}
+		if arrV.Shape.Kind != KindArray {
+			return fmt.Errorf("grad iota: expected array, got %s", arrV.Shape.String())
+		}
+		// `[arr] -> ^ iota ~ -> [idx, arr]`, push `arr` to tape as the zero-cotangent template.
+		t.emitFwd(ast.SymNode("^"), ast.SymNode("iota"), ast.SymNode("~"))
+		t.push(makeADVal(ArrayShape(arrV.Shape.ArrayLen, ScalarShape(KindInt)), false))
+		t.pushTapeFwd(len(t.stack), arrV.Shape)
+		tc := len(t.tapeShapes)
+		bwd := popTapeBwd(len(t.stack), tc)
+		bwd = append(bwd, ast.SymNode("~"), ast.SymNode("_"))
+		bwd = append(bwd, zeroFromTemplateNodes(arrV.Shape)...)
+		t.addBwd(bwd...)
+		return nil
+
+	case "at":
+		idxV, err := t.pop("at")
+		if err != nil {
+			return err
+		}
+		arrV, err := t.pop("at")
+		if err != nil {
+			return err
+		}
+		if arrV.Shape.Kind != KindArray || idxV.Shape.Kind != KindInt {
+			return fmt.Errorf("grad at: expected (array i32), got %s and %s", arrV.Shape.String(), idxV.Shape.String())
+		}
+		zElem, err := ZeroShapeNodes(*arrV.Shape.Elem)
+		if err != nil {
+			return fmt.Errorf("grad: `at` on an array of arrays is not supported by reverse-mode AD (element shape %s)", arrV.Shape.Elem.String())
+		}
+		// `[arr, idx] -> , ^ [ . at ] \ -> [elem, (arr, idx)]`, push `(arr, idx)` to tape.
+		t.emitFwd(
+			ast.SymNode(","), ast.SymNode("^"),
+			ast.QuotNode([]ast.Node{ast.SymNode("."), ast.SymNode("at")}), ast.SymNode(`\`),
+		)
+		t.push(*arrV.Elem)
+		t.pushTapeFwd(len(t.stack), PairShape(arrV.Shape, ScalarShape(KindInt)))
+		tc := len(t.tapeShapes)
+		bwd := popTapeBwd(len(t.stack), tc)
+		// Adjoint is a one-hot array: `[d_elem, (arr, idx)] -> [d_arr, 0]` with `d_arr[i] = (i == idx) ? d_elem : 0`.
+		hot := []ast.Node{
+			ast.SymNode("."),
+			ast.QuotNode([]ast.Node{ast.SymNode("=")}), ast.SymNode(`\`),
+		}
+		hot = append(hot, zElem...)
+		hot = append(hot, ast.SymNode("select"))
+		bwd = append(bwd,
+			ast.SymNode("."),
+			ast.QuotNode([]ast.Node{ast.SymNode("iota")}), ast.SymNode(`\`),
+			ast.QuotNode([]ast.Node{ast.SymNode("~")}), ast.SymNode(`\`),
+			ast.SymNode("~"), ast.SymNode(","),
+			ast.QuotNode(hot), ast.SymNode("'"), ast.SymNode("map"),
+			ast.IntNode(0),
+		)
+		t.addBwd(bwd...)
+		return nil
+
+	case "slice":
+		dropV, err := t.pop("slice")
+		if err != nil {
+			return err
+		}
+		startV, err := t.pop("slice")
+		if err != nil {
+			return err
+		}
+		arrV, err := t.pop("slice")
+		if err != nil {
+			return err
+		}
+		if arrV.Shape.Kind != KindArray {
+			return fmt.Errorf("grad slice: expected array, got %s", arrV.Shape.String())
+		}
+		if startV.ConstLit == nil || dropV.ConstLit == nil ||
+			startV.ConstLit.Atom != ast.AtomInt || dropV.ConstLit.Atom != ast.AtomInt {
+			return fmt.Errorf("grad slice: start and drop_end must be integer literals")
+		}
+		start, drop := startV.ConstLit.Int, dropV.ConstLit.Int
+		n := int64(arrV.Shape.ArrayLen)
+		newLen := n - start - drop
+		if start < 0 || drop < 0 || newLen <= 0 {
+			return fmt.Errorf("grad slice: invalid bounds start=%d drop_end=%d for length %d", start, drop, n)
+		}
+		zElem, err := ZeroShapeNodes(*arrV.Shape.Elem)
+		if err != nil {
+			return fmt.Errorf("grad: `slice` on an array of arrays is not supported by reverse-mode AD (element shape %s)", arrV.Shape.Elem.String())
+		}
+		// `[arr, start, drop] -> [ [ ^ ] \ ] \ slice ~ -> [arr', arr]`, push `arr` to tape as the padding template.
+		t.emitFwd(
+			ast.QuotNode([]ast.Node{ast.QuotNode([]ast.Node{ast.SymNode("^")}), ast.SymNode(`\`)}), ast.SymNode(`\`),
+			ast.SymNode("slice"), ast.SymNode("~"),
+		)
+		outV := arrV
+		outV.Shape = ArrayShape(int(newLen), *arrV.Shape.Elem)
+		t.push(outV)
+		t.pushTapeFwd(len(t.stack), arrV.Shape)
+		tc := len(t.tapeShapes)
+		bwd := popTapeBwd(len(t.stack), tc)
+		// Adjoint is zero-padding: `d_arr[i] = (start <= i < N - drop) ? d_arr'[i - start] : 0`.
+		// Per-index body runs on `[i, d_arr']`.
+		clampLo := []ast.Node{ast.SymNode("^"), ast.IntNode(0), ast.SymNode("<"), ast.SymNode("~"), ast.IntNode(0), ast.SymNode("~"), ast.SymNode("select")}
+		clampHi := []ast.Node{ast.SymNode("^"), ast.IntNode(newLen - 1), ast.SymNode(">"), ast.SymNode("~"), ast.IntNode(newLen - 1), ast.SymNode("~"), ast.SymNode("select")}
+		pad := []ast.Node{
+			ast.SymNode("~"), ast.SymNode("^"), ast.IntNode(start), ast.SymNode("<"), ast.SymNode("not"),
+			ast.QuotNode([]ast.Node{ast.SymNode("^"), ast.IntNode(n - drop), ast.SymNode("<")}), ast.SymNode(`\`),
+			ast.SymNode("and"), ast.SymNode("~"), ast.IntNode(start), ast.SymNode("-"),
+		}
+		pad = append(pad, clampLo...)
+		pad = append(pad, clampHi...)
+		pad = append(pad, ast.QuotNode([]ast.Node{ast.SymNode("~")}), ast.SymNode(`\`), ast.SymNode("at"))
+		pad = append(pad, zElem...)
+		pad = append(pad, ast.SymNode("select"))
+		bwd = append(bwd,
+			ast.SymNode("iota"), ast.SymNode("~"),
+			ast.QuotNode(pad), ast.SymNode("'"), ast.SymNode("map"),
+			ast.IntNode(0), ast.IntNode(0),
+		)
+		t.addBwd(bwd...)
+		return nil
 
 	default:
 		return fmt.Errorf("grad: unsupported primitive %q", name)
 	}
+}
+
+// traceBranch differentiates `cond [T] [F] branch`.
+//
+// Each arm is traced as its own function over the top `k` stack items it can reach (its "window"),
+// with an arm-local tape. Because the tape must have one static shape whichever arm runs, the taken
+// arm stores its tape and zero-fills the other arm's slot; the saved item is `(cond, (tapeT, tapeF))`.
+// Backward branches on the saved `cond` and runs the matching arm's adjoint.
+func (t *adTracer) traceBranch(tBody, fBody []ast.Node) error {
+	cond, err := t.pop("branch")
+	if err != nil {
+		return err
+	}
+	if cond.Shape.Kind != KindBool {
+		return fmt.Errorf("grad branch: expected bool condition, got %s", cond.Shape.String())
+	}
+	base := len(t.stack)
+
+	// Pass 1: find how deep each arm reaches into the current stack, and its final height.
+	probe := func(body []ast.Node) (int, int, error) {
+		p := &adTracer{stack: append([]adVal(nil), t.stack...), baseLen: base}
+		if err := p.evalSeq(body); err != nil {
+			return 0, 0, err
+		}
+		return p.reach, len(p.stack), nil
+	}
+	rT, lT, err := probe(tBody)
+	if err != nil {
+		return err
+	}
+	rF, lF, err := probe(fBody)
+	if err != nil {
+		return err
+	}
+	if lT != lF {
+		return fmt.Errorf("grad branch: arms leave different stack heights (%d vs %d)", lT, lF)
+	}
+	k := rT
+	if rF > k {
+		k = rF
+	}
+	m := lT - (base - k)
+
+	// Pass 2: trace each arm as a function of its k-item window.
+	window := t.stack[base-k:]
+	traceArm := func(body []ast.Node) (*adTracer, error) {
+		a := &adTracer{stack: append([]adVal(nil), window...)}
+		if err := a.evalSeq(body); err != nil {
+			return nil, err
+		}
+		return a, nil
+	}
+	aT, err := traceArm(tBody)
+	if err != nil {
+		return err
+	}
+	aF, err := traceArm(fBody)
+	if err != nil {
+		return err
+	}
+	outs := make([]adVal, m)
+	for i := 0; i < m; i++ {
+		if !aT.stack[i].Shape.Equal(aF.stack[i].Shape) {
+			return fmt.Errorf("grad branch: arms produce different shapes (%s vs %s)",
+				aT.stack[i].Shape.String(), aF.stack[i].Shape.String())
+		}
+		outs[i] = makeADVal(aT.stack[i].Shape, aT.stack[i].AnyActive() || aF.stack[i].AnyActive())
+	}
+
+	tapeT, hasT := aT.currentTapeShape()
+	tapeF, hasF := aF.currentTapeShape()
+	var zeroT, zeroF []ast.Node
+	if hasT {
+		if zeroT, err = ZeroShapeNodes(tapeT); err != nil {
+			return fmt.Errorf("grad: branch arms that differentiate through arrays (map, zip, reduce, at, slice) are not supported by reverse-mode AD; use select, or move the array operation outside the branch")
+		}
+	}
+	if hasF {
+		if zeroF, err = ZeroShapeNodes(tapeF); err != nil {
+			return fmt.Errorf("grad: branch arms that differentiate through arrays (map, zip, reduce, at, slice) are not supported by reverse-mode AD; use select, or move the array operation outside the branch")
+		}
+	}
+	hasTape := hasT || hasF
+	savedShape := ScalarShape(KindBool)
+	switch {
+	case hasT && hasF:
+		savedShape = PairShape(savedShape, PairShape(tapeT, tapeF))
+	case hasT:
+		savedShape = PairShape(savedShape, tapeT)
+	case hasF:
+		savedShape = PairShape(savedShape, tapeF)
+	}
+
+	// Forward arms: run on `[cond, window...]`, leave `[cond, outs..., (Tape)]`.
+	fwdT := ast.CloneNodes(aT.fwd)
+	fwdF := ast.CloneNodes(aF.fwd)
+	if hasT {
+		fwdT = append(fwdT, bubbleUp(m)...)
+		if hasF {
+			fwdT = append(fwdT, zeroF...)
+			fwdT = append(fwdT, ast.SymNode(","))
+		}
+	} else if hasF {
+		fwdT = append(fwdT, zeroF...)
+	}
+	if hasF {
+		fwdF = append(fwdF, bubbleUp(m)...)
+		if hasT {
+			fwdF = append(fwdF, zeroT...)
+			fwdF = append(fwdF, ast.SymNode("~"), ast.SymNode(","))
+		}
+	} else if hasT {
+		fwdF = append(fwdF, zeroT...)
+	}
+
+	// `[window..., cond] -> [cond, window..., cond] -> branch -> [cond, outs..., (Tape)] -> [outs..., saved]`
+	t.emitFwd(ast.SymNode("^"))
+	t.emitFwd(dipN(1, bubbleDown(k))...)
+	t.emitFwd(ast.QuotNode(fwdT), ast.QuotNode(fwdF), ast.SymNode("branch"))
+	if hasTape {
+		t.emitFwd(bubbleUp(m + 1)...)
+		t.emitFwd(ast.SymNode("~"), ast.SymNode(","))
+	} else {
+		t.emitFwd(bubbleUp(m)...)
+	}
+
+	t.stack = t.stack[:base-k]
+	for _, o := range outs {
+		t.push(o)
+	}
+	t.pushTapeFwd(len(t.stack), savedShape)
+	tc := len(t.tapeShapes)
+
+	// Backward: `[d_outs..., saved] -> [(Tape), d_outs..., cond] -> branch -> [d_window...] -> [d_window..., false]`
+	bwd := popTapeBwd(len(t.stack), tc)
+	bwdT := []ast.Node{}
+	bwdF := []ast.Node{}
+	if hasTape {
+		bwd = append(bwd, ast.SymNode("."), ast.SymNode("~"))
+		bwd = append(bwd, dipN(1, bubbleDown(m))...)
+		switch {
+		case hasT && hasF:
+			bwdT = append(bwdT, dipN(m, []ast.Node{ast.SymNode("."), ast.SymNode("_")})...)
+			bwdF = append(bwdF, dipN(m, []ast.Node{ast.SymNode("."), ast.SymNode("~"), ast.SymNode("_")})...)
+		case hasT:
+			bwdF = append(bwdF, dipN(m, []ast.Node{ast.SymNode("_")})...)
+		case hasF:
+			bwdT = append(bwdT, dipN(m, []ast.Node{ast.SymNode("_")})...)
+		}
+	}
+	bwdT = append(bwdT, aT.buildBwdSeq()...)
+	bwdF = append(bwdF, aF.buildBwdSeq()...)
+	bwd = append(bwd, ast.QuotNode(bwdT), ast.QuotNode(bwdF), ast.SymNode("branch"), ast.BoolNode(false))
+	t.addBwd(bwd...)
+	return nil
 }
 
 func (t *adTracer) traceZip(body []ast.Node) error {

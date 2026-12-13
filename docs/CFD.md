@@ -1,7 +1,7 @@
 # 3D Hydrodynamics & CFD Experiments in Laminate — A Plain-English Guide to Speed & Physics Quality
 
 > **Interactive Visualizations:** Open [`docs/cfd.html`](cfd.html) (GitHub Pages Part II) to explore live Apple M1 GPU outputs—including an **interactive 3D orbitable WebGL MARIN dam-break player**, 2D Kelvin ship wakes, wave-cancelled hull optimization, 3D turbulent hydrofoil stall slices, `128³` (`2.10M`-cell) swirling-sphere interface recovery, `573k`-cell MARIN dam-break sensor traces, and `1.11M`-cell breaking waves & strut air-ventilation pockets.
-> **Language & Compiler Guide:** For Laminate's 34 primitives, routing sigils, `SymVal` symbolic compiler, `./lam grad` reverse-mode AD (and its supported differentiable subset), `float32` kernel buffer ABI, non-trapping Metal GPU semantics, and `W_dyn` agent pipeline, see [`README.md`](../README.md) and [`docs/index.html`](index.html).
+> **Language & Compiler Guide:** For Laminate's 35 primitives, routing sigils, `SymVal` symbolic compiler, `./lam grad` reverse-mode AD (and its supported differentiable subset), `float32` kernel buffer ABI, non-trapping Metal GPU semantics, and `W_dyn` agent pipeline, see [`README.md`](../README.md) and [`docs/index.html`](index.html).
 
 ---
 

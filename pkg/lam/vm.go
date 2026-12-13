@@ -217,7 +217,7 @@ func ValuesApproxEqual(got, want Value, absTol, relTol float64) bool {
 // DefaultMaxSteps is the default execution step / loop-iteration budget shared by the VM and compiled backends.
 const DefaultMaxSteps = 25_000_000
 
-// LamPrimitives defines the 34 base primitives of Laminate (7 compile-time routing sigils + 27 compute & parallel SOAC primitives).
+// LamPrimitives defines the 35 base primitives of Laminate (7 compile-time routing sigils + 28 compute & parallel SOAC primitives).
 var LamPrimitives = []ast.PrimitiveInfo{
 	// Compile-Time SymVal Routing Sigils (7) — 0.05 plumbing weight, 0 emitted SSA ops
 	{Name: "^", Category: "route", Effect: "x -- x x", Desc: "Duplicate top item (0.05 plumbing weight, 0 SSA ops)"},
@@ -255,7 +255,7 @@ var LamPrimitives = []ast.PrimitiveInfo{
 	{Name: "branch", Category: "ctrl", Effect: "bool [T] [F] -- ...", Desc: "Structured conditional (both arms must produce identical stack shapes)"},
 	{Name: "while", Category: "ctrl", Effect: "state [cond] [body] -- state'", Desc: "Loop on isolated state: cond(state)->bool, body(state)->state' (same shape)"},
 
-	// Parallel Second-Order Array Combinators & Views (8)
+	// Parallel Second-Order Array Combinators & Views (9)
 	{Name: "map", Category: "soac", Effect: "arr [Q] -- arr'", Desc: "Parallel map: runs isolated Q(elem)->elem' on each element"},
 	{Name: "zip", Category: "soac", Effect: "arrA arrB [Q] -- arr'", Desc: "Parallel zip: runs isolated Q(a, b)->c on matching-length arrays"},
 	{Name: "reduce", Category: "soac", Effect: "arr init [op] -- acc", Desc: "Reduction: folds isolated op(acc, elem)->acc (preserving acc shape)"},
@@ -264,6 +264,7 @@ var LamPrimitives = []ast.PrimitiveInfo{
 	{Name: "slice", Category: "view", Effect: "arr start drop_end -- arr'", Desc: "Zero-copy subview: arr[start : N - drop_end]"},
 	{Name: "at", Category: "view", Effect: "arr idx -- elem", Desc: "O(1) indexed element read arr[idx]"},
 	{Name: "length", Category: "view", Effect: "arr -- n", Desc: "Array length as i32"},
+	{Name: "iota", Category: "view", Effect: "arr -- idx", Desc: "Zero-copy index array [0 1 .. N-1] (i32) with the same length as arr"},
 }
 
 // InitLamPrimitives activates LamPrimitives in pkg/ast so ParseCorpus and DAG validation use Laminate's vocabulary.
@@ -1055,6 +1056,21 @@ func (vm *VM) execWord(name string) error {
 			return err
 		}
 		return vm.push(IntVal(int32(len(arr.Elems))))
+
+	case "iota":
+		arr, err := vm.popArray("iota")
+		if err != nil {
+			return err
+		}
+		out := make([]Value, len(arr.Elems))
+		for i := range out {
+			out[i] = IntVal(int32(i))
+		}
+		av, err := ArrayVal(out)
+		if err != nil {
+			return err
+		}
+		return vm.push(av)
 
 	default:
 		return fmt.Errorf("unknown word %q", name)

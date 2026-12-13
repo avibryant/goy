@@ -48,7 +48,7 @@ func printUsage() {
 	fmt.Println(`lam — Laminate Symbolic Pull-Array & Reverse-Mode AD Compiler (C99 SIMD + Apple Metal MSL)
 
 Commands:
-  primitives   List the 34 Laminate primitives (7 routing sigils ^ _ ~ \ , . ' + 27 compute/SOAC primitives)
+  primitives   List the 35 Laminate primitives (7 routing sigils ^ _ ~ \ , . ' + 28 compute/SOAC primitives)
   check        Verify acyclic DAG, sigil naming, Metal tensor shapes, and run tests (-backend vm|c|metal|both|all)
   stats        Report two-tier static ledger (L_compute + L_plumbing) and dynamic op cost (-problems -> W_dyn)
   compile      Compile an entrypoint to standalone C99 (-O3) and Apple Metal (.metal + GPU runner)
@@ -113,7 +113,7 @@ func cmdPrimitives() {
 	fmt.Printf("\nGRAD column (`lam grad` reverse-mode AD support):\n")
 	fmt.Printf("  yes      differentiated\n")
 	fmt.Printf("  zero     accepted; integer/bool result carries no gradient\n")
-	fmt.Printf("  partial  reduce: additive folds only (acc' = acc + f(elem)); see `lam grad -h`\n")
+	fmt.Printf("  partial  reduce (additive folds only) and branch (scalar/tuple arms only); see `lam grad -h`\n")
 	fmt.Printf("  no       rejected with a diagnostic: ")
 	first := true
 	for _, p := range lam.LamPrimitives {
