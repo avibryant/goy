@@ -849,19 +849,19 @@
             <td><code class="inline">bool t f select</code> is a branchless hardware MUX over scalars or arbitrary nested register tuples (emitting elementwise ternary selects with zero warp divergence).</td>
           </tr>
           <tr>
-            <td><strong>Structured Control (3)</strong></td>
-            <td><code class="inline">i  branch  while</code></td>
-            <td><code class="inline">i</code> unquotes <code class="inline">[Q]</code>; <code class="inline">bool [T] [F] branch</code> merges matching stack shapes via SSA <code class="inline">phi</code> scalars; <code class="inline">state [cond] [body] while</code> runs register-resident scalar/tuple loops with parallel state assignment and a <code class="inline">25,000,000</code>-iteration budget matching the VM.</td>
+            <td><strong>Structured Control (2)</strong></td>
+            <td><code class="inline">i  branch</code></td>
+            <td><code class="inline">i</code> unquotes <code class="inline">[Q]</code>; <code class="inline">bool [T] [F] branch</code> merges matching stack shapes via SSA <code class="inline">phi</code> scalars. Loops are written as a <code class="inline">reduce</code> over <code class="inline">N iota</code>, so every loop has a literal step count.</td>
           </tr>
           <tr>
-            <td><strong>Parallel Array SOACs (3)</strong></td>
-            <td><code class="inline">map  zip  reduce</code></td>
-            <td>Top-level <code class="inline">map</code>/<code class="inline">zip</code> becomes the parallel Apple Metal thread grid (<code class="inline">gid</code>) or vectorized C99 loop; <code class="inline">arr init [op] reduce</code> folds an arbitrarily nested scalar/tuple accumulator in registers.</td>
+            <td><strong>Array SOACs (4)</strong></td>
+            <td><code class="inline">map  zip  reduce  scan</code></td>
+            <td>Top-level <code class="inline">map</code>/<code class="inline">zip</code> becomes the parallel Apple Metal thread grid (<code class="inline">gid</code>) or vectorized C99 loop; <code class="inline">arr init [op] reduce</code> folds an arbitrarily nested scalar/tuple accumulator in registers; <code class="inline">scan</code> is the same fold but returns the accumulator after every step.</td>
           </tr>
           <tr>
             <td><strong>Zero-Copy Array Views (6)</strong></td>
             <td><code class="inline">rotate  shift3d  slice  at  length  iota</code></td>
-            <td><code class="inline">rotate</code> (1D cyclic), <code class="inline">shift3d</code> (3D <code class="inline">(nx,ny,nz)</code> cyclic stencil view), and <code class="inline">slice</code> allocate <strong>0 bytes</strong>&mdash;they simply compose index rewrites on lazy pull-arrays! <code class="inline">iota</code> (<code class="inline">arr -- [0 1 .. N-1]</code>) yields each element&rsquo;s own index, also at zero cost.</td>
+            <td><code class="inline">rotate</code> (1D cyclic), <code class="inline">shift3d</code> (3D <code class="inline">(nx,ny,nz)</code> cyclic stencil view), and <code class="inline">slice</code> allocate <strong>0 bytes</strong>&mdash;they simply compose index rewrites on lazy pull-arrays! <code class="inline">N iota</code> creates the index array <code class="inline">[0 1 .. N-1]</code> from a literal length, also at zero cost.</td>
           </tr>
         </tbody>
       </table>
@@ -875,7 +875,7 @@
     <h2>3. Symbolic Compiler Architecture: <code class="inline">SymVal</code> SROA, Pull-Arrays &amp; Layup Schedules</h2>
     <p>
       Because Laminate forbids named recursion (loops use <code class="inline">map</code>, <code class="inline">zip</code>,
-      <code class="inline">reduce</code>, or <code class="inline">while</code>), the dictionary is a strict directed acyclic graph (DAG).
+      <code class="inline">reduce</code>, or <code class="inline">scan</code>), the dictionary is a strict directed acyclic graph (DAG).
       Instead of compiling helper words as runtime function calls or heap-boxing tuples and closures, <code class="inline">pkg/lam/compile.go</code>
       evaluates the entire program symbolically:
     </p>
@@ -1016,7 +1016,7 @@
       <strong><code class="inline">float32</code> Kernel Buffer ABI &amp; Non-Trapping Apple Metal Semantics:</strong>
       <ul style="margin:0.45rem 0 0; padding-left:1.2rem;">
         <li style="margin-bottom:0.35rem;"><strong><code class="inline">float32</code> Buffer Marshaling (<code class="inline">&plusmn;2<sup>24</sup></code> Integer Boundary Precision):</strong> Compiled C99 and Apple Metal entrypoints marshal all flattened input and output buffers (<code class="inline">in_buf</code>, <code class="inline">out_buf</code>) as IEEE-754 <code class="inline">float32</code>. Inside a kernel, <code class="inline">i32</code> arithmetic and loop/stencil index expressions execute in full 32-bit signed integers, but integers crossing kernel buffer boundaries are exact up to <strong><code class="inline">&plusmn;2<sup>24</sup></code> (<code class="inline">&plusmn;16,777,216</code>)</strong>.</li>
-        <li><strong>VM/C99 Traps vs. GPU-Safe Metal Clamping:</strong> Because GPU compute shaders cannot abort mid-dispatch, <code class="inline">TargetMetal</code> uses total/clamped fallbacks where the VM and <code class="inline">TargetC</code> trap: integer <code class="inline">/</code> or <code class="inline">%</code> by zero returns <code class="inline">0</code>; float <code class="inline">/ 0.0</code> yields IEEE <code class="inline">&plusmn;Inf</code>/<code class="inline">NaN</code>; <code class="inline">sqrt(x)</code> clamps all <code class="inline">x &lt; 0</code> to <code class="inline">0</code> (whereas VM/C99 clamp only <code class="inline">[-1e-6, 0]</code> and trap below <code class="inline">-1e-6</code>); out-of-bounds <code class="inline">at</code> clamps indices to <code class="inline">[0, len - 1]</code>; and <code class="inline">while</code> stops silently after <code class="inline">25,000,000</code> iterations.</li>
+        <li><strong>VM/C99 Traps vs. GPU-Safe Metal Clamping:</strong> Because GPU compute shaders cannot abort mid-dispatch, <code class="inline">TargetMetal</code> uses total/clamped fallbacks where the VM and <code class="inline">TargetC</code> trap: integer <code class="inline">/</code> or <code class="inline">%</code> by zero returns <code class="inline">0</code>; float <code class="inline">/ 0.0</code> yields IEEE <code class="inline">&plusmn;Inf</code>/<code class="inline">NaN</code>; <code class="inline">sqrt(x)</code> clamps all <code class="inline">x &lt; 0</code> to <code class="inline">0</code> (whereas VM/C99 clamp only <code class="inline">[-1e-6, 0]</code> and trap below <code class="inline">-1e-6</code>); out-of-bounds <code class="inline">at</code> clamps indices to <code class="inline">[0, len - 1]</code>.</li>
       </ul>
     </div>
   </section>
@@ -1134,10 +1134,11 @@
       </div>
     </div>
 
-    <h3 id="grad-support">Which primitives <code class="inline">./lam grad</code> supports</h3>
+    <h3 id="grad-support">Every program is differentiable</h3>
     <p>
-      The same information is printed by <code class="inline">./lam primitives</code> (the <code class="inline">GRAD</code> column)
-      and <code class="inline">./lam grad -h</code>, and a unit test checks this table against the implementation.
+      <code class="inline">./lam grad</code> has no rejected primitives: the language contains no construct that reverse-mode AD cannot handle.
+      The same table is printed by <code class="inline">./lam primitives</code> (the <code class="inline">GRAD</code> column) and <code class="inline">./lam grad -h</code>,
+      and a unit test checks it against the implementation.
     </p>
     <div class="table-wrap">
       <table>
@@ -1151,98 +1152,62 @@
         <tbody>
           <tr>
             <td><strong>Differentiated</strong></td>
-            <td><code class="inline">^</code> <code class="inline">_</code> <code class="inline">~</code> <code class="inline">&#92;</code> <code class="inline">,</code> <code class="inline">.</code> <code class="inline">&apos;</code> <code class="inline">i</code> &middot; <code class="inline">+</code> <code class="inline">-</code> <code class="inline">*</code> <code class="inline">/</code> &middot; <code class="inline">sin</code> <code class="inline">cos</code> <code class="inline">exp</code> <code class="inline">sqrt</code> &middot; <code class="inline">select</code> <code class="inline">map</code> <code class="inline">zip</code> <code class="inline">rotate</code> <code class="inline">shift3d</code> <code class="inline">slice</code> <code class="inline">at</code></td>
-            <td>Cotangents flow through. <code class="inline">select</code> sends the gradient to the chosen arm only. <code class="inline">sqrt</code> uses gradient 0 where the square root is 0.
-                The adjoint of <code class="inline">slice</code> is zero-padding and the adjoint of <code class="inline">at</code> is a one-hot array (both built with <code class="inline">iota</code>).</td>
+            <td><code class="inline">^</code> <code class="inline">_</code> <code class="inline">~</code> <code class="inline">&#92;</code> <code class="inline">,</code> <code class="inline">.</code> <code class="inline">&apos;</code> <code class="inline">i</code> &middot; <code class="inline">+</code> <code class="inline">-</code> <code class="inline">*</code> <code class="inline">/</code> &middot; <code class="inline">sin</code> <code class="inline">cos</code> <code class="inline">exp</code> <code class="inline">sqrt</code> &middot; <code class="inline">select</code> <code class="inline">branch</code> &middot;
+                <code class="inline">map</code> <code class="inline">zip</code> <code class="inline">reduce</code> <code class="inline">scan</code> &middot; <code class="inline">rotate</code> <code class="inline">shift3d</code> <code class="inline">slice</code> <code class="inline">at</code></td>
+            <td>Cotangents flow through. <code class="inline">select</code> and <code class="inline">branch</code> send the gradient to the chosen arm only.
+                <code class="inline">sqrt</code> uses gradient 0 where the square root is 0. The adjoint of <code class="inline">slice</code> is zero-padding and the
+                adjoint of <code class="inline">at</code> is a one-hot array.</td>
           </tr>
           <tr>
-            <td><strong>Accepted, zero gradient</strong></td>
+            <td><strong>Zero gradient</strong></td>
             <td><code class="inline">%</code> <code class="inline">=</code> <code class="inline">&lt;</code> <code class="inline">&gt;</code> <code class="inline">not</code> <code class="inline">and</code> <code class="inline">or</code> <code class="inline">length</code> <code class="inline">iota</code> (and integer <code class="inline">/</code>)</td>
             <td>The result is an integer or a bool, so it carries no gradient. Use these freely for masks, indices and conditions.</td>
-          </tr>
-          <tr>
-            <td><strong>Restricted</strong></td>
-            <td><code class="inline">reduce</code></td>
-            <td>Two kinds of fold. <em>Additive</em>: each step is <em>acc&prime; = acc + f(elem)</em>, optionally guarded by a condition on the element.
-                <em>Selection</em> (max, min, argmax, last match): each step either keeps the accumulator or replaces it with a value computed from the element;
-                the gradient goes to the one element that was selected, and on a tie to whichever element the fold itself picked.
-                The accumulator may be a scalar or a tuple, and <em>f</em> may use a curried context value.</td>
-          </tr>
-          <tr>
-            <td><strong>Restricted</strong></td>
-            <td><code class="inline">branch</code></td>
-            <td>The taken arm is differentiated and the condition is saved for the backward pass. Arms may differentiate scalars and tuples only:
-                an arm that contains <code class="inline">map</code>, <code class="inline">zip</code>, <code class="inline">reduce</code>, <code class="inline">at</code> or <code class="inline">slice</code> on a differentiated value is rejected,
-                as is an arm that captures a value with <code class="inline">&apos;</code>. A <code class="inline">branch</code> inside a <code class="inline">map</code> body is fine.</td>
-          </tr>
-          <tr>
-            <td><strong>Rejected</strong> (explicit error)</td>
-            <td><code class="inline">while</code></td>
-            <td>Unroll a fixed number of steps, or use <code class="inline">select</code>.</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p>
-      Limits of the array views: <code class="inline">slice</code> bounds must be integer literals; neither
-      <code class="inline">slice</code> nor <code class="inline">at</code> is differentiated on an array of arrays; and because
-      there is no scatter, an <code class="inline">at</code> inside a <code class="inline">map</code> (a gather) costs work
-      proportional to the array length for every lookup in the backward pass.
-    </p>
-    <p>Examples of <code class="inline">reduce</code> folds:</p>
+    <p>How <code class="inline">reduce</code> is differentiated depends on the fold, but every fold is accepted:</p>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
             <th>Fold</th>
-            <th><code class="inline">./lam grad</code></th>
-            <th>Why</th>
+            <th>Example</th>
+            <th>Backward pass</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><code class="inline">0.0 [ + ] reduce</code></td>
-            <td><strong>Accepted</strong></td>
-            <td>Sum</td>
-          </tr>
-          <tr>
+            <td>Sum-like: <em>acc&prime; = acc + f(elem)</em></td>
             <td><code class="inline">0.0 [ ^ * + ] reduce</code></td>
-            <td><strong>Accepted</strong></td>
-            <td>Sum of squares: <em>acc + elem&middot;elem</em></td>
+            <td>Parallel; nothing is saved per step.</td>
           </tr>
           <tr>
-            <td><code class="inline">0.0 [ ^ 0.0 &gt; ~ 0.0 select + ] reduce</code></td>
-            <td><strong>Accepted</strong></td>
-            <td>Sum of positive elements: the added term depends only on the element</td>
-          </tr>
-          <tr>
-            <td><code class="inline">0.0 ~ [ * + ] &apos; reduce</code></td>
-            <td><strong>Accepted</strong></td>
-            <td>Scaled sum with a curried factor <em>k</em>: <em>acc + elem&middot;k</em></td>
-          </tr>
-          <tr>
+            <td>Max/min-like: each step keeps <em>acc</em> or replaces it with a value computed from <em>elem</em></td>
             <td><code class="inline">-1e30 [ , ^ . &gt; ~ . select ] reduce</code></td>
-            <td><strong>Accepted</strong></td>
-            <td>Maximum (selection): each step keeps <em>acc</em> or takes <em>elem</em></td>
+            <td>Parallel; the gradient goes to the one element that was selected (on a tie, the one the fold itself picked).</td>
           </tr>
           <tr>
-            <td><code class="inline">1.0 [ * ] reduce</code></td>
-            <td><strong>Rejected</strong></td>
-            <td>Product: the accumulator is multiplied</td>
-          </tr>
-          <tr>
-            <td><code class="inline">0.0 [ ~ 0.9 * + ] reduce</code></td>
-            <td><strong>Rejected</strong></td>
-            <td>Decayed sum: the accumulator is scaled each step</td>
-          </tr>
-          <tr>
-            <td><code class="inline">-1e30 [ [ 0.9 * ] &#92; , ^ . &gt; ~ . select ] reduce</code></td>
-            <td><strong>Rejected</strong></td>
-            <td>Decayed maximum: the kept accumulator is scaled</td>
+            <td>Anything else</td>
+            <td><code class="inline">1.0 [ * ] reduce</code><br><code class="inline">0.0 [ ~ 0.9 * + ] reduce</code></td>
+            <td>The accumulator after every step is saved with <code class="inline">scan</code>, and the steps are replayed in reverse by a second
+                <code class="inline">scan</code>. Sequential, and stores <em>N</em> accumulators.</td>
           </tr>
         </tbody>
       </table>
     </div>
+    <p>
+      <strong>Loops are folds.</strong> There is no <code class="inline">while</code>: a loop of <em>N</em> steps is a <code class="inline">reduce</code> over
+      <code class="inline">N iota</code>, for example <code class="inline">state 12 iota ~ [ _ step ] reduce</code>, with early exit expressed as a done-flag in the state
+      and a <code class="inline">branch</code> that skips the body. Because the step count is a literal, the saved state has a fixed size and the loop
+      differentiates like any other fold. The hydrostatics waterline solver (a 12-step Pegasus root finder) is differentiated
+      this way, and its gradient is checked against finite differences.
+    </p>
+    <p>
+      What &ldquo;every program&rdquo; does not mean: functions with kinks (<code class="inline">select</code>, comparisons, max/min) get a one-sided
+      gradient at the kink, and the gradient of an iterative solver is the gradient of its <em>N</em>-step approximation.
+      Shapes stay static as everywhere else in Laminate, so <code class="inline">slice</code> bounds and the <code class="inline">iota</code> length must be integer literals.
+    </p>
     <div class="callout">
       Passing <code class="inline">-write</code> appends synthesized words to the end of the corpus file
       without reformatting existing definitions or comments.
@@ -1340,7 +1305,7 @@
         at <code class="inline">0.05</code> (near-free, since they emit 0 SSA ops) while rewarding clean helper plies. Dynamic cost
         <code class="inline">W<sub>dyn</sub></code> counts exact VM-executed hardware operations per primary element
         (<code class="inline">ALU = 1.0</code>, <code class="inline">at = 1.5</code>,
-        <code class="inline">SFU [/ % sqrt exp sin cos] = 4.0</code>, <code class="inline">while = +2.0/trip</code>)&mdash;instantly
+        <code class="inline">SFU [/ % sqrt exp sin cos] = 4.0</code>)&mdash;instantly
         rewarding loop-invariant hoisting, polynomial basis changes, and division-free algebraic laws.
       </div>
     </div>

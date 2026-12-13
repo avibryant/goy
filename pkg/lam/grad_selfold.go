@@ -486,7 +486,7 @@ func (t *adTracer) traceSelectionReduce(body []ast.Node, arr, initV, ctx adVal, 
 	step = cat(step, dip(body2), dip(sym("~")), sym(","), selWithAux(acc, fixLeaf))
 
 	// 4. Forward: `arr init (ctx) -- out saved`, saved = (arr, accT) or (arr, (accT, ctx)).
-	indexed := cat(sym("^", "^", "iota"), quot(sym(",")), sym("zip"))
+	indexed := cat(sym("^"), iotaNodes(arr.Shape.ArrayLen), quot(sym(",")), sym("zip"))
 	promote := cat(sym("^"), selWithAux(acc, cat(lit(-1), sym("~", ",", ","))))
 	augSh := selAugShape(acc, acc)
 	var savedSh Shape
@@ -515,8 +515,8 @@ func (t *adTracer) traceSelectionReduce(body []ast.Node, arr, initV, ctx adVal, 
 	// 5. Backward: `d_out saved -- d_arr d_init (d_ctx)`.
 	clamp := cat(sym("^"), lit(0), sym("<", "~"), lit(0), sym("~", "select"))
 	gather := cat(sym(",", "^", "."), clamp, sym("at")) // `arr w -- (arr, w) elem`
-	oneHot := cat(dip(sym("."), dip(sym("iota"))), sym(","),
-		quot(sym("."), dip(sym("=")), zElem, sym("select")), sym("'", "map")) // `(arr, w) d_elem -- d_arr`
+	oneHot := cat(dip(sym("."), dip(sym("_"), iotaNodes(arr.Shape.ArrayLen))), sym(","),
+		quot(sym("."), dip(sym("=")), zElem, SelectShapeNodes(elem)), sym("'", "map")) // `(arr, w) d_elem -- d_arr`
 	leafCode := func(k int) []ast.Node {
 		n := 0
 		code := cat(sym("."), dip(selMask(acc, k, &n)), sym("."))
@@ -552,4 +552,120 @@ func (t *adTracer) traceSelectionReduce(body []ast.Node, arr, initV, ctx adVal, 
 	}
 	t.addBwd(bwd...)
 	return true, nil
+}
+
+// traceScan differentiates `arr init (ctx) [op] scan`, which returns the accumulator after every step.
+//
+// Forward saves the inputs and the scan itself. Backward walks the steps in reverse order with a second
+// scan: it adds the cotangent of step i's output to the running accumulator cotangent, applies the
+// body's VJP at the state before step i, and records that step's element cotangent.
+func (t *adTracer) traceScan(body []ast.Node, hasCtx bool) error {
+	var ctx adVal
+	var err error
+	if hasCtx {
+		if ctx, err = t.pop("curry scan ctx"); err != nil {
+			return err
+		}
+	}
+	initV, err := t.pop("scan init")
+	if err != nil {
+		return err
+	}
+	arr, err := t.pop("scan arr")
+	if err != nil {
+		return err
+	}
+	if arr.Shape.Kind != KindArray {
+		return fmt.Errorf("grad scan: expected array, got %s", arr.Shape.String())
+	}
+	acc := initV.Shape
+	elem := *arr.Shape.Elem
+	n := arr.Shape.ArrayLen
+	statesSh := ArrayShape(n, acc)
+	lit := func(v int) []ast.Node { return []ast.Node{ast.IntNode(int64(v))} }
+
+	// The body's VJP with every input active: `acc elem (ctx) d_acc' -- d_acc d_elem (d_ctx)`.
+	subStack := []adVal{makeADVal(acc, true), makeADVal(elem, true)}
+	if hasCtx {
+		subStack = append(subStack, makeADVal(ctx.Shape, true))
+	}
+	sub, err := traceFirstOrderAD(body, subStack)
+	if err != nil {
+		return err
+	}
+	if len(sub.stack) != 1 || !sub.stack[0].Shape.Equal(acc) {
+		return fmt.Errorf("grad scan: step must preserve accumulator shape %s", acc.String())
+	}
+	bodyVJP := cat(dip(ast.CloneNodes(sub.fwd)), sym("~", "_"), sub.buildBwdSeq())
+
+	zAcc, err := ZeroShapeNodes(acc)
+	if err != nil {
+		return err
+	}
+	zElem, err := ZeroShapeNodes(elem)
+	if err != nil {
+		return err
+	}
+
+	// Forward: `arr init (ctx) -- states saved`, saved = (inputs, states).
+	var savedSh Shape
+	if hasCtx {
+		t.emitFwd(cat(sym(",", ",", "^", ".", "."), quot(body), sym("'", "scan"))...)
+		savedSh = PairShape(PairShape(arr.Shape, PairShape(acc, ctx.Shape)), statesSh)
+	} else {
+		t.emitFwd(cat(sym(",", "^", "."), quot(body), sym("scan"))...)
+		savedSh = PairShape(PairShape(arr.Shape, acc), statesSh)
+	}
+	t.emitFwd(cat(sym("^"), dip(sym(",")), sym("~"))...)
+	active := initV.AnyActive() || arr.AnyActive() || (hasCtx && ctx.AnyActive())
+	t.push(makeADVal(statesSh, active))
+	t.pushTapeFwd(len(t.stack), savedSh)
+	tc := len(t.tapeShapes)
+
+	// Per reverse step j (original step i = n-1-j), gather `(d_states[i], (before_i, elem_i))`
+	// from the captured `(d_states, (arr, (init, states)))`.
+	clamp := cat(sym("^"), lit(0), sym("<", "~"), lit(0), sym("~", "select"))
+	before := cat(sym("^"), dip(lit(1), sym("-"), clamp, sym("at")), lit(0), sym("="), bubbleDown(2), SelectShapeNodes(acc))
+	gather := cat(dip(lit(n-1), sym("~", "-")), sym(".", ".", "."), bubbleUp(4),
+		sym("^"), dip(before),
+		sym("~"), dip(sym("^"), dip(sym("at"))),
+		dip(sym("~")), dip(dip(sym("at"))),
+		sym("~", ",", ","))
+	steps := cat(sym(",", ",", ","), iotaNodes(n), sym("~"), quot(gather), sym("'", "map"))
+
+	addAcc := AddShapeNodes(acc)
+	var bwd []ast.Node
+	if hasCtx {
+		zCtx, err := ZeroShapeNodes(ctx.Shape)
+		if err != nil {
+			return err
+		}
+		step := cat(
+			dip(dip(sym(".")), sym("."), dip(sym("~"), dip(addAcc)), dip(sym(".", "~", "_")), sym(".")),
+			bubbleUp(4), bodyVJP, bubbleUp(3), AddShapeNodes(ctx.Shape), sym(",", ","))
+		start := cat(zAcc, zElem, zCtx, sym(",", ","))
+		bwd = cat(popTapeBwd(len(t.stack), tc),
+			sym("."), dip(sym(".", ".")), sym("~"),
+			dip(steps, start), quot(step), sym("'", "scan"))
+	} else {
+		step := cat(dip(sym(".", "_")), sym("."), dip(addAcc), sym("."), bubbleUp(2), bodyVJP, sym(","))
+		start := cat(zAcc, zElem, sym(","))
+		bwd = cat(popTapeBwd(len(t.stack), tc),
+			sym("."), dip(sym(".")),
+			steps, start, quot(step), sym("scan"))
+	}
+	// `[R] -> [d_arr, d_init, (d_ctx)]`: d_arr[i] is the element slot of reverse step n-1-i; the last
+	// reverse step holds the cotangent of `init` (and the summed cotangent of `ctx`).
+	pick := cat(dip(lit(n-1), sym("~", "-")), sym("~", "at", ".", "~", "_"))
+	if hasCtx {
+		pick = cat(pick, sym(".", "_"))
+	}
+	bwd = cat(bwd, sym("^"), dip(iotaNodes(n), sym("~"), quot(pick), sym("'", "map")), lit(n-1), sym("at"))
+	if hasCtx {
+		bwd = cat(bwd, sym(".", ".", "~", "_"))
+	} else {
+		bwd = cat(bwd, sym(".", "_"))
+	}
+	t.addBwd(bwd...)
+	return nil
 }

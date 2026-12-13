@@ -8,10 +8,6 @@ const (
 	GradYes GradStatus = "yes"
 	// GradZero: accepted, but its result is integer- or bool-valued, so it carries no gradient.
 	GradZero GradStatus = "zero"
-	// GradPartial: accepted only in a restricted form (see the note).
-	GradPartial GradStatus = "partial"
-	// GradNo: rejected with an explicit diagnostic.
-	GradNo GradStatus = "no"
 )
 
 // GradSupportInfo documents `lam grad` support for one base primitive.
@@ -20,7 +16,8 @@ type GradSupportInfo struct {
 	Note   string
 }
 
-// GradSupport is the single source of truth for which base primitives `lam grad` accepts.
+// GradSupport records how `lam grad` differentiates each base primitive. Every primitive is accepted:
+// the language has no construct that reverse-mode AD rejects.
 // It drives `lam primitives`, `lam grad -h`, and the support tables in README.md and docs/index.html,
 // and TestGradSupportTableMatchesBehavior checks every entry against DifferentiateSeq.
 var GradSupport = map[string]GradSupportInfo{
@@ -48,37 +45,34 @@ var GradSupport = map[string]GradSupportInfo{
 	"and":     {GradZero, "bool result"},
 	"or":      {GradZero, "bool result"},
 	"select":  {GradYes, "gradient flows to the chosen arm only; none to the condition"},
-	"branch":  {GradPartial, "arms may differentiate scalars and tuples only (no map/zip/reduce/at/slice inside an arm), and may not capture values with '"},
-	"while":   {GradNo, "unroll a fixed number of steps, or use select"},
+	"branch":  {GradYes, "the condition is saved; backward runs the adjoint of the arm that was taken"},
 	"map":     {GradYes, ""},
 	"zip":     {GradYes, ""},
-	"reduce":  {GradPartial, "additive folds (acc' = acc + f(elem)) and selection folds such as max/min (each step keeps acc or replaces it with a value computed from elem)"},
+	"reduce":  {GradYes, "sums and max/min-style folds get a parallel adjoint; any other fold saves its states with scan and is replayed in reverse"},
+	"scan":    {GradYes, "adjoint is a second scan over the steps in reverse order"},
 	"rotate":  {GradYes, "adjoint is rotate by -k"},
 	"shift3d": {GradYes, "adjoint is shift3d by -delta"},
-	"slice":   {GradYes, "adjoint is zero-padding; bounds must be integer literals; not for arrays of arrays"},
-	"at":      {GradYes, "adjoint is a one-hot array, so a gather (at inside map) costs N work per lookup; not for arrays of arrays"},
+	"slice":   {GradYes, "adjoint is zero-padding"},
+	"at":      {GradYes, "adjoint is a one-hot array, so a gather (at inside map) costs N work per lookup"},
 	"length":  {GradZero, "integer result"},
 	"iota":    {GradZero, "integer result"},
 }
 
 // GradSupportSummary is the short text printed by `lam grad -h`.
-const GradSupportSummary = `Differentiable subset (run 'lam primitives' for the per-primitive GRAD column):
-  yes      ^ _ ~ \ , . ' i   + - * /   sin cos exp sqrt   select   map zip   rotate shift3d slice at
-  zero     % = < > not and or length iota   (accepted; integer/bool results carry no gradient)
-  partial  reduce   additive folds (acc' = acc + f(elem)) and selection folds such as max/min
-                    (each step keeps acc or replaces it with a value computed from elem)
-           branch   arms may differentiate scalars and tuples only, and may not capture values with '
-  no       while    rejected with a diagnostic (unroll a fixed number of steps, or use select)
+const GradSupportSummary = `Every primitive is differentiable (run 'lam primitives' for the per-primitive GRAD column):
+  yes      ^ _ ~ \ , . ' i   + - * /   sin cos exp sqrt   select branch
+           map zip reduce scan   rotate shift3d slice at
+  zero     % = < > not and or length iota   (integer/bool results carry no gradient)
 
-Limits of the array views:
-  slice    bounds must be integer literals
+How reduce is differentiated:
+  sum-like     0.0 [ + ] reduce, 0.0 [ ^ * + ] reduce     parallel adjoint, nothing saved per step
+  max/min-like -1e30 [ , ^ . > ~ . select ] reduce        gradient goes to the element that was selected
+  anything else  1.0 [ * ] reduce, 0.0 [ ~ 0.9 * + ] reduce
+               the accumulator after every step is saved (scan) and the steps are replayed in reverse;
+               this is sequential and stores N accumulators
+
+Loops are folds over an index array, e.g. twelve steps:  state 12 iota ~ [ _ step ] reduce
+
+Cost notes:
   at       the adjoint is a one-hot array, so 'at' inside a map costs N work per lookup
-  both     not supported on arrays of arrays
-
-Reduce examples:
-  accepted   0.0 [ + ] reduce                       sum
-  accepted   0.0 [ ^ * + ] reduce                   sum of squares
-  accepted   0.0 [ ^ 0.0 > ~ 0.0 select + ] reduce  sum of positive elements
-  accepted   -1e30 [ , ^ . > ~ . select ] reduce    maximum (selection)
-  rejected   1.0 [ * ] reduce                       product: acc is multiplied
-  rejected   0.0 [ ~ 0.9 * + ] reduce               decayed sum: acc is scaled`
+  branch   the saved state has room for both arms, whichever one runs`

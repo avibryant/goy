@@ -271,7 +271,6 @@ func TestGradUnsupportedDiagnosticsAndLengthAD(t *testing.T) {
 @use_at 0 at ;
 @use_slice 0 1 slice 0.0 [ + ] reduce ;
 @use_branch true [ 1.0 ] [ 2.0 ] branch ;
-@use_while [ 1.0 < ] [ 0.5 + ] while ;
 @mean_sq ^ [ ^ * ] map 0.0 [ + ] reduce ~ length / ;
 `
 	c, err := ast.ParseCorpus(src)
@@ -284,15 +283,13 @@ func TestGradUnsupportedDiagnosticsAndLengthAD(t *testing.T) {
 		entry   string
 		shapes  []Shape
 		wantSub string
-	}{
-		{"prod_red", []Shape{arr4Sh}, "non-additive reduce"},
-		{"use_while", []Shape{ScalarShape(KindFloat)}, "control-flow primitive \"while\" is not supported"},
-	}
-	// `at`, `slice`, and `branch` are differentiable (see TestGradSliceAtBranchIota for numeric checks).
+	}{}
+	// Every fold, `at`, `slice`, and `branch` are differentiable (see TestGradSliceAtBranchIota for numeric checks).
 	for _, ok := range []struct {
 		entry  string
 		shapes []Shape
 	}{
+		{"prod_red", []Shape{arr4Sh}},
 		{"use_at", []Shape{arr4Sh}},
 		{"use_slice", []Shape{arr4Sh}},
 		{"use_branch", nil},

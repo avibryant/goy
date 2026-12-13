@@ -1017,7 +1017,7 @@
     "id": "g3_equilibrium_zwl",
     "title": "Scale-Free 1-DOF Sinkage Equilibrium Solver",
     "effect": "hull phi target_vol -- zwl",
-    "description": "Given 3D hull, heel phi, and target_vol: compute [z_min, z_max] across all heeled hull vertices via `map`/`reduce` and solve for world waterline zwl where displaced volume equals target_vol (using `while` over fixed-shape register state; note float32 precision ~1e-6).",
+    "description": "Given 3D hull, heel phi, and target_vol: compute [z_min, z_max] across all heeled hull vertices via `map`/`reduce` and solve for world waterline zwl where displaced volume equals target_vol (using a fixed 12-step `reduce` over `12 iota`; note float32 precision ~1e-6).",
     "tests": [
       {
         "in": [

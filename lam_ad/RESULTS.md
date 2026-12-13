@@ -4,7 +4,7 @@
 
 `./lam grad` (`pkg/lam/grad.go`) implements a deterministic **source-to-source Reverse-Mode Automatic Differentiation** compiler pass over Laminate's differentiable subset, differentiating `.lam` programs *into pure `.lam` programs* with **zero hand-written derivative code**:
 
-1. **Higher-Order Quotation Defunctionalization (`DefunctionalizeSeq`)**: Eliminates stack-resident quotations (`'`, `\`, `i`, and higher-order tuple helpers) into a flat first-order `.lam` AST where quotations appear only as static block arguments to `map`, `zip`, additive `reduce`, and `branch`. *(`slice`, `at` and scalar/tuple `branch` are also differentiable; `max`/`min`-style `reduce` are also differentiable; `while` and other non-additive `reduce` folds are rejected with explicit diagnostics. See the support table in the README.)*
+1. **Higher-Order Quotation Defunctionalization (`DefunctionalizeSeq`)**: Eliminates stack-resident quotations (`'`, `\`, `i`, and higher-order tuple helpers) into a flat first-order `.lam` AST where quotations appear only as static block arguments to `map`, `zip`, additive `reduce`, and `branch`. *(Every primitive is differentiable, including `slice`, `at`, `branch`, `scan` and every `reduce`; see the table in the README.)*
 2. **Concatenative Reverse-Mode AD (`DifferentiateSeq`)**: Exploits linear stack dualities with zero dynamic tape overhead:
    - `(f g)† = g† f†`
    - `^† = +`, `+† = ^`, `_† = zero`, `~† = ~`

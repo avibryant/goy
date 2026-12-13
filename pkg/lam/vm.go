@@ -251,20 +251,20 @@ var LamPrimitives = []ast.PrimitiveInfo{
 	{Name: "and", Category: "logic", Effect: "a b -- bool", Desc: "Boolean AND"},
 	{Name: "or", Category: "logic", Effect: "a b -- bool", Desc: "Boolean OR"},
 
-	// Structured Control (2)
+	// Structured Control (1)
 	{Name: "branch", Category: "ctrl", Effect: "bool [T] [F] -- ...", Desc: "Structured conditional (both arms must produce identical stack shapes)"},
-	{Name: "while", Category: "ctrl", Effect: "state [cond] [body] -- state'", Desc: "Loop on isolated state: cond(state)->bool, body(state)->state' (same shape)"},
 
-	// Parallel Second-Order Array Combinators & Views (9)
+	// Second-Order Array Combinators & Views (10)
 	{Name: "map", Category: "soac", Effect: "arr [Q] -- arr'", Desc: "Parallel map: runs isolated Q(elem)->elem' on each element"},
 	{Name: "zip", Category: "soac", Effect: "arrA arrB [Q] -- arr'", Desc: "Parallel zip: runs isolated Q(a, b)->c on matching-length arrays"},
 	{Name: "reduce", Category: "soac", Effect: "arr init [op] -- acc", Desc: "Reduction: folds isolated op(acc, elem)->acc (preserving acc shape)"},
+	{Name: "scan", Category: "soac", Effect: "arr init [op] -- accs", Desc: "Running fold: like reduce, but returns the accumulator after every step (same length as arr)"},
 	{Name: "rotate", Category: "view", Effect: "arr k -- arr'", Desc: "Zero-copy cyclic 1D shift: out[i] = arr[(i + k) mod N]"},
 	{Name: "shift3d", Category: "view", Effect: "arr dims delta -- arr'", Desc: "Zero-copy cyclic 3D lattice shift: dims=(nx,(ny,nz)), delta=(dx,(dy,dz))"},
 	{Name: "slice", Category: "view", Effect: "arr start drop_end -- arr'", Desc: "Zero-copy subview: arr[start : N - drop_end]"},
 	{Name: "at", Category: "view", Effect: "arr idx -- elem", Desc: "O(1) indexed element read arr[idx]"},
 	{Name: "length", Category: "view", Effect: "arr -- n", Desc: "Array length as i32"},
-	{Name: "iota", Category: "view", Effect: "arr -- idx", Desc: "Zero-copy index array [0 1 .. N-1] (i32) with the same length as arr"},
+	{Name: "iota", Category: "view", Effect: "n -- idx", Desc: "Index array [0 1 .. n-1] (i32); n must be a positive integer literal"},
 }
 
 // InitLamPrimitives activates LamPrimitives in pkg/ast so ParseCorpus and DAG validation use Laminate's vocabulary.
@@ -793,57 +793,6 @@ func (vm *VM) execWord(name string) error {
 		}
 		return vm.execQuot(fQ)
 
-	case "while":
-		bodyQ, err := vm.popQuot("while")
-		if err != nil {
-			return err
-		}
-		condQ, err := vm.popQuot("while")
-		if err != nil {
-			return err
-		}
-		state, err := vm.pop("while")
-		if err != nil {
-			return err
-		}
-		if state.Kind == KindQuot || shapeHasArray(state.Shape) {
-			return fmt.Errorf("while: loop state must be register scalar or pair of scalars (got %s)", state.Shape.String())
-		}
-		initShape := state.Shape
-		for {
-			vm.Steps++
-			if vm.Steps > vm.MaxSteps {
-				return fmt.Errorf("step limit (%d) exceeded in while", vm.MaxSteps)
-			}
-			vm.OpHalfUnits += 4 // +2.0 dynamic loop-carry / branch overhead per condition check
-			cvm := vm.subVM(state)
-			if err := cvm.execQuot(condQ); err != nil {
-				return err
-			}
-			vm.Steps = cvm.Steps
-			vm.OpHalfUnits = cvm.OpHalfUnits
-			if len(cvm.Stack) != 1 || cvm.Stack[0].Kind != KindBool {
-				return fmt.Errorf("while: cond quotation must map (state -- bool), left %d items", len(cvm.Stack))
-			}
-			if !cvm.Stack[0].Bool {
-				return vm.push(state)
-			}
-			bvm := vm.subVM(state)
-			if err := bvm.execQuot(bodyQ); err != nil {
-				return err
-			}
-			vm.Steps = bvm.Steps
-			vm.OpHalfUnits = bvm.OpHalfUnits
-			if len(bvm.Stack) != 1 || !bvm.Stack[0].Shape.Equal(initShape) {
-				gotStr := "(wrong arity)"
-				if len(bvm.Stack) == 1 {
-					gotStr = bvm.Stack[0].Shape.String()
-				}
-				return fmt.Errorf("while: body must preserve state shape %s, got %s", initShape.String(), gotStr)
-			}
-			state = bvm.Stack[0]
-		}
-
 	case "map":
 		q, err := vm.popQuot("map")
 		if err != nil {
@@ -937,6 +886,43 @@ func (vm *VM) execWord(name string) error {
 			acc = sub.Stack[0]
 		}
 		return vm.push(acc)
+
+	case "scan":
+		op, err := vm.popQuot("scan")
+		if err != nil {
+			return err
+		}
+		acc, err := vm.pop("scan")
+		if err != nil {
+			return err
+		}
+		if acc.Kind == KindQuot {
+			return fmt.Errorf("scan: accumulator cannot be quotation")
+		}
+		arr, err := vm.popArray("scan")
+		if err != nil {
+			return err
+		}
+		accShape := acc.Shape
+		out := make([]Value, 0, len(arr.Elems))
+		for _, el := range arr.Elems {
+			sub := vm.subVM(acc, el)
+			if err := sub.execQuot(op); err != nil {
+				return err
+			}
+			vm.Steps = sub.Steps
+			vm.OpHalfUnits = sub.OpHalfUnits
+			if len(sub.Stack) != 1 || !sub.Stack[0].Shape.Equal(accShape) {
+				return fmt.Errorf("scan: step must preserve accumulator shape %s", accShape.String())
+			}
+			acc = sub.Stack[0]
+			out = append(out, acc)
+		}
+		av, err := ArrayVal(out)
+		if err != nil {
+			return err
+		}
+		return vm.push(av)
 
 	case "rotate":
 		k, err := vm.popInt("rotate")
@@ -1058,11 +1044,14 @@ func (vm *VM) execWord(name string) error {
 		return vm.push(IntVal(int32(len(arr.Elems))))
 
 	case "iota":
-		arr, err := vm.popArray("iota")
+		n, err := vm.popInt("iota")
 		if err != nil {
 			return err
 		}
-		out := make([]Value, len(arr.Elems))
+		if n < 1 {
+			return fmt.Errorf("iota: length must be a positive integer, got %d", n)
+		}
+		out := make([]Value, n)
 		for i := range out {
 			out[i] = IntVal(int32(i))
 		}

@@ -96,7 +96,7 @@ def main():
             "description": (
                 "Given 3D hull, heel phi, and target_vol: compute [z_min, z_max] across all heeled hull vertices "
                 "via `map`/`reduce` and solve for world waterline zwl where displaced volume equals target_vol "
-                "(using `while` over fixed-shape register state; note float32 precision ~1e-6)."
+                "(using a fixed 12-step `reduce` over `12 iota`; note float32 precision ~1e-6)."
             ),
             "tests": [
                 {"in": [jhull(ref.BOX_BARGE), 0.0, 40.0], "out": ref.equilibrium_zwl(ref.BOX_BARGE, 0.0, 40.0)},

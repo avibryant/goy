@@ -503,6 +503,37 @@ func (s *dfState) evalWord(name string) error {
 		s.push(dfItem{Shape: initV.Shape})
 		return nil
 
+	case "scan":
+		q, err := s.pop("scan")
+		if err != nil {
+			return err
+		}
+		initV, err := s.pop("scan")
+		if err != nil {
+			return err
+		}
+		arr, err := s.pop("scan")
+		if err != nil {
+			return err
+		}
+		if !q.IsQuot || arr.Shape.Kind != KindArray {
+			return fmt.Errorf("defunc scan: invalid arguments")
+		}
+		bodyNodes, outSh, err := s.evalSubIsolated([]Shape{initV.Shape, *arr.Shape.Elem}, q)
+		if err != nil {
+			return err
+		}
+		if len(outSh) != 1 || !outSh[0].Equal(initV.Shape) {
+			return fmt.Errorf("defunc scan: step must preserve acc shape %s", initV.Shape.String())
+		}
+		if q.hasSlot() {
+			s.emit(ast.QuotNode(bodyNodes), ast.SymNode("'"), ast.SymNode("scan"))
+		} else {
+			s.emit(ast.QuotNode(bodyNodes), ast.SymNode("scan"))
+		}
+		s.push(dfItem{Shape: ArrayShape(arr.Shape.ArrayLen, initV.Shape)})
+		return nil
+
 	case "at":
 		_, err := s.pop("at")
 		if err != nil {
@@ -581,15 +612,15 @@ func (s *dfState) evalWord(name string) error {
 		return nil
 
 	case "iota":
-		arr, err := s.pop("iota")
-		if err != nil {
+		if _, err := s.pop("iota"); err != nil {
 			return err
 		}
-		if arr.IsQuot || arr.Shape.Kind != KindArray {
-			return fmt.Errorf("defunc iota: expected array")
+		if len(s.out) < 1 || s.out[len(s.out)-1].Atom != ast.AtomInt || s.out[len(s.out)-1].Int < 1 {
+			return fmt.Errorf("defunc iota: length must be a positive integer literal")
 		}
+		n := int(s.out[len(s.out)-1].Int)
 		s.emit(ast.SymNode("iota"))
-		s.push(dfItem{Shape: ArrayShape(arr.Shape.ArrayLen, ScalarShape(KindInt))})
+		s.push(dfItem{Shape: ArrayShape(n, ScalarShape(KindInt))})
 		return nil
 
 	case "branch":
@@ -608,21 +639,44 @@ func (s *dfState) evalWord(name string) error {
 		if !tQ.IsQuot || !fQ.IsQuot || cond.IsQuot || cond.Shape.Kind != KindBool {
 			return fmt.Errorf("defunc branch: expected (bool [T] [F])")
 		}
-		if tQ.hasSlot() || fQ.hasSlot() {
-			return fmt.Errorf("grad: branch arms that capture values with ' are not supported by reverse-mode AD (compute the value before the branch and leave it on the stack)")
+		// An arm that captured values with ' holds them in a runtime slot above `cond`. Move `cond` to the
+		// top so both arms see `[... slotT slotF]`; each arm drops the other's slot and unpacks its own.
+		tSlot, fSlot := tQ.CurryDepth > 0, fQ.CurryDepth > 0
+		nSlots := 0
+		if tSlot {
+			nSlots++
 		}
-		runArm := func(q dfItem) ([]ast.Node, []dfItem, error) {
-			sub := &dfState{dict: s.dict, depth: s.depth, stack: append([]dfItem(nil), s.stack...)}
+		if fSlot {
+			nSlots++
+		}
+		s.emit(bubbleUp(nSlots)...)
+		runArm := func(q dfItem, prelude []ast.Node) ([]ast.Node, []dfItem, error) {
+			sub := &dfState{dict: s.dict, depth: s.depth, stack: append([]dfItem(nil), s.stack...), out: prelude}
+			if q.CurryDepth > 0 {
+				sub.emit(unpackCurryNodes(q.CurryDepth)...)
+				for _, bsh := range unpackCurryShapes(q.Shape, q.CurryDepth) {
+					sub.push(dfItem{Shape: bsh})
+				}
+			}
 			if err := sub.evalSeq(q.QuotBody); err != nil {
 				return nil, nil, err
 			}
 			return sub.out, sub.stack, nil
 		}
-		tOut, tStack, err := runArm(tQ)
+		var tPre, fPre []ast.Node
+		if fSlot {
+			tPre = sym("_")
+		}
+		if tSlot && fSlot {
+			fPre = sym("~", "_")
+		} else if tSlot {
+			fPre = sym("_")
+		}
+		tOut, tStack, err := runArm(tQ, tPre)
 		if err != nil {
 			return err
 		}
-		fOut, fStack, err := runArm(fQ)
+		fOut, fStack, err := runArm(fQ, fPre)
 		if err != nil {
 			return err
 		}
@@ -640,9 +694,6 @@ func (s *dfState) evalWord(name string) error {
 		s.emit(ast.QuotNode(tOut), ast.QuotNode(fOut), ast.SymNode("branch"))
 		s.stack = tStack
 		return nil
-
-	case "while":
-		return fmt.Errorf("grad: control-flow primitive %q is not supported by reverse-mode AD (unroll a fixed number of steps, or use select)", name)
 
 	default:
 		return fmt.Errorf("defunc: unsupported word %q", name)
@@ -778,9 +829,36 @@ func ZeroShapeNodes(s Shape) ([]ast.Node, error) {
 		out = append(out, rn...)
 		out = append(out, ast.SymNode(","))
 		return out, nil
-	default:
-		return nil, fmt.Errorf("ZeroShapeNodes: array shape %s requires template array", s.String())
+	case KindArray:
+		// A constant array needs no template: map a literal-length index array to the element zero.
+		ze, err := ZeroShapeNodes(*s.Elem)
+		if err != nil {
+			return nil, err
+		}
+		return cat([]ast.Node{ast.IntNode(int64(s.ArrayLen))}, sym("iota"), quot(sym("_"), ze), sym("map")), nil
 	}
+	return nil, fmt.Errorf("ZeroShapeNodes: unsupported shape %s", s.String())
+}
+
+// iotaNodes pushes the index array `[0 1 .. n-1]`.
+func iotaNodes(n int) []ast.Node {
+	return []ast.Node{ast.IntNode(int64(n)), ast.SymNode("iota")}
+}
+
+// SelectShapeNodes emits `cond t f -- val` for any shape. The `select` primitive covers scalars and
+// tuples of scalars; arrays are selected element by element.
+func SelectShapeNodes(s Shape) []ast.Node {
+	if !shapeHasArray(s) {
+		return sym("select")
+	}
+	if s.Kind == KindArray {
+		body := cat(dip(sym(".")), bubbleDown(2), SelectShapeNodes(*s.Elem))
+		return cat(quot(sym(",")), sym("zip", "~"), quot(body), sym("'", "map"))
+	}
+	// Pair: `[c, (tl,tr), (fl,fr)] -> [c, tl, fl, c, tr, fr]`
+	return cat(dip(sym(".")), sym("."), dip(sym("~")),
+		dipN(4, sym("^")), dipN(2, bubbleUp(3)),
+		dipN(3, SelectShapeNodes(*s.Left)), SelectShapeNodes(*s.Right), sym(","))
 }
 
 // AddShapeNodes emits `.lam` nodes summing two cotangents `[da, db] -> [da + db]` of shape `s`.
@@ -1281,6 +1359,13 @@ func (t *adTracer) evalSeq(nodes []ast.Node) error {
 				i++
 				continue
 			}
+			if op == "scan" {
+				if err := t.traceScan(n.Items, false); err != nil {
+					return err
+				}
+				i++
+				continue
+			}
 			if op == "'" && i+2 < len(nodes) && nodes[i+2].Atom == ast.AtomSym {
 				soac := nodes[i+2].Sym
 				if soac == "map" {
@@ -1292,6 +1377,13 @@ func (t *adTracer) evalSeq(nodes []ast.Node) error {
 				}
 				if soac == "reduce" {
 					if err := t.traceReduce(n.Items, true); err != nil {
+						return err
+					}
+					i += 2
+					continue
+				}
+				if soac == "scan" {
+					if err := t.traceScan(n.Items, true); err != nil {
 						return err
 					}
 					i += 2
@@ -1898,22 +1990,17 @@ func (t *adTracer) tracePrim(name string) error {
 		return nil
 
 	case "iota":
-		arrV, err := t.pop("iota")
+		nV, err := t.pop("iota")
 		if err != nil {
 			return err
 		}
-		if arrV.Shape.Kind != KindArray {
-			return fmt.Errorf("grad iota: expected array, got %s", arrV.Shape.String())
+		if nV.ConstLit == nil || nV.ConstLit.Atom != ast.AtomInt || nV.ConstLit.Int < 1 {
+			return fmt.Errorf("grad iota: length must be a positive integer literal")
 		}
-		// `[arr] -> ^ iota ~ -> [idx, arr]`, push `arr` to tape as the zero-cotangent template.
-		t.emitFwd(ast.SymNode("^"), ast.SymNode("iota"), ast.SymNode("~"))
-		t.push(makeADVal(ArrayShape(arrV.Shape.ArrayLen, ScalarShape(KindInt)), false))
-		t.pushTapeFwd(len(t.stack), arrV.Shape)
-		tc := len(t.tapeShapes)
-		bwd := popTapeBwd(len(t.stack), tc)
-		bwd = append(bwd, ast.SymNode("~"), ast.SymNode("_"))
-		bwd = append(bwd, zeroFromTemplateNodes(arrV.Shape)...)
-		t.addBwd(bwd...)
+		t.emitFwd(ast.SymNode("iota"))
+		t.push(makeADVal(ArrayShape(int(nV.ConstLit.Int), ScalarShape(KindInt)), false))
+		// Indices carry no gradient: drop the incoming cotangent and hand the length literal a zero.
+		t.addBwd(ast.SymNode("_"), ast.IntNode(0))
 		return nil
 
 	case "at":
@@ -1947,10 +2034,10 @@ func (t *adTracer) tracePrim(name string) error {
 			ast.QuotNode([]ast.Node{ast.SymNode("=")}), ast.SymNode(`\`),
 		}
 		hot = append(hot, zElem...)
-		hot = append(hot, ast.SymNode("select"))
+		hot = append(hot, SelectShapeNodes(*arrV.Shape.Elem)...)
 		bwd = append(bwd,
 			ast.SymNode("."),
-			ast.QuotNode([]ast.Node{ast.SymNode("iota")}), ast.SymNode(`\`),
+			ast.QuotNode(cat(sym("_"), iotaNodes(arrV.Shape.ArrayLen))), ast.SymNode(`\`),
 			ast.QuotNode([]ast.Node{ast.SymNode("~")}), ast.SymNode(`\`),
 			ast.SymNode("~"), ast.SymNode(","),
 			ast.QuotNode(hot), ast.SymNode("'"), ast.SymNode("map"),
@@ -2013,9 +2100,11 @@ func (t *adTracer) tracePrim(name string) error {
 		pad = append(pad, clampHi...)
 		pad = append(pad, ast.QuotNode([]ast.Node{ast.SymNode("~")}), ast.SymNode(`\`), ast.SymNode("at"))
 		pad = append(pad, zElem...)
-		pad = append(pad, ast.SymNode("select"))
+		pad = append(pad, SelectShapeNodes(*arrV.Shape.Elem)...)
+		bwd = append(bwd, ast.SymNode("_"))
+		bwd = append(bwd, iotaNodes(arrV.Shape.ArrayLen)...)
 		bwd = append(bwd,
-			ast.SymNode("iota"), ast.SymNode("~"),
+			ast.SymNode("~"),
 			ast.QuotNode(pad), ast.SymNode("'"), ast.SymNode("map"),
 			ast.IntNode(0), ast.IntNode(0),
 		)
@@ -2715,7 +2804,16 @@ func (t *adTracer) traceReduce(body []ast.Node, hasCtx bool) error {
 		return err
 	}
 
-	return fmt.Errorf("grad: non-additive reduce is not supported by reverse-mode AD (each step must either add to the accumulator, acc + f(elem), or select: keep the accumulator or replace it with a value computed from elem, as in max/min)")
+	// Any other fold: its result is the last element of the corresponding scan.
+	t.push(arr)
+	t.push(initV)
+	if hasCtx {
+		t.push(ctx)
+	}
+	if err := t.traceScan(body, hasCtx); err != nil {
+		return err
+	}
+	return t.evalSeq([]ast.Node{ast.IntNode(int64(arr.Shape.ArrayLen - 1)), ast.SymNode("at")})
 }
 
 // =============================================================================

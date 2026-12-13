@@ -143,12 +143,10 @@ func PrimCostUnits(sym string) (int, int) {
 	switch sym {
 	case "/", "%", "sqrt", "exp", "sin", "cos":
 		return 60, 0
-	case "while":
-		return 80, 0
-	case "map", "zip", "reduce", "branch":
+	case "map", "zip", "reduce", "scan", "branch":
 		return 30, 0
 	default:
-		// Standard compute primitives (+ - * = < > not and or select rotate shift3d slice at length i)
+		// Standard compute primitives (+ - * = < > not and or select rotate shift3d slice at length iota i)
 		return 20, 0
 	}
 }

@@ -207,7 +207,7 @@ for m in range(0, len(spec_items), 2):
 LAM_PRIMS = {
     "^", "_", "~", "\\", ",", ".", "'", "i",
     "+", "-", "*", "/", "%", "sin", "cos", "exp", "sqrt",
-    "=", "<", ">", "select", "not", "and", "or", "branch", "while",
+    "=", "<", ">", "select", "not", "and", "or", "branch", "scan",
     "map", "zip", "reduce", "rotate", "shift3d", "slice", "at", "length", "iota",
 }
 

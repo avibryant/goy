@@ -2,6 +2,7 @@ package lam
 
 import (
 	"math"
+	"os"
 	"strings"
 	"testing"
 
@@ -84,7 +85,7 @@ func TestGradSliceAtBranchIota(t *testing.T) {
 		{"nested branch", "^ 0.0 > [ ^ 1.0 > [ ^ * ] [ sin ] branch ] [ -1.0 * ] branch", []Value{FloatVal(0.5)}, nil},
 		{"branch inside map", "[ ^ 0.0 > [ ^ * ] [ -1.0 * ] branch ] map 0.0 [ + ] reduce", []Value{arr(1, -2, 3, -4)}, nil},
 		{"branch after at", "^ 0 at ~ 1 at ^ 0.0 > [ * ] [ + ] branch", []Value{arr(2, 3, 4)}, nil},
-		{"iota weights", "^ iota [ * ] zip 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4)}, nil},
+		{"iota weights", "^ [ 2.0 * ] map ~ 4 iota [ * ] zip [ * ] zip 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4)}, nil},
 		// Captured (curried) arrays that are differentiated, and inactive arrays of arrays.
 		{"glm, beta active", "[ [ [ * ] zip 0.0 [ + ] reduce ] ' map ] \\ [ - ^ * ] zip 0.0 [ + ] reduce -0.5 *", []Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3)), arr(0.5, -1), arr(1, 2, 3)}, []bool{false, true, false}},
 		{"glm, X and beta active", "[ [ [ * ] zip 0.0 [ + ] reduce ] ' map ] \\ [ - ^ * ] zip 0.0 [ + ] reduce -0.5 *", []Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3)), arr(0.5, -1), arr(1, 2, 3)}, []bool{true, true, false}},
@@ -104,6 +105,33 @@ func TestGradSliceAtBranchIota(t *testing.T) {
 			[]Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3)), FloatVal(1.5)}, []bool{false, true}},
 		{"inactive 2D array and captured array, active scalar", "[ [ [ * ] zip 0.0 [ + ] reduce ] ' map 0.0 [ + ] reduce ] \\ ^ * *",
 			[]Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3)), arr(0.5, -1), FloatVal(1.5)}, []bool{false, false, true}},
+		// Folds that are neither additive nor selections go through `scan`.
+		{"product", "1.0 [ * ] reduce", []Value{arr(1.5, -2, 0.5, 3)}, nil},
+		{"product with a zero element", "1.0 [ * ] reduce", []Value{arr(1.5, 0, 0.5, 3)}, nil},
+		{"decayed sum", "0.0 [ ~ 0.9 * + ] reduce", []Value{arr(1, 2, 3, 4)}, nil},
+		{"decayed max", "-100.0 [ [ 0.9 * ] \\ , ^ . > ~ . select ] reduce", []Value{arr(1, 4, 2, 3)}, nil},
+		{"Horner polynomial, captured x", "0.0 ~ [ [ ~ ] \\ * + ] ' reduce", []Value{arr(1, -2, 0.5, 3), FloatVal(1.3)}, nil},
+		{"fold with active initial value", "[ * sin ] reduce", []Value{arr(1.5, -2, 0.5), FloatVal(0.7)}, nil},
+		{"tuple state (running mean and decayed energy)", "0.0 0.0 , [ [ . ] \\ ^ [ ~ [ + ] \\ ] \\ ^ * ~ 0.5 * + , ] reduce . *",
+			[]Value{arr(1, 2, -1, 3)}, nil},
+		// Fixed-count loops are folds over an index array.
+		{"loop: four nested sines", "4 iota ~ [ _ sin ] reduce", []Value{FloatVal(0.8)}, nil},
+		{"loop: Newton square root", "^ 6 iota ~ [ ~ ] \\ [ [ _ ] \\ [ ^ ] \\ ~ / + 0.5 * ] ' reduce", []Value{FloatVal(7)}, nil},
+		{"loop: step index used in the body", "3 iota ~ [ 1 = [ sin ] [ ^ * ] branch ] reduce", []Value{FloatVal(0.4)}, nil},
+		// `scan` itself.
+		{"scan: running sum", "0.0 [ + ] scan [ ^ * ] map 0.0 [ + ] reduce", []Value{arr(1, 2, -1, 3)}, nil},
+		{"scan: running product", "1.0 [ * ] scan 0.0 [ + ] reduce", []Value{arr(1.5, -2, 0.5, 3)}, nil},
+		{"scan: captured scale", "0.0 ~ [ * + sin ] ' scan 0.0 [ + ] reduce", []Value{arr(1, 2, -1, 3), FloatVal(0.6)}, nil},
+		{"scan: one state read back", "1.0 [ * ] scan 2 at", []Value{arr(1.5, -2, 0.5, 3)}, nil},
+		{"scan: active initial value", "[ * ] scan 0.0 [ + ] reduce", []Value{arr(1.5, -2, 0.5), FloatVal(0.7)}, nil},
+		// Arrays of arrays, and branch arms that differentiate arrays or capture values.
+		{"at on an array of arrays", "1 at 0 at ^ *", []Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3))}, nil},
+		{"slice on an array of arrays", "0 1 slice 1 at 0 at ^ *", []Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3))}, nil},
+		{"branch arms that map, T", "^ 0 at 0.0 > [ [ ^ * ] map ] [ [ 2.0 * ] map ] branch 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4)}, nil},
+		{"branch arms that map, F", "^ 0 at 0.0 > [ [ ^ * ] map ] [ [ 2.0 * ] map ] branch 0.0 [ + ] reduce", []Value{arr(-1, 2, 3, 4)}, nil},
+		{"branch arm capturing a value, T", "^ ^ 0.0 > ~ [ * ] ' [ sin ] branch", []Value{FloatVal(1.5)}, nil},
+		{"branch arm capturing a value, F", "^ ^ 0.0 > ~ [ * ] ' [ sin ] branch", []Value{FloatVal(-1.5)}, nil},
+		{"both branch arms capturing", "^ ^ ^ 0.0 > ~ [ * ] ' [ ~ ] \\ ~ [ + sin ] ' branch", []Value{FloatVal(-1.5)}, nil},
 		{"max", "-100.0 [ , ^ . > ~ . select ] reduce", []Value{arr(1, 4, 2, 3)}, nil},
 		{"min", "100.0 [ , ^ . < ~ . select ] reduce ^ *", []Value{arr(3, 4, -2, 5)}, nil},
 		{"max of squares", "-100.0 [ ^ * , ^ . > ~ . select ] reduce", []Value{arr(1, -4, 2, 3)}, nil},
@@ -228,34 +256,6 @@ func TestGradSliceAtBranchIota(t *testing.T) {
 			}
 		}
 	}
-
-	// Documented limits: these must be rejected with a diagnostic, not mis-differentiated.
-	rejected := []struct{ src, shapes, wantMsg string }{
-		{"^ 0 at 0.0 > [ [ ^ * ] map ] [ [ 2.0 * ] map ] branch 0.0 [ + ] reduce", "[4]f32", "branch arms"},
-		{"^ ^ ^ 0.0 > ~ [ * ] ' [ ^ * ] branch", "f32", "capture"},
-		{"1 at 0 at", "[3][2]f32", "array of arrays"},
-		{"0 1 slice 0 at 0 at", "[3][2]f32", "array of arrays"},
-		{"[ 10.0 < ] [ 2.0 * ] while", "f32", "while"},
-		{"1.0 [ * ] reduce", "[4]f32", "non-additive reduce"},
-		{"0.0 [ ~ 0.9 * + ] reduce", "[4]f32", "non-additive reduce"},
-		{"-100.0 [ [ 0.9 * ] \\ , ^ . > ~ . select ] reduce", "[4]f32", "non-additive reduce"},
-	}
-	for _, rc := range rejected {
-		seq, err := ast.ParseSeq(rc.src)
-		if err != nil {
-			t.Fatalf("parse %q: %v", rc.src, err)
-		}
-		sh, err := ParseShapeSpec(rc.shapes)
-		if err != nil {
-			t.Fatalf("shape %q: %v", rc.shapes, err)
-		}
-		_, err = DifferentiateSeq(&ast.Corpus{}, seq, GradOptions{InShapes: []Shape{sh}})
-		if err == nil {
-			t.Errorf("`%s` should be rejected by lam grad", rc.src)
-		} else if !strings.Contains(err.Error(), rc.wantMsg) {
-			t.Errorf("`%s`: expected an error mentioning %q, got: %v", rc.src, rc.wantMsg, err)
-		}
-	}
 }
 
 func firstLine(s string) string {
@@ -263,4 +263,94 @@ func firstLine(s string) string {
 		return s[:i]
 	}
 	return s
+}
+
+// TestGradThroughHydrostaticsSolver differentiates the equilibrium-waterline solve in
+// lam_hydro/hydrostatics.lam, which runs a 12-step Pegasus root finder written as a fold over `12 iota`.
+func TestGradThroughHydrostaticsSolver(t *testing.T) {
+	InitLamPrimitives()
+	src, err := os.ReadFile("../../lam_hydro/hydrostatics.lam")
+	if err != nil {
+		t.Fatalf("read corpus: %v", err)
+	}
+	c, err := ast.ParseCorpus(string(src))
+	if err != nil {
+		t.Fatalf("ParseCorpus: %v", err)
+	}
+	probs, err := LoadLamProblems("../../lam_hydro/problems.json")
+	if err != nil {
+		t.Fatalf("LoadLamProblems: %v", err)
+	}
+	var hull Value
+	for _, p := range probs {
+		if p.ID == "g3_equilibrium_zwl" {
+			if hull, err = ParseJSONValue(p.Tests[0].In[0]); err != nil {
+				t.Fatalf("hull: %v", err)
+			}
+		}
+	}
+	body := c.SolutionMap()["g3_equilibrium_zwl"].Body
+	shapes := []Shape{hull.Shape, ScalarShape(KindFloat), ScalarShape(KindFloat)}
+	g, err := DifferentiateSeq(c, body, GradOptions{InShapes: shapes})
+	if err != nil {
+		t.Fatalf("lam grad rejected the solver: %v", err)
+	}
+	// Pack the three cotangents (hull, heel, target volume) into one value so compiled C can return it.
+	vjp := append(ast.CloneNodes(g.VJPBody), ast.SymNode(","), ast.SymNode(","))
+
+	// Upright box hull, 4 wide and 10 long: the waterline rises by 1/(waterplane area) per unit volume.
+	upright := evalVMFloats(t, c, vjp, []Value{hull, FloatVal(0), FloatVal(40), FloatVal(1)})
+	if dVol := upright[len(upright)-1]; math.Abs(float64(dVol)-0.025) > 1e-4 {
+		t.Errorf("d(zwl)/d(volume) for the upright box = %v, want 0.025", dVol)
+	}
+
+	// Heeled hull: compare every component against central finite differences of the solver itself.
+	ins := []Value{hull, FloatVal(0.2), FloatVal(30)}
+	got := evalVMFloats(t, c, vjp, append(append([]Value{}, ins...), FloatVal(1)))
+	var want []float64
+	for ai := range ins {
+		var flat []float32
+		FlattenValue(ins[ai], &flat)
+		for j := range flat {
+			eval := func(delta float32) float64 {
+				pert := append([]float32{}, flat...)
+				pert[j] += delta
+				off := 0
+				in2 := append([]Value{}, ins...)
+				in2[ai] = UnflattenValue(shapes[ai], pert, &off)
+				return float64(evalVMFloats(t, c, body, in2)[0])
+			}
+			const eps = 2e-2
+			want = append(want, (eval(eps)-eval(-eps))/(2*eps))
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("VJP produced %d values, expected %d", len(got), len(want))
+	}
+	nonzero := 0
+	for j := range want {
+		if math.Abs(want[j]) > 1e-3 {
+			nonzero++
+		}
+		if math.Abs(float64(got[j])-want[j]) > 5e-3*(1+math.Abs(want[j])) {
+			t.Errorf("gradient[%d] = %v, finite difference = %v", j, got[j], want[j])
+		}
+	}
+	if nonzero < 5 {
+		t.Errorf("expected a non-trivial gradient, only %d components are non-zero", nonzero)
+	}
+
+	if HasCCompiler() {
+		cVal, err := EvalCompiledC(c, vjp, append(append([]Value{}, ins...), FloatVal(1)))
+		if err != nil {
+			t.Fatalf("compiled C VJP failed: %v", firstLine(err.Error()))
+		}
+		var cFlat []float32
+		FlattenValue(cVal, &cFlat)
+		for j := range got {
+			if math.Abs(float64(got[j]-cFlat[j])) > 1e-4*(1+math.Abs(float64(got[j]))) {
+				t.Errorf("VM gradient[%d] = %v but compiled C = %v", j, got[j], cFlat[j])
+			}
+		}
+	}
 }
