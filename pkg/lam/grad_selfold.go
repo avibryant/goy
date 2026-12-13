@@ -457,7 +457,7 @@ func (t *adTracer) traceSelectionReduce(body []ast.Node, arr, initV, ctx adVal, 
 
 	zElem, err := ZeroShapeNodes(elem)
 	if err != nil {
-		return false, fmt.Errorf("grad: a max/min-style reduce over an array of arrays is not supported by reverse-mode AD (element shape %s)", elem.String())
+		return false, err
 	}
 
 	// 2. The body's own VJP with the accumulator held constant: `acc elem (ctx) d_acc' -- d_acc d_elem (d_ctx)`.

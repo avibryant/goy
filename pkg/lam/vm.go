@@ -1051,6 +1051,11 @@ func (vm *VM) execWord(name string) error {
 		if n < 1 {
 			return fmt.Errorf("iota: length must be a positive integer, got %d", n)
 		}
+		// Charge the allocation to the step budget before making it.
+		if int64(vm.Steps)+int64(n) > int64(vm.MaxSteps) {
+			return fmt.Errorf("step limit (%d) exceeded", vm.MaxSteps)
+		}
+		vm.Steps += int(n)
 		out := make([]Value, n)
 		for i := range out {
 			out[i] = IntVal(int32(i))

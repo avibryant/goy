@@ -238,3 +238,20 @@ func TestVMAndCompiledCErrorParity(t *testing.T) {
 		}
 	}
 }
+
+// TestVMIotaChargesStepBudget checks that a huge literal `iota` fails on the step limit instead of allocating.
+func TestVMIotaChargesStepBudget(t *testing.T) {
+	InitLamPrimitives()
+	c, err := ast.ParseCorpus("@huge 2147483647 iota 0 at ;\n@small 5 iota 4 at ;\n")
+	if err != nil {
+		t.Fatalf("ParseCorpus: %v", err)
+	}
+	vm := NewVM(c)
+	if err := vm.EvalNodes(c.SolutionMap()["huge"].Body); err == nil || !strings.Contains(err.Error(), "step limit") {
+		t.Fatalf("huge iota: expected a step limit error, got %v", err)
+	}
+	vm = NewVM(c)
+	if err := vm.EvalNodes(c.SolutionMap()["small"].Body); err != nil || vm.Stack[0].I32 != 4 {
+		t.Fatalf("small iota: got %v, err %v", vm.Stack, err)
+	}
+}

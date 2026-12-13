@@ -118,6 +118,27 @@ func TestGradSliceAtBranchIota(t *testing.T) {
 		{"loop: four nested sines", "4 iota ~ [ _ sin ] reduce", []Value{FloatVal(0.8)}, nil},
 		{"loop: Newton square root", "^ 6 iota ~ [ ~ ] \\ [ [ _ ] \\ [ ^ ] \\ ~ / + 0.5 * ] ' reduce", []Value{FloatVal(7)}, nil},
 		{"loop: step index used in the body", "3 iota ~ [ 1 = [ sin ] [ ^ * ] branch ] reduce", []Value{FloatVal(0.4)}, nil},
+		// The i32 step index in float arithmetic: its cotangent must stay an i32 zero.
+		{"loop: index added", "4 iota ~ [ + ^ * ] reduce", []Value{FloatVal(0.3)}, nil},
+		{"loop: index subtracted", "4 iota ~ [ - sin ] reduce", []Value{FloatVal(0.3)}, nil},
+		{"loop: subtracted from index", "4 iota ~ [ ~ - sin ] reduce", []Value{FloatVal(0.3)}, nil},
+		{"loop: divided by index", "4 iota ~ [ 1 + / sin ] reduce", []Value{FloatVal(0.8)}, nil},
+		{"loop: index divided by state", "4 iota ~ [ 1 + ~ / ] reduce", []Value{FloatVal(0.8)}, nil},
+		{"loop: index times state", "4 iota ~ [ 1 + * sin ] reduce", []Value{FloatVal(0.8)}, nil},
+		{"loop: sine of index", "4 iota ~ [ sin + ^ * ] reduce", []Value{FloatVal(0.3)}, nil},
+		{"loop: select state over index", "3 iota ~ [ [ ^ 1.0 < ~ ] \\ select ^ * ] reduce", []Value{FloatVal(0.9)}, nil},
+		{"loop: select index over state", "3 iota ~ [ [ ^ 1.0 < ~ ] \\ ~ select ^ * ] reduce", []Value{FloatVal(1.3)}, nil},
+		{"scan: index added", "4 iota ~ [ + ^ * ] scan 0.0 [ + ] reduce", []Value{FloatVal(0.3)}, nil},
+		{"map: index plus captured", "4 iota ~ [ + ^ * ] ' map 0.0 [ + ] reduce", []Value{FloatVal(0.3)}, nil},
+		{"iota length routed through dup", "4 ^ iota [ / ] \\ ~ [ + ] ' map 0.0 [ + ] reduce", []Value{FloatVal(3)}, nil},
+		{"slice bounds routed through swap", "1 2 ~ slice [ ^ * ] map 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4, 5)}, nil},
+		// A nested branch that reaches deeper than its sibling arm.
+		{"nested branch, outer true", "[ true [ + 0.0 ] [ * 0.0 ] branch ] [ 2.0 * ] branch +", []Value{FloatVal(3), FloatVal(5), BoolVal(true)}, nil},
+		{"nested branch, outer false", "[ true [ + 0.0 ] [ * 0.0 ] branch ] [ 2.0 * ] branch +", []Value{FloatVal(3), FloatVal(5), BoolVal(false)}, nil},
+		// `at` and `slice` inside `map`.
+		{"map: at per row", "[ 1 at ^ * ] map 0.0 [ + ] reduce", []Value{rows(arr(1, 2, 3), arr(4, 5, 6))}, nil},
+		{"map: slice per row", "[ 1 0 slice 0.0 [ + ] reduce ^ * ] map 0.0 [ + ] reduce", []Value{rows(arr(1, 2, 3), arr(4, 5, 6))}, nil},
+		{"map: gather from captured table", "[ ~ at ^ * ] ' map 0.0 [ + ] reduce", []Value{rows(IntVal(2), IntVal(0), IntVal(2)), arr(1.5, 2, -3)}, nil},
 		// `scan` itself.
 		{"scan: running sum", "0.0 [ + ] scan [ ^ * ] map 0.0 [ + ] reduce", []Value{arr(1, 2, -1, 3)}, nil},
 		{"scan: running product", "1.0 [ * ] scan 0.0 [ + ] reduce", []Value{arr(1.5, -2, 0.5, 3)}, nil},

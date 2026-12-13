@@ -3,12 +3,12 @@
 High-Resolution Coupled Two-Phase Benchmark:
 MARIN / Kleefsman et al. (J. Comput. Phys. 206, 2005) / SPHERIC Validation Test 2
 3D Dam-Break With Instrumented Box on Apple M1 Metal GPU (`160 x 56 x 64 = 573,440` 3D cells =
-`5,734,400` state floats, 35 GPU dispatches/step with Laminate 2-Pass Zalesak-MULES + 3D CICSAM
-and 28 Heavy-Ball variable-density `p_rgh` sweeps/step).
+`5,734,400` state floats, 27 GPU dispatches/step with Laminate 2-Pass Zalesak-MULES + 3D CICSAM
+and 20 Heavy-Ball variable-density `p_rgh` sweeps/step).
 
 Validates against official 1,000 Hz SPHERIC Test 2 / MARIN experimental dataset
 (`lam_interfoam/marin_spheric_test2_exp.json`, extracted from `test_case_2_exp_data.xls`):
-1. C99 `-O3` vs. Apple M1 Metal GPU parity across 10 steps (`350` kernel dispatches).
+1. C99 `-O3` vs. Apple M1 Metal GPU parity across 10 steps (`270` kernel dispatches).
 2. MARIN wave-height probes `H4` (reservoir x = 0.582 m) and `H2` (upstream of box x = 2.228 m).
 3. MARIN box front-face slamming pressure sensor `P1` (x = 2.3955 m, y = -0.0255 m, z = 0.021 m) & 3D box drag Fx(t).
 4. Strict VOF boundedness `alpha in [0, 1]`, sharp interface thickness, and closed-tank water mass conservation.
@@ -446,10 +446,6 @@ def main():
         },
         "gpu_vs_cpu_speedup": round(speedup, 2),
         "conservative_dram_bw_gbs": round(min_bw_gbs, 2),
-        "parity_10step_270disp": {
-            "max_alpha_diff": max_a_diff,
-            "max_all_fields_diff": max_all_diff,
-        },
         parity_key: {
             "max_alpha_diff": max_a_diff,
             "max_all_fields_diff": max_all_diff,

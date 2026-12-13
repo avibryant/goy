@@ -1265,37 +1265,78 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		if arrV.Kind != KindArray || acc.Kind == KindQuot {
 			return fmt.Errorf("scan: invalid operands")
 		}
-		// The running accumulator lives in accBuf; every step's result is also stored in outBuf.
+		// Every step's result is stored in outBuf. A scalar/tuple accumulator runs in typed
+		// locals (as in reduce), so an i32 accumulator stays exact; one holding arrays runs in accBuf.
 		n := arrV.Arr.Len
 		accShape := acc.Shape
 		stride := FlatCount(accShape)
-		accBuf := c.fresh("scanacc")
 		outBuf := c.fresh("scanout")
-		c.emit("float %s[%d];", accBuf, stride)
 		c.emit("float %s[%d];", outBuf, n*stride)
-		if err := c.writeToBuf(accBuf, "0", acc); err != nil {
-			return err
+		viaBuf := shapeHasArray(accShape)
+		var accBuf string
+		var accVars []string
+		var accKinds []Kind
+		var accSym SymVal
+		if viaBuf {
+			accBuf = c.fresh("scanacc")
+			c.emit("float %s[%d];", accBuf, stride)
+			if err := c.writeToBuf(accBuf, "0", acc); err != nil {
+				return err
+			}
+		} else {
+			var initLeaves []SymVal
+			flattenScalars(acc, &initLeaves)
+			accVars = make([]string, len(initLeaves))
+			accKinds = make([]Kind, len(initLeaves))
+			for i, lf := range initLeaves {
+				av := c.fresh("sacc")
+				c.emit("%s %s = %s;", c.cType(lf.Kind), av, lf.Expr)
+				accVars[i] = av
+				accKinds[i] = lf.Kind
+			}
+			idx0 := 0
+			accSym = unflattenScalars(accShape, accVars, accKinds, &idx0)
 		}
 		loopIdx := c.fresh("si")
 		c.emit("for (int %s = 0; %s < %d; %s++) {", loopIdx, loopIdx, n, loopIdx)
 		c.indent++
+		if viaBuf {
+			accSym = c.readFromBuf(accBuf, "0", accShape)
+		}
 		el, err := arrV.Arr.ElemAt(c, loopIdx)
 		if err != nil {
 			return err
 		}
-		sub := &symStack{items: []SymVal{c.readFromBuf(accBuf, "0", accShape), el}}
+		sub := &symStack{items: []SymVal{accSym, el}}
 		if err := c.execQuot(sub, op); err != nil {
 			return err
 		}
 		if len(sub.items) != 1 || !sub.items[0].Shape.Equal(accShape) {
 			return fmt.Errorf("scan: step must preserve accumulator shape %s", accShape.String())
 		}
-		if err := c.writeToBuf(outBuf, fmt.Sprintf("(%s * %d)", loopIdx, stride), sub.items[0]); err != nil {
-			return err
+		if viaBuf {
+			if err := c.writeToBuf(outBuf, fmt.Sprintf("(%s * %d)", loopIdx, stride), sub.items[0]); err != nil {
+				return err
+			}
+			cpIdx := c.fresh("ci")
+			c.emit("for (int %s = 0; %s < %d; %s++) { %s[%s] = %s[%s * %d + %s]; }",
+				cpIdx, cpIdx, stride, cpIdx, accBuf, cpIdx, outBuf, loopIdx, stride, cpIdx)
+		} else {
+			var nextLeaves []SymVal
+			flattenScalars(sub.items[0], &nextLeaves)
+			nextTemps := make([]string, len(accVars))
+			for i := range accVars {
+				tmp := c.fresh("snext")
+				c.emit("const %s %s = %s;", c.cType(accKinds[i]), tmp, nextLeaves[i].Expr)
+				nextTemps[i] = tmp
+			}
+			for i, av := range accVars {
+				c.emit("%s = %s;", av, nextTemps[i])
+			}
+			if err := c.writeToBuf(outBuf, fmt.Sprintf("(%s * %d)", loopIdx, stride), accSym); err != nil {
+				return err
+			}
 		}
-		cpIdx := c.fresh("ci")
-		c.emit("for (int %s = 0; %s < %d; %s++) { %s[%s] = %s[%s * %d + %s]; }",
-			cpIdx, cpIdx, stride, cpIdx, accBuf, cpIdx, outBuf, loopIdx, stride, cpIdx)
 		c.indent--
 		c.emit("}")
 		scanArr := &SymArray{
