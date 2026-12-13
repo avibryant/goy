@@ -628,7 +628,7 @@
 <header class="hero">
   <div class="container">
     <div class="eyebrow">Part I &middot; Language, Symbolic Pull-Array Compiler &amp; Agent Co-Design Pipeline</div>
-    <h1>Laminate: A 34-Primitive Concatenative Array Language That Compiles to Zero-Overhead C99 &amp; Apple Metal</h1>
+    <h1>Laminate: A 35-Primitive Concatenative Array Language That Compiles to Zero-Overhead C99 &amp; Apple Metal</h1>
     <p class="lead">
       <strong>Laminate</strong> (<code style="color:#7dd3fc;">.lam</code>, CLI <code style="color:#7dd3fc;">./lam</code>) is an
       agent-native, point-free array language designed around a simple compiler guarantee: stack routing sigils
@@ -640,8 +640,8 @@
     </p>
     <div class="stat-grid">
       <div class="stat-card">
-        <div class="val">34 Primitives</div>
-        <div class="lbl">7 Zero-SSA Sigils + 27 Compute/SOACs</div>
+        <div class="val">35 Primitives</div>
+        <div class="lbl">7 Zero-SSA Sigils + 28 Compute/SOACs</div>
         <div class="sub">Complete vocabulary for geometry, linear/nonlinear solvers, stencils &amp; parallel reductions</div>
       </div>
       <div class="stat-card">
@@ -666,7 +666,7 @@
 <nav class="toc">
   <div class="container">
     <a href="#why-laminate">1. Why Laminate?</a>
-    <a href="#primitives-sigils">2. Sigils &amp; 34 Primitives</a>
+    <a href="#primitives-sigils">2. Sigils &amp; 35 Primitives</a>
     <a href="#compiler-pipeline">3. Symbolic Compiler &amp; Layup Fusion</a>
     <a href="#reverse-ad">4. Reverse-Mode AD (lam grad)</a>
     <a href="#agent-wdyn">5. Agent Co-Design &amp; W<sub>dyn</sub></a>
@@ -704,10 +704,10 @@
   </section>
 
   <!-- ===================================================================== -->
-  <!-- SECTION 2: THE 34 PRIMITIVES & TWO-TIER ROUTING SIGILS                -->
+  <!-- SECTION 2: THE 35 PRIMITIVES & TWO-TIER ROUTING SIGILS                -->
   <!-- ===================================================================== -->
   <section id="primitives-sigils">
-    <h2>2. The 34 Primitives &amp; Two-Tier Sigil Naming Contract</h2>
+    <h2>2. The 35 Primitives &amp; Two-Tier Sigil Naming Contract</h2>
     <p>
       A Laminate corpus (<code class="inline">.lam</code>) consists of an acyclic dictionary of helper plies
       (<code class="inline">: name body... ;</code>) followed by one or more compiled entrypoints
@@ -822,7 +822,7 @@
 <span class="hl-kw">:</span> <span class="hl-def">v3_dot</span>  <span class="hl-word">~1</span> <span class="hl-brk">[</span> <span class="hl-word">~1</span> <span class="hl-prim">*</span> <span class="hl-brk">]</span> <span class="hl-prim">\</span> <span class="hl-brk">[</span> <span class="hl-prim">*</span> <span class="hl-prim">+</span> <span class="hl-brk">]</span> <span class="hl-prim">\</span> <span class="hl-prim">+</span> <span class="hl-kw">;</span>   <span class="hl-cmt"># 3D dot product in 3 FMA/mul registers</span></pre>
     </div>
 
-    <h3>B. The 27 Compute, Control &amp; Parallel Array Primitives</h3>
+    <h3>B. The 28 Compute, Control &amp; Parallel Array Primitives</h3>
     <div class="table-wrap">
       <table>
         <thead>
@@ -849,19 +849,19 @@
             <td><code class="inline">bool t f select</code> is a branchless hardware MUX over scalars or arbitrary nested register tuples (emitting elementwise ternary selects with zero warp divergence).</td>
           </tr>
           <tr>
-            <td><strong>Structured Control (3)</strong></td>
-            <td><code class="inline">i  branch  while</code></td>
-            <td><code class="inline">i</code> unquotes <code class="inline">[Q]</code>; <code class="inline">bool [T] [F] branch</code> merges matching stack shapes via SSA <code class="inline">phi</code> scalars; <code class="inline">state [cond] [body] while</code> runs register-resident scalar/tuple loops with parallel state assignment and a <code class="inline">25,000,000</code>-iteration budget matching the VM.</td>
+            <td><strong>Structured Control (2)</strong></td>
+            <td><code class="inline">i  branch</code></td>
+            <td><code class="inline">i</code> unquotes <code class="inline">[Q]</code>; <code class="inline">bool [T] [F] branch</code> merges matching stack shapes via SSA <code class="inline">phi</code> scalars. Loops are written as a <code class="inline">reduce</code> over <code class="inline">N iota</code>, so every loop has a literal step count.</td>
           </tr>
           <tr>
-            <td><strong>Parallel Array SOACs (3)</strong></td>
-            <td><code class="inline">map  zip  reduce</code></td>
-            <td>Top-level <code class="inline">map</code>/<code class="inline">zip</code> becomes the parallel Apple Metal thread grid (<code class="inline">gid</code>) or vectorized C99 loop; <code class="inline">arr init [op] reduce</code> folds an arbitrarily nested scalar/tuple accumulator in registers.</td>
+            <td><strong>Array SOACs (4)</strong></td>
+            <td><code class="inline">map  zip  reduce  scan</code></td>
+            <td>Top-level <code class="inline">map</code>/<code class="inline">zip</code> becomes the parallel Apple Metal thread grid (<code class="inline">gid</code>) or vectorized C99 loop; <code class="inline">arr init [op] reduce</code> folds an arbitrarily nested scalar/tuple accumulator in registers; <code class="inline">scan</code> is the same fold but returns the accumulator after every step.</td>
           </tr>
           <tr>
-            <td><strong>Zero-Copy Array Views (5)</strong></td>
-            <td><code class="inline">rotate  shift3d  slice  at  length</code></td>
-            <td><code class="inline">rotate</code> (1D cyclic), <code class="inline">shift3d</code> (3D <code class="inline">(nx,ny,nz)</code> cyclic stencil view), and <code class="inline">slice</code> allocate <strong>0 bytes</strong>&mdash;they simply compose index rewrites on lazy pull-arrays!</td>
+            <td><strong>Zero-Copy Array Views (6)</strong></td>
+            <td><code class="inline">rotate  shift3d  slice  at  length  iota</code></td>
+            <td><code class="inline">rotate</code> (1D cyclic), <code class="inline">shift3d</code> (3D <code class="inline">(nx,ny,nz)</code> cyclic stencil view), and <code class="inline">slice</code> allocate <strong>0 bytes</strong>&mdash;they simply compose index rewrites on lazy pull-arrays! <code class="inline">N iota</code> creates the index array <code class="inline">[0 1 .. N-1]</code> from a literal length, also at zero cost.</td>
           </tr>
         </tbody>
       </table>
@@ -875,7 +875,7 @@
     <h2>3. Symbolic Compiler Architecture: <code class="inline">SymVal</code> SROA, Pull-Arrays &amp; Layup Schedules</h2>
     <p>
       Because Laminate forbids named recursion (loops use <code class="inline">map</code>, <code class="inline">zip</code>,
-      <code class="inline">reduce</code>, or <code class="inline">while</code>), the dictionary is a strict directed acyclic graph (DAG).
+      <code class="inline">reduce</code>, or <code class="inline">scan</code>), the dictionary is a strict directed acyclic graph (DAG).
       Instead of compiling helper words as runtime function calls or heap-boxing tuples and closures, <code class="inline">pkg/lam/compile.go</code>
       evaluates the entire program symbolically:
     </p>
@@ -902,7 +902,7 @@
   <!-- Stage 1: .lam Source -->
   <rect x="16" y="34" width="238" height="264" rx="13" fill="url(#archDark)" stroke="#0284c7" stroke-width="1.6"/>
   <text x="135" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="#38bdf8" letter-spacing="0.06em">1 &middot; .LAM SPECIFICATION</text>
-  <text x="135" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="700" fill="#f8fafc">34 Primitives + 7 Sigils</text>
+  <text x="135" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="700" fill="#f8fafc">35 Primitives (7 Sigils)</text>
   <line x1="34" y1="104" x2="236" y2="104" stroke="#1e3a5f" stroke-width="1"/>
   <text x="32" y="128" font-size="11.5" fill="#e2e8f0" font-weight="600">&bull; Routing Sigils (0 SSA ops)</text>
   <text x="42" y="146" font-family="JetBrains Mono, monospace" font-size="10.8" fill="#7dd3fc">^ _ ~ \ , . &apos;  [plumb]</text>
@@ -1016,7 +1016,7 @@
       <strong><code class="inline">float32</code> Kernel Buffer ABI &amp; Non-Trapping Apple Metal Semantics:</strong>
       <ul style="margin:0.45rem 0 0; padding-left:1.2rem;">
         <li style="margin-bottom:0.35rem;"><strong><code class="inline">float32</code> Buffer Marshaling (<code class="inline">&plusmn;2<sup>24</sup></code> Integer Boundary Precision):</strong> Compiled C99 and Apple Metal entrypoints marshal all flattened input and output buffers (<code class="inline">in_buf</code>, <code class="inline">out_buf</code>) as IEEE-754 <code class="inline">float32</code>. Inside a kernel, <code class="inline">i32</code> arithmetic and loop/stencil index expressions execute in full 32-bit signed integers, but integers crossing kernel buffer boundaries are exact up to <strong><code class="inline">&plusmn;2<sup>24</sup></code> (<code class="inline">&plusmn;16,777,216</code>)</strong>.</li>
-        <li><strong>VM/C99 Traps vs. GPU-Safe Metal Clamping:</strong> Because GPU compute shaders cannot abort mid-dispatch, <code class="inline">TargetMetal</code> uses total/clamped fallbacks where the VM and <code class="inline">TargetC</code> trap: integer <code class="inline">/</code> or <code class="inline">%</code> by zero returns <code class="inline">0</code>; float <code class="inline">/ 0.0</code> yields IEEE <code class="inline">&plusmn;Inf</code>/<code class="inline">NaN</code>; <code class="inline">sqrt(x)</code> clamps all <code class="inline">x &lt; 0</code> to <code class="inline">0</code> (whereas VM/C99 clamp only <code class="inline">[-1e-6, 0]</code> and trap below <code class="inline">-1e-6</code>); out-of-bounds <code class="inline">at</code> clamps indices to <code class="inline">[0, len - 1]</code>; and <code class="inline">while</code> stops silently after <code class="inline">25,000,000</code> iterations.</li>
+        <li><strong>VM/C99 Traps vs. GPU-Safe Metal Clamping:</strong> Because GPU compute shaders cannot abort mid-dispatch, <code class="inline">TargetMetal</code> uses total/clamped fallbacks where the VM and <code class="inline">TargetC</code> trap: integer <code class="inline">/</code> or <code class="inline">%</code> by zero returns <code class="inline">0</code>; float <code class="inline">/ 0.0</code> yields IEEE <code class="inline">&plusmn;Inf</code>/<code class="inline">NaN</code>; <code class="inline">sqrt(x)</code> clamps all <code class="inline">x &lt; 0</code> to <code class="inline">0</code> (whereas VM/C99 clamp only <code class="inline">[-1e-6, 0]</code> and trap below <code class="inline">-1e-6</code>); out-of-bounds <code class="inline">at</code> clamps indices to <code class="inline">[0, len - 1]</code>.</li>
       </ul>
     </div>
   </section>
@@ -1029,7 +1029,7 @@
     <p>
       In imperative languages (C++, Swift, Python, Fortran), reverse-mode automatic differentiation requires building a dynamic
       execution tape or complex SSA-graph mutation pass to track variable aliasing and control flow. Across Laminate&rsquo;s
-      <strong>static-control differentiable subset</strong>, every program is an explicit sequence of point-free morphisms
+      <strong>differentiable subset</strong>, every program is an explicit sequence of point-free morphisms
       <code class="inline">f g h</code>, so reverse-mode differentiation acts as a word-by-word algebraic involution:
     </p>
 
@@ -1134,10 +1134,11 @@
       </div>
     </div>
 
-    <h3 id="grad-support">Which primitives <code class="inline">./lam grad</code> supports</h3>
+    <h3 id="grad-support">Every program is differentiable</h3>
     <p>
-      The same information is printed by <code class="inline">./lam primitives</code> (the <code class="inline">GRAD</code> column)
-      and <code class="inline">./lam grad -h</code>, and a unit test checks this table against the implementation.
+      <code class="inline">./lam grad</code> has no rejected primitives: the language contains no construct that reverse-mode AD cannot handle.
+      The same table is printed by <code class="inline">./lam primitives</code> (the <code class="inline">GRAD</code> column) and <code class="inline">./lam grad -h</code>,
+      and a unit test checks it against the implementation.
     </p>
     <div class="table-wrap">
       <table>
@@ -1151,78 +1152,62 @@
         <tbody>
           <tr>
             <td><strong>Differentiated</strong></td>
-            <td><code class="inline">^</code> <code class="inline">_</code> <code class="inline">~</code> <code class="inline">&#92;</code> <code class="inline">,</code> <code class="inline">.</code> <code class="inline">&apos;</code> <code class="inline">i</code> &middot; <code class="inline">+</code> <code class="inline">-</code> <code class="inline">*</code> <code class="inline">/</code> &middot; <code class="inline">sin</code> <code class="inline">cos</code> <code class="inline">exp</code> <code class="inline">sqrt</code> &middot; <code class="inline">select</code> <code class="inline">map</code> <code class="inline">zip</code> <code class="inline">rotate</code> <code class="inline">shift3d</code></td>
-            <td>Cotangents flow through. <code class="inline">select</code> sends the gradient to the chosen arm only. <code class="inline">sqrt</code> uses gradient 0 where the square root is 0.</td>
+            <td><code class="inline">^</code> <code class="inline">_</code> <code class="inline">~</code> <code class="inline">&#92;</code> <code class="inline">,</code> <code class="inline">.</code> <code class="inline">&apos;</code> <code class="inline">i</code> &middot; <code class="inline">+</code> <code class="inline">-</code> <code class="inline">*</code> <code class="inline">/</code> &middot; <code class="inline">sin</code> <code class="inline">cos</code> <code class="inline">exp</code> <code class="inline">sqrt</code> &middot; <code class="inline">select</code> <code class="inline">branch</code> &middot;
+                <code class="inline">map</code> <code class="inline">zip</code> <code class="inline">reduce</code> <code class="inline">scan</code> &middot; <code class="inline">rotate</code> <code class="inline">shift3d</code> <code class="inline">slice</code> <code class="inline">at</code></td>
+            <td>Cotangents flow through. <code class="inline">select</code> and <code class="inline">branch</code> send the gradient to the chosen arm only.
+                <code class="inline">sqrt</code> uses gradient 0 where the square root is 0. The adjoint of <code class="inline">slice</code> is zero-padding and the
+                adjoint of <code class="inline">at</code> is a one-hot array.</td>
           </tr>
           <tr>
-            <td><strong>Accepted, zero gradient</strong></td>
-            <td><code class="inline">%</code> <code class="inline">=</code> <code class="inline">&lt;</code> <code class="inline">&gt;</code> <code class="inline">not</code> <code class="inline">and</code> <code class="inline">or</code> <code class="inline">length</code> (and integer <code class="inline">/</code>)</td>
-            <td>The result is an integer or a bool, so it carries no gradient. Use these freely for masks and conditions.</td>
-          </tr>
-          <tr>
-            <td><strong>Restricted</strong></td>
-            <td><code class="inline">reduce</code></td>
-            <td>Only <em>additive</em> folds: each step must be <em>acc&prime; = acc + f(elem)</em>, optionally guarded by a condition on the element.
-                The accumulator may be a scalar or a tuple, and <em>f</em> may use a curried context value.</td>
-          </tr>
-          <tr>
-            <td><strong>Rejected</strong> (explicit error)</td>
-            <td><code class="inline">branch</code> <code class="inline">while</code> <code class="inline">at</code> <code class="inline">slice</code></td>
-            <td>Replace <code class="inline">branch</code> with <code class="inline">select</code>; unroll <code class="inline">while</code> to a fixed number of steps;
-                replace <code class="inline">at</code> / <code class="inline">slice</code> with <code class="inline">rotate</code> or <code class="inline">shift3d</code>.</td>
+            <td><strong>Zero gradient</strong></td>
+            <td><code class="inline">%</code> <code class="inline">=</code> <code class="inline">&lt;</code> <code class="inline">&gt;</code> <code class="inline">not</code> <code class="inline">and</code> <code class="inline">or</code> <code class="inline">length</code> <code class="inline">iota</code> (and integer <code class="inline">/</code>)</td>
+            <td>The result is an integer or a bool, so it carries no gradient. Use these freely for masks, indices and conditions.</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p>Examples of <code class="inline">reduce</code> folds:</p>
+    <p>How <code class="inline">reduce</code> is differentiated depends on the fold, but every fold is accepted:</p>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
             <th>Fold</th>
-            <th><code class="inline">./lam grad</code></th>
-            <th>Why</th>
+            <th>Example</th>
+            <th>Backward pass</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><code class="inline">0.0 [ + ] reduce</code></td>
-            <td><strong>Accepted</strong></td>
-            <td>Sum</td>
-          </tr>
-          <tr>
+            <td>Sum-like: <em>acc&prime; = acc + f(elem)</em></td>
             <td><code class="inline">0.0 [ ^ * + ] reduce</code></td>
-            <td><strong>Accepted</strong></td>
-            <td>Sum of squares: <em>acc + elem&middot;elem</em></td>
+            <td>Parallel; nothing is saved per step.</td>
           </tr>
           <tr>
-            <td><code class="inline">0.0 [ ^ 0.0 &gt; ~ 0.0 select + ] reduce</code></td>
-            <td><strong>Accepted</strong></td>
-            <td>Sum of positive elements: the added term depends only on the element</td>
+            <td>Max/min-like: each step keeps <em>acc</em> or replaces it with a value computed from <em>elem</em></td>
+            <td><code class="inline">-1e30 [ , ^ . &gt; ~ . select ] reduce</code></td>
+            <td>Parallel; the gradient goes to the one element that was selected (on a tie, the one the fold itself picked).</td>
           </tr>
           <tr>
-            <td><code class="inline">0.0 ~ [ * + ] &apos; reduce</code></td>
-            <td><strong>Accepted</strong></td>
-            <td>Scaled sum with a curried factor <em>k</em>: <em>acc + elem&middot;k</em></td>
-          </tr>
-          <tr>
-            <td><code class="inline">1.0 [ * ] reduce</code></td>
-            <td><strong>Rejected</strong></td>
-            <td>Product: the accumulator is multiplied</td>
-          </tr>
-          <tr>
-            <td><code class="inline">0.0 [ ~ 0.9 * + ] reduce</code></td>
-            <td><strong>Rejected</strong></td>
-            <td>Decayed sum: the accumulator is scaled each step</td>
-          </tr>
-          <tr>
-            <td><code class="inline">-1e30 [ ^ [ ^ ] &#92; ~ [ &gt; ] &#92; ~ [ ~ ] &#92; select ] reduce</code></td>
-            <td><strong>Rejected</strong></td>
-            <td>Running maximum: the result selects on the accumulator</td>
+            <td>Anything else</td>
+            <td><code class="inline">1.0 [ * ] reduce</code><br><code class="inline">0.0 [ ~ 0.9 * + ] reduce</code></td>
+            <td>The accumulator after every step is saved with <code class="inline">scan</code>, and the steps are replayed in reverse by a second
+                <code class="inline">scan</code>. Sequential, and stores <em>N</em> accumulators.</td>
           </tr>
         </tbody>
       </table>
     </div>
+    <p>
+      <strong>Loops are folds.</strong> There is no <code class="inline">while</code>: a loop of <em>N</em> steps is a <code class="inline">reduce</code> over
+      <code class="inline">N iota</code>, for example <code class="inline">state 12 iota ~ [ _ step ] reduce</code>, with early exit expressed as a done-flag in the state
+      and a <code class="inline">branch</code> that skips the body. Because the step count is a literal, the saved state has a fixed size and the loop
+      differentiates like any other fold. The hydrostatics waterline solver (a 12-step Pegasus root finder) is differentiated
+      this way, and its gradient is checked against finite differences.
+    </p>
+    <p>
+      What &ldquo;every program&rdquo; does not mean: functions with kinks (<code class="inline">select</code>, comparisons, max/min) get a one-sided
+      gradient at the kink, and the gradient of an iterative solver is the gradient of its <em>N</em>-step approximation.
+      Shapes stay static as everywhere else in Laminate, so <code class="inline">slice</code> bounds and the <code class="inline">iota</code> length must be integer literals.
+    </p>
     <div class="callout">
       Passing <code class="inline">-write</code> appends synthesized words to the end of the corpus file
       without reformatting existing definitions or comments.
@@ -1320,7 +1305,7 @@
         at <code class="inline">0.05</code> (near-free, since they emit 0 SSA ops) while rewarding clean helper plies. Dynamic cost
         <code class="inline">W<sub>dyn</sub></code> counts exact VM-executed hardware operations per primary element
         (<code class="inline">ALU = 1.0</code>, <code class="inline">at = 1.5</code>,
-        <code class="inline">SFU [/ % sqrt exp sin cos] = 4.0</code>, <code class="inline">while = +2.0/trip</code>)&mdash;instantly
+        <code class="inline">SFU [/ % sqrt exp sin cos] = 4.0</code>)&mdash;instantly
         rewarding loop-invariant hoisting, polynomial basis changes, and division-free algebraic laws.
       </div>
     </div>
@@ -1587,7 +1572,7 @@
 <span class="hl-entry">$ go test ./...</span>
 <span class="hl-entry">$ go build -buildvcs=false -o lam ./cmd/lam</span>
 
-<span class="hl-cmt"># 1. Inspect the 34 primitives (7 routing sigils + 27 compute/SOAC primitives)</span>
+<span class="hl-cmt"># 1. Inspect the 35 primitives (7 routing sigils + 28 compute/SOAC primitives)</span>
 <span class="hl-entry">$ ./lam primitives</span>
 
 <span class="hl-cmt"># 2. Validate acyclic DAG, [plumb]/[comp] naming, GPU shapes, and multi-backend parity (-backend both, or -backend all with Metal GPU)</span>
@@ -1610,7 +1595,7 @@
         <div class="eyebrow" style="margin-bottom:0.55rem;">Continue to Part II &middot; Real 3D GPU Physics &amp; Benchmarks</div>
         <h3>How Far Do Compact Point-Free Laminate Corpora Scale on 3D Physics?</h3>
         <p>
-          In <strong>Part II</strong>, we push this 34-primitive compiler across six 3D physics corpora
+          In <strong>Part II</strong>, we push this 35-primitive compiler across six 3D physics corpora
           (<code style="color:#7dd3fc;">876&ndash;2,501</code> tokens / <code style="color:#7dd3fc;">36&ndash;89</code> non-blank lines for primal solvers)&mdash;starting
           with a <strong>plain-English layman&rsquo;s guide to CFD</strong> and a transparent scorecard of <strong>wall-clock speed</strong>
           (<code style="color:#6ee7b7;">8.4&times;&ndash;25.2&times;</code> faster than external <code style="color:#7dd3fc;">Chine</code> Swift+MLX,

@@ -27,6 +27,7 @@ type dfItem struct {
 	Shape      Shape // data shape (or packed payload shape when IsQuot && CurryDepth > 0)
 	CurryDepth int   // number of curried data values packed in runtime slot
 	QuotBody   []ast.Node
+	Const      *int64 // value of an integer literal, carried through routing
 }
 
 func (it dfItem) hasSlot() bool {
@@ -139,7 +140,8 @@ func (s *dfState) evalSeq(nodes []ast.Node) error {
 		switch n.Atom {
 		case ast.AtomInt:
 			s.emit(n)
-			s.push(dfItem{Shape: ScalarShape(KindInt)})
+			lit := n.Int
+			s.push(dfItem{Shape: ScalarShape(KindInt), Const: &lit})
 		case ast.AtomFloat:
 			s.emit(n)
 			s.push(dfItem{Shape: ScalarShape(KindFloat)})
@@ -503,6 +505,37 @@ func (s *dfState) evalWord(name string) error {
 		s.push(dfItem{Shape: initV.Shape})
 		return nil
 
+	case "scan":
+		q, err := s.pop("scan")
+		if err != nil {
+			return err
+		}
+		initV, err := s.pop("scan")
+		if err != nil {
+			return err
+		}
+		arr, err := s.pop("scan")
+		if err != nil {
+			return err
+		}
+		if !q.IsQuot || arr.Shape.Kind != KindArray {
+			return fmt.Errorf("defunc scan: invalid arguments")
+		}
+		bodyNodes, outSh, err := s.evalSubIsolated([]Shape{initV.Shape, *arr.Shape.Elem}, q)
+		if err != nil {
+			return err
+		}
+		if len(outSh) != 1 || !outSh[0].Equal(initV.Shape) {
+			return fmt.Errorf("defunc scan: step must preserve acc shape %s", initV.Shape.String())
+		}
+		if q.hasSlot() {
+			s.emit(ast.QuotNode(bodyNodes), ast.SymNode("'"), ast.SymNode("scan"))
+		} else {
+			s.emit(ast.QuotNode(bodyNodes), ast.SymNode("scan"))
+		}
+		s.push(dfItem{Shape: ArrayShape(arr.Shape.ArrayLen, initV.Shape)})
+		return nil
+
 	case "at":
 		_, err := s.pop("at")
 		if err != nil {
@@ -568,20 +601,99 @@ func (s *dfState) evalWord(name string) error {
 		if err != nil {
 			return err
 		}
-		_ = dropEnd
-		_ = startV
-		// Check trailing two emitted integer literals for slice bounds
-		if len(s.out) < 2 || s.out[len(s.out)-1].Atom != ast.AtomInt || s.out[len(s.out)-2].Atom != ast.AtomInt {
+		if startV.Const == nil || dropEnd.Const == nil {
 			return fmt.Errorf("defunc slice: bounds must be integer literals")
 		}
-		stIdx := int(s.out[len(s.out)-2].Int)
-		deIdx := int(s.out[len(s.out)-1].Int)
+		stIdx := int(*startV.Const)
+		deIdx := int(*dropEnd.Const)
 		s.emit(ast.SymNode("slice"))
 		s.push(dfItem{Shape: ArrayShape(arr.Shape.ArrayLen-stIdx-deIdx, *arr.Shape.Elem)})
 		return nil
 
-	case "branch", "while":
-		return fmt.Errorf("grad: control-flow primitive %q is not supported by reverse-mode AD (use branchless select or static SOACs)", name)
+	case "iota":
+		nV, err := s.pop("iota")
+		if err != nil {
+			return err
+		}
+		if nV.Const == nil || *nV.Const < 1 {
+			return fmt.Errorf("defunc iota: length must be a positive integer literal")
+		}
+		n := int(*nV.Const)
+		s.emit(ast.SymNode("iota"))
+		s.push(dfItem{Shape: ArrayShape(n, ScalarShape(KindInt))})
+		return nil
+
+	case "branch":
+		fQ, err := s.pop("branch")
+		if err != nil {
+			return err
+		}
+		tQ, err := s.pop("branch")
+		if err != nil {
+			return err
+		}
+		cond, err := s.pop("branch")
+		if err != nil {
+			return err
+		}
+		if !tQ.IsQuot || !fQ.IsQuot || cond.IsQuot || cond.Shape.Kind != KindBool {
+			return fmt.Errorf("defunc branch: expected (bool [T] [F])")
+		}
+		// An arm that captured values with ' holds them in a runtime slot above `cond`. Move `cond` to the
+		// top so both arms see `[... slotT slotF]`; each arm drops the other's slot and unpacks its own.
+		tSlot, fSlot := tQ.CurryDepth > 0, fQ.CurryDepth > 0
+		nSlots := 0
+		if tSlot {
+			nSlots++
+		}
+		if fSlot {
+			nSlots++
+		}
+		s.emit(bubbleUp(nSlots)...)
+		runArm := func(q dfItem, prelude []ast.Node) ([]ast.Node, []dfItem, error) {
+			sub := &dfState{dict: s.dict, depth: s.depth, stack: append([]dfItem(nil), s.stack...), out: prelude}
+			if q.CurryDepth > 0 {
+				sub.emit(unpackCurryNodes(q.CurryDepth)...)
+				for _, bsh := range unpackCurryShapes(q.Shape, q.CurryDepth) {
+					sub.push(dfItem{Shape: bsh})
+				}
+			}
+			if err := sub.evalSeq(q.QuotBody); err != nil {
+				return nil, nil, err
+			}
+			return sub.out, sub.stack, nil
+		}
+		var tPre, fPre []ast.Node
+		if fSlot {
+			tPre = sym("_")
+		}
+		if tSlot && fSlot {
+			fPre = sym("~", "_")
+		} else if tSlot {
+			fPre = sym("_")
+		}
+		tOut, tStack, err := runArm(tQ, tPre)
+		if err != nil {
+			return err
+		}
+		fOut, fStack, err := runArm(fQ, fPre)
+		if err != nil {
+			return err
+		}
+		if len(tStack) != len(fStack) {
+			return fmt.Errorf("defunc branch: arms leave different stack heights (%d vs %d)", len(tStack), len(fStack))
+		}
+		for i := range tStack {
+			a, b := tStack[i], fStack[i]
+			if a.IsQuot != b.IsQuot || a.CurryDepth != b.CurryDepth ||
+				(a.IsQuot && ast.FormatSeq(a.QuotBody) != ast.FormatSeq(b.QuotBody)) ||
+				(a.hasSlot() && !a.Shape.Equal(b.Shape)) {
+				return fmt.Errorf("grad: branch arms must leave identical stack shapes for reverse-mode AD (item %d differs)", i)
+			}
+		}
+		s.emit(ast.QuotNode(tOut), ast.QuotNode(fOut), ast.SymNode("branch"))
+		s.stack = tStack
+		return nil
 
 	default:
 		return fmt.Errorf("defunc: unsupported word %q", name)
@@ -717,9 +829,36 @@ func ZeroShapeNodes(s Shape) ([]ast.Node, error) {
 		out = append(out, rn...)
 		out = append(out, ast.SymNode(","))
 		return out, nil
-	default:
-		return nil, fmt.Errorf("ZeroShapeNodes: array shape %s requires template array", s.String())
+	case KindArray:
+		// A constant array needs no template: map a literal-length index array to the element zero.
+		ze, err := ZeroShapeNodes(*s.Elem)
+		if err != nil {
+			return nil, err
+		}
+		return cat([]ast.Node{ast.IntNode(int64(s.ArrayLen))}, sym("iota"), quot(sym("_"), ze), sym("map")), nil
 	}
+	return nil, fmt.Errorf("ZeroShapeNodes: unsupported shape %s", s.String())
+}
+
+// iotaNodes pushes the index array `[0 1 .. n-1]`.
+func iotaNodes(n int) []ast.Node {
+	return []ast.Node{ast.IntNode(int64(n)), ast.SymNode("iota")}
+}
+
+// SelectShapeNodes emits `cond t f -- val` for any shape. The `select` primitive covers scalars and
+// tuples of scalars; arrays are selected element by element.
+func SelectShapeNodes(s Shape) []ast.Node {
+	if !shapeHasArray(s) {
+		return sym("select")
+	}
+	if s.Kind == KindArray {
+		body := cat(dip(sym(".")), bubbleDown(2), SelectShapeNodes(*s.Elem))
+		return cat(quot(sym(",")), sym("zip", "~"), quot(body), sym("'", "map"))
+	}
+	// Pair: `[c, (tl,tr), (fl,fr)] -> [c, tl, fl, c, tr, fr]`
+	return cat(dip(sym(".")), sym("."), dip(sym("~")),
+		dipN(4, sym("^")), dipN(2, bubbleUp(3)),
+		dipN(3, SelectShapeNodes(*s.Left)), SelectShapeNodes(*s.Right), sym(","))
 }
 
 // AddShapeNodes emits `.lam` nodes summing two cotangents `[da, db] -> [da + db]` of shape `s`.
@@ -787,6 +926,8 @@ type adTracer struct {
 	fwd        []ast.Node
 	bwdSteps   [][]ast.Node // reversed at end
 	tapeShapes []Shape
+	baseLen    int // initial stack height (set only by traceBranch probes)
+	reach      int // deepest number of initial stack items popped so far (valid when baseLen is set)
 }
 
 func (t *adTracer) push(v adVal) { t.stack = append(t.stack, v) }
@@ -796,6 +937,9 @@ func (t *adTracer) pop(op string) (adVal, error) {
 	}
 	v := t.stack[len(t.stack)-1]
 	t.stack = t.stack[:len(t.stack)-1]
+	if d := t.baseLen - len(t.stack); d > t.reach {
+		t.reach = d
+	}
 	return v, nil
 }
 
@@ -1153,6 +1297,14 @@ func (t *adTracer) evalSeq(nodes []ast.Node) error {
 	for i := 0; i < len(nodes); i++ {
 		n := nodes[i]
 		if n.IsQuot {
+			if i+2 < len(nodes) && nodes[i+1].IsQuot && !nodes[i+2].IsQuot &&
+				nodes[i+2].Atom == ast.AtomSym && nodes[i+2].Sym == "branch" {
+				if err := t.traceBranch(n.Items, nodes[i+1].Items); err != nil {
+					return err
+				}
+				i += 2
+				continue
+			}
 			if i+1 >= len(nodes) || nodes[i+1].IsQuot || nodes[i+1].Atom != ast.AtomSym {
 				return fmt.Errorf("grad: unexpected standalone quotation")
 			}
@@ -1207,6 +1359,13 @@ func (t *adTracer) evalSeq(nodes []ast.Node) error {
 				i++
 				continue
 			}
+			if op == "scan" {
+				if err := t.traceScan(n.Items, false); err != nil {
+					return err
+				}
+				i++
+				continue
+			}
 			if op == "'" && i+2 < len(nodes) && nodes[i+2].Atom == ast.AtomSym {
 				soac := nodes[i+2].Sym
 				if soac == "map" {
@@ -1218,6 +1377,13 @@ func (t *adTracer) evalSeq(nodes []ast.Node) error {
 				}
 				if soac == "reduce" {
 					if err := t.traceReduce(n.Items, true); err != nil {
+						return err
+					}
+					i += 2
+					continue
+				}
+				if soac == "scan" {
+					if err := t.traceScan(n.Items, true); err != nil {
 						return err
 					}
 					i += 2
@@ -1350,7 +1516,15 @@ func (t *adTracer) tracePrim(name string) error {
 			outK = KindInt
 		}
 		t.push(adVal{Shape: ScalarShape(outK), Active: a.AnyActive() || b.AnyActive()})
-		t.addBwd(ast.SymNode("^"))
+		// An i32 operand of a float sum gets an i32 zero cotangent, never the f32 one.
+		switch {
+		case outK == KindFloat && a.Shape.Kind == KindInt:
+			t.addBwd(ast.IntNode(0), ast.SymNode("~"))
+		case outK == KindFloat && b.Shape.Kind == KindInt:
+			t.addBwd(ast.IntNode(0))
+		default:
+			t.addBwd(ast.SymNode("^"))
+		}
 		return nil
 
 	case "-":
@@ -1368,9 +1542,14 @@ func (t *adTracer) tracePrim(name string) error {
 			outK = KindInt
 		}
 		t.push(adVal{Shape: ScalarShape(outK), Active: a.AnyActive() || b.AnyActive()})
-		if outK == KindInt {
+		switch {
+		case outK == KindInt:
 			t.addBwd(ast.SymNode("_"), ast.IntNode(0), ast.IntNode(0))
-		} else {
+		case a.Shape.Kind == KindInt:
+			t.addBwd(ast.FloatNode(-1.0), ast.SymNode("*"), ast.IntNode(0), ast.SymNode("~"))
+		case b.Shape.Kind == KindInt:
+			t.addBwd(ast.IntNode(0))
+		default:
 			t.addBwd(ast.SymNode("^"), ast.FloatNode(-1.0), ast.SymNode("*"))
 		}
 		return nil
@@ -1534,6 +1713,10 @@ func (t *adTracer) tracePrim(name string) error {
 			ast.QuotNode([]ast.Node{ast.SymNode("/"), ast.SymNode("^")}), ast.SymNode(`\`),
 			ast.SymNode("*"), ast.FloatNode(-1.0), ast.SymNode("*"),
 		)
+		if a.Shape.Kind == KindInt {
+			// An i32 numerator gets an i32 zero cotangent.
+			bwd = append(bwd, ast.SymNode("~"), ast.SymNode("_"), ast.IntNode(0), ast.SymNode("~"))
+		}
 		t.addBwd(bwd...)
 		return nil
 
@@ -1721,6 +1904,13 @@ func (t *adTracer) tracePrim(name string) error {
 			ast.SymNode("select"),
 			ast.QuotNode([]ast.Node{ast.QuotNode([]ast.Node{ast.BoolNode(false)}), ast.SymNode(`\`)}), ast.SymNode(`\`),
 		)
+		// A mixed f32/i32 select yields f32; the i32 arm still gets an i32 zero cotangent.
+		if outSh.Kind == KindFloat && tV.Shape.Kind == KindInt {
+			bwd = append(bwd, ast.QuotNode([]ast.Node{ast.SymNode("_"), ast.IntNode(0)}), ast.SymNode(`\`))
+		}
+		if outSh.Kind == KindFloat && fV.Shape.Kind == KindInt {
+			bwd = append(bwd, ast.SymNode("_"), ast.IntNode(0))
+		}
 		t.addBwd(bwd...)
 		return nil
 
@@ -1823,12 +2013,287 @@ func (t *adTracer) tracePrim(name string) error {
 		t.addBwd(bwd...)
 		return nil
 
-	case "at", "slice":
-		return fmt.Errorf("grad: view primitive %q is not supported by reverse-mode AD (use map, zip, reduce, rotate, or shift3d)", name)
+	case "iota":
+		nV, err := t.pop("iota")
+		if err != nil {
+			return err
+		}
+		if nV.ConstLit == nil || nV.ConstLit.Atom != ast.AtomInt || nV.ConstLit.Int < 1 {
+			return fmt.Errorf("grad iota: length must be a positive integer literal")
+		}
+		t.emitFwd(ast.SymNode("iota"))
+		t.push(makeADVal(ArrayShape(int(nV.ConstLit.Int), ScalarShape(KindInt)), false))
+		// Indices carry no gradient: drop the incoming cotangent and hand the length literal a zero.
+		t.addBwd(ast.SymNode("_"), ast.IntNode(0))
+		return nil
+
+	case "at":
+		idxV, err := t.pop("at")
+		if err != nil {
+			return err
+		}
+		arrV, err := t.pop("at")
+		if err != nil {
+			return err
+		}
+		if arrV.Shape.Kind != KindArray || idxV.Shape.Kind != KindInt {
+			return fmt.Errorf("grad at: expected (array i32), got %s and %s", arrV.Shape.String(), idxV.Shape.String())
+		}
+		zElem, err := ZeroShapeNodes(*arrV.Shape.Elem)
+		if err != nil {
+			return err
+		}
+		// Only the index is needed backward: a literal index is re-emitted, a computed one goes on the tape.
+		var bwd []ast.Node
+		if idxV.ConstLit != nil {
+			t.emitFwd(ast.SymNode("at"))
+			t.push(*arrV.Elem)
+			bwd = []ast.Node{idxV.ConstLit.Clone()}
+		} else {
+			// `[arr, idx] -> ^ [ at ] \ -> [elem, idx]`, push `idx` to tape.
+			t.emitFwd(ast.SymNode("^"), ast.QuotNode([]ast.Node{ast.SymNode("at")}), ast.SymNode(`\`))
+			t.push(*arrV.Elem)
+			t.pushTapeFwd(len(t.stack), ScalarShape(KindInt))
+			bwd = popTapeBwd(len(t.stack), len(t.tapeShapes))
+		}
+		// Adjoint is a one-hot array: `[d_elem, idx] -> [d_arr, 0]` with `d_arr[i] = (i == idx) ? d_elem : 0`.
+		hot := []ast.Node{
+			ast.SymNode("."),
+			ast.QuotNode([]ast.Node{ast.SymNode("=")}), ast.SymNode(`\`),
+		}
+		hot = append(hot, zElem...)
+		hot = append(hot, SelectShapeNodes(*arrV.Shape.Elem)...)
+		bwd = append(bwd, ast.SymNode("~"), ast.SymNode(","))
+		bwd = append(bwd, iotaNodes(arrV.Shape.ArrayLen)...)
+		bwd = append(bwd,
+			ast.SymNode("~"),
+			ast.QuotNode(hot), ast.SymNode("'"), ast.SymNode("map"),
+			ast.IntNode(0),
+		)
+		t.addBwd(bwd...)
+		return nil
+
+	case "slice":
+		dropV, err := t.pop("slice")
+		if err != nil {
+			return err
+		}
+		startV, err := t.pop("slice")
+		if err != nil {
+			return err
+		}
+		arrV, err := t.pop("slice")
+		if err != nil {
+			return err
+		}
+		if arrV.Shape.Kind != KindArray {
+			return fmt.Errorf("grad slice: expected array, got %s", arrV.Shape.String())
+		}
+		if startV.ConstLit == nil || dropV.ConstLit == nil ||
+			startV.ConstLit.Atom != ast.AtomInt || dropV.ConstLit.Atom != ast.AtomInt {
+			return fmt.Errorf("grad slice: start and drop_end must be integer literals")
+		}
+		start, drop := startV.ConstLit.Int, dropV.ConstLit.Int
+		n := int64(arrV.Shape.ArrayLen)
+		newLen := n - start - drop
+		if start < 0 || drop < 0 || newLen <= 0 {
+			return fmt.Errorf("grad slice: invalid bounds start=%d drop_end=%d for length %d", start, drop, n)
+		}
+		zElem, err := ZeroShapeNodes(*arrV.Shape.Elem)
+		if err != nil {
+			return err
+		}
+		// Nothing is saved: the adjoint depends only on the static bounds.
+		t.emitFwd(ast.SymNode("slice"))
+		outV := arrV
+		outV.Shape = ArrayShape(int(newLen), *arrV.Shape.Elem)
+		t.push(outV)
+		var bwd []ast.Node
+		// Adjoint is zero-padding: `d_arr[i] = (start <= i < N - drop) ? d_arr'[i - start] : 0`.
+		// Per-index body runs on `[i, d_arr']`.
+		clampLo := []ast.Node{ast.SymNode("^"), ast.IntNode(0), ast.SymNode("<"), ast.SymNode("~"), ast.IntNode(0), ast.SymNode("~"), ast.SymNode("select")}
+		clampHi := []ast.Node{ast.SymNode("^"), ast.IntNode(newLen - 1), ast.SymNode(">"), ast.SymNode("~"), ast.IntNode(newLen - 1), ast.SymNode("~"), ast.SymNode("select")}
+		pad := []ast.Node{
+			ast.SymNode("~"), ast.SymNode("^"), ast.IntNode(start), ast.SymNode("<"), ast.SymNode("not"),
+			ast.QuotNode([]ast.Node{ast.SymNode("^"), ast.IntNode(n - drop), ast.SymNode("<")}), ast.SymNode(`\`),
+			ast.SymNode("and"), ast.SymNode("~"), ast.IntNode(start), ast.SymNode("-"),
+		}
+		pad = append(pad, clampLo...)
+		pad = append(pad, clampHi...)
+		pad = append(pad, ast.QuotNode([]ast.Node{ast.SymNode("~")}), ast.SymNode(`\`), ast.SymNode("at"))
+		pad = append(pad, zElem...)
+		pad = append(pad, SelectShapeNodes(*arrV.Shape.Elem)...)
+		bwd = append(bwd, iotaNodes(arrV.Shape.ArrayLen)...)
+		bwd = append(bwd,
+			ast.SymNode("~"),
+			ast.QuotNode(pad), ast.SymNode("'"), ast.SymNode("map"),
+			ast.IntNode(0), ast.IntNode(0),
+		)
+		t.addBwd(bwd...)
+		return nil
 
 	default:
 		return fmt.Errorf("grad: unsupported primitive %q", name)
 	}
+}
+
+// traceBranch differentiates `cond [T] [F] branch`.
+//
+// Each arm is traced as its own function over the top `k` stack items it can reach (its "window"),
+// with an arm-local tape. Because the tape must have one static shape whichever arm runs, the taken
+// arm stores its tape and zero-fills the other arm's slot; the saved item is `(cond, (tapeT, tapeF))`.
+// Backward branches on the saved `cond` and runs the matching arm's adjoint.
+func (t *adTracer) traceBranch(tBody, fBody []ast.Node) error {
+	cond, err := t.pop("branch")
+	if err != nil {
+		return err
+	}
+	if cond.Shape.Kind != KindBool {
+		return fmt.Errorf("grad branch: expected bool condition, got %s", cond.Shape.String())
+	}
+	base := len(t.stack)
+
+	// Pass 1: find how deep each arm reaches into the current stack, and its final height.
+	probe := func(body []ast.Node) (int, int, error) {
+		p := &adTracer{stack: append([]adVal(nil), t.stack...), baseLen: base}
+		if err := p.evalSeq(body); err != nil {
+			return 0, 0, err
+		}
+		return p.reach, len(p.stack), nil
+	}
+	rT, lT, err := probe(tBody)
+	if err != nil {
+		return err
+	}
+	rF, lF, err := probe(fBody)
+	if err != nil {
+		return err
+	}
+	if lT != lF {
+		return fmt.Errorf("grad branch: arms leave different stack heights (%d vs %d)", lT, lF)
+	}
+	k := rT
+	if rF > k {
+		k = rF
+	}
+	m := lT - (base - k)
+
+	// Pass 2: trace each arm as a function of its k-item window.
+	window := t.stack[base-k:]
+	traceArm := func(body []ast.Node) (*adTracer, error) {
+		a := &adTracer{stack: append([]adVal(nil), window...)}
+		if err := a.evalSeq(body); err != nil {
+			return nil, err
+		}
+		return a, nil
+	}
+	aT, err := traceArm(tBody)
+	if err != nil {
+		return err
+	}
+	aF, err := traceArm(fBody)
+	if err != nil {
+		return err
+	}
+	outs := make([]adVal, m)
+	for i := 0; i < m; i++ {
+		if !aT.stack[i].Shape.Equal(aF.stack[i].Shape) {
+			return fmt.Errorf("grad branch: arms produce different shapes (%s vs %s)",
+				aT.stack[i].Shape.String(), aF.stack[i].Shape.String())
+		}
+		outs[i] = makeADVal(aT.stack[i].Shape, aT.stack[i].AnyActive() || aF.stack[i].AnyActive())
+	}
+
+	tapeT, hasT := aT.currentTapeShape()
+	tapeF, hasF := aF.currentTapeShape()
+	var zeroT, zeroF []ast.Node
+	if hasT {
+		if zeroT, err = ZeroShapeNodes(tapeT); err != nil {
+			return err
+		}
+	}
+	if hasF {
+		if zeroF, err = ZeroShapeNodes(tapeF); err != nil {
+			return err
+		}
+	}
+	hasTape := hasT || hasF
+	savedShape := ScalarShape(KindBool)
+	switch {
+	case hasT && hasF:
+		savedShape = PairShape(savedShape, PairShape(tapeT, tapeF))
+	case hasT:
+		savedShape = PairShape(savedShape, tapeT)
+	case hasF:
+		savedShape = PairShape(savedShape, tapeF)
+	}
+
+	// Forward arms: run on `[cond, window...]`, leave `[cond, outs..., (Tape)]`.
+	fwdT := ast.CloneNodes(aT.fwd)
+	fwdF := ast.CloneNodes(aF.fwd)
+	if hasT {
+		fwdT = append(fwdT, bubbleUp(m)...)
+		if hasF {
+			fwdT = append(fwdT, zeroF...)
+			fwdT = append(fwdT, ast.SymNode(","))
+		}
+	} else if hasF {
+		fwdT = append(fwdT, zeroF...)
+	}
+	if hasF {
+		fwdF = append(fwdF, bubbleUp(m)...)
+		if hasT {
+			fwdF = append(fwdF, zeroT...)
+			fwdF = append(fwdF, ast.SymNode("~"), ast.SymNode(","))
+		}
+	} else if hasT {
+		fwdF = append(fwdF, zeroT...)
+	}
+
+	// `[window..., cond] -> [cond, window..., cond] -> branch -> [cond, outs..., (Tape)] -> [outs..., saved]`
+	t.emitFwd(ast.SymNode("^"))
+	t.emitFwd(dipN(1, bubbleDown(k))...)
+	t.emitFwd(ast.QuotNode(fwdT), ast.QuotNode(fwdF), ast.SymNode("branch"))
+	if hasTape {
+		t.emitFwd(bubbleUp(m + 1)...)
+		t.emitFwd(ast.SymNode("~"), ast.SymNode(","))
+	} else {
+		t.emitFwd(bubbleUp(m)...)
+	}
+
+	t.stack = t.stack[:base-k]
+	// This bypasses pop, so record the reach for an enclosing branch probe.
+	if d := t.baseLen - len(t.stack); d > t.reach {
+		t.reach = d
+	}
+	for _, o := range outs {
+		t.push(o)
+	}
+	t.pushTapeFwd(len(t.stack), savedShape)
+	tc := len(t.tapeShapes)
+
+	// Backward: `[d_outs..., saved] -> [(Tape), d_outs..., cond] -> branch -> [d_window...] -> [d_window..., false]`
+	bwd := popTapeBwd(len(t.stack), tc)
+	bwdT := []ast.Node{}
+	bwdF := []ast.Node{}
+	if hasTape {
+		bwd = append(bwd, ast.SymNode("."), ast.SymNode("~"))
+		bwd = append(bwd, dipN(1, bubbleDown(m))...)
+		switch {
+		case hasT && hasF:
+			bwdT = append(bwdT, dipN(m, []ast.Node{ast.SymNode("."), ast.SymNode("_")})...)
+			bwdF = append(bwdF, dipN(m, []ast.Node{ast.SymNode("."), ast.SymNode("~"), ast.SymNode("_")})...)
+		case hasT:
+			bwdF = append(bwdF, dipN(m, []ast.Node{ast.SymNode("_")})...)
+		case hasF:
+			bwdT = append(bwdT, dipN(m, []ast.Node{ast.SymNode("_")})...)
+		}
+	}
+	bwdT = append(bwdT, aT.buildBwdSeq()...)
+	bwdF = append(bwdF, aF.buildBwdSeq()...)
+	bwd = append(bwd, ast.QuotNode(bwdT), ast.QuotNode(bwdF), ast.SymNode("branch"), ast.BoolNode(false))
+	t.addBwd(bwd...)
+	return nil
 }
 
 func (t *adTracer) traceZip(body []ast.Node) error {
@@ -1888,6 +2353,31 @@ func (t *adTracer) traceMap(body []ast.Node, hasCtx bool) error {
 
 	arrAct := arr.AnyActive()
 	ctxAct := hasCtx && ctx.AnyActive()
+	unzipPairs := cat(sym("^"), quot(sym(".", "_")), sym("map", "~"), quot(sym(".", "~", "_")), sym("map"))
+
+	if !arrAct && !ctxAct && shapeHasArray(*arr.Shape.Elem) {
+		// The zero cotangent of an array of arrays needs `arr` itself as the template, so save it.
+		if hasCtx {
+			// `[arr, ctx] -> [(arr, ctx), (arr, ctx)] -> [out, (arr, ctx)]`
+			t.emitFwd(cat(sym(",", "^"), dip(sym("."), quot(body), sym("'", "map")))...)
+		} else {
+			t.emitFwd(cat(sym("^"), quot(body), sym("map", "~"))...)
+		}
+		t.push(makeADVal(outArrShape, false))
+		savedSh := arr.Shape
+		if hasCtx {
+			savedSh = PairShape(arr.Shape, ctx.Shape)
+		}
+		t.pushTapeFwd(len(t.stack), savedSh)
+		bwd := cat(popTapeBwd(len(t.stack), len(t.tapeShapes)), sym("~", "_"))
+		if hasCtx {
+			bwd = cat(bwd, sym("."), dip(zeroFromTemplateNodes(arr.Shape)), zeroFromTemplateNodes(ctx.Shape))
+		} else {
+			bwd = cat(bwd, zeroFromTemplateNodes(arr.Shape))
+		}
+		t.addBwd(bwd...)
+		return nil
+	}
 
 	if !arrAct && !ctxAct {
 		needCtxTmpl := hasCtx && shapeHasArray(ctx.Shape)
@@ -1935,7 +2425,7 @@ func (t *adTracer) traceMap(body []ast.Node, hasCtx bool) error {
 
 	if !hasSubTape {
 		// Pure linear inner map: 0 tape array needed!
-		needCtxTmpl := hasCtx && !ctxAct && shapeHasArray(ctx.Shape)
+		needCtxTmpl := hasCtx && shapeHasArray(ctx.Shape)
 		if hasCtx {
 			if needCtxTmpl {
 				t.emitFwd(
@@ -1977,6 +2467,16 @@ func (t *adTracer) traceMap(body []ast.Node, hasCtx bool) error {
 			t.addBwd(bwd...)
 			return nil
 		}
+		if needCtxTmpl {
+			// `[d_out_arr, ctx] -> [d_arr, d_ctx_arr, ctx] -> [d_arr, d_ctx]`, summing from a zero made out of `ctx`.
+			t.pushTapeFwd(len(t.stack), ctx.Shape)
+			bwd := cat(popTapeBwd(len(t.stack), len(t.tapeShapes)),
+				dip(quot(subBwd, sym(",")), sym("map"), unzipPairs),
+				zeroFromTemplateNodes(ctx.Shape),
+				quot(AddShapeNodes(ctx.Shape)), sym("reduce"))
+			t.addBwd(bwd...)
+			return nil
+		}
 		zCtx, err := ZeroShapeNodes(ctx.Shape)
 		if err != nil {
 			return err
@@ -1995,7 +2495,7 @@ func (t *adTracer) traceMap(body []ast.Node, hasCtx bool) error {
 	}
 
 	// Nonlinear inner map: `subTr.fwd` produces `[tape_i, out_i]`, pack with `pair`!
-	needCtxTmpl := hasCtx && !ctxAct && shapeHasArray(ctx.Shape)
+	needCtxTmpl := hasCtx && shapeHasArray(ctx.Shape)
 	packedFwd := append(ast.CloneNodes(subTr.fwd), ast.SymNode(","))
 	extractOutAndTape := []ast.Node{
 		ast.SymNode("^"),
@@ -2051,6 +2551,15 @@ func (t *adTracer) traceMap(body []ast.Node, hasCtx bool) error {
 		}
 		bwd = append(bwd, ast.SymNode("~"), ast.QuotNode(append(ast.CloneNodes(subBwd), ast.SymNode("_"))), ast.SymNode("zip"))
 		bwd = append(bwd, zCtx...)
+		t.addBwd(bwd...)
+		return nil
+	}
+	if needCtxTmpl {
+		// `[d_out_arr, (tape_arr, ctx)] -> [d_arr, d_ctx_arr, ctx] -> [d_arr, d_ctx]`
+		bwd = cat(bwd, sym("."),
+			dip(sym("~"), quot(subBwd, sym(",")), sym("zip"), unzipPairs),
+			zeroFromTemplateNodes(ctx.Shape),
+			quot(AddShapeNodes(ctx.Shape)), sym("reduce"))
 		t.addBwd(bwd...)
 		return nil
 	}
@@ -2133,25 +2642,11 @@ func (t *adTracer) traceReduce(body []ast.Node, hasCtx bool) error {
 			}
 			t.pushTapeFwd(len(t.stack), savedSh)
 			tc := len(t.tapeShapes)
-			zElem, err := ZeroShapeNodes(*arr.Shape.Elem)
-			if err != nil {
-				return err
-			}
 			bwd := popTapeBwd(len(t.stack), tc)
 			if needCtxTmpl {
-				bwd = append(bwd,
-					ast.SymNode("."),
-					ast.QuotNode([]ast.Node{
-						ast.QuotNode(append([]ast.Node{ast.SymNode("_")}, zElem...)), ast.SymNode("map"),
-						ast.SymNode("~"),
-					}), ast.SymNode(`\`),
-				)
-				bwd = append(bwd, zeroFromTemplateNodes(ctx.Shape)...)
+				bwd = cat(bwd, sym("."), dip(zeroFromTemplateNodes(arr.Shape), sym("~")), zeroFromTemplateNodes(ctx.Shape))
 			} else {
-				bwd = append(bwd,
-					ast.QuotNode(append([]ast.Node{ast.SymNode("_")}, zElem...)), ast.SymNode("map"),
-					ast.SymNode("~"),
-				)
+				bwd = cat(bwd, zeroFromTemplateNodes(arr.Shape), sym("~"))
 				if hasCtx {
 					zCtx, err := ZeroShapeNodes(ctx.Shape)
 					if err != nil {
@@ -2295,6 +2790,19 @@ func (t *adTracer) traceReduce(body []ast.Node, hasCtx bool) error {
 			t.addBwd(bwd...)
 			return nil
 		}
+		unzipPairs := cat(sym("^"), quot(sym(".", "_")), sym("map", "~"), quot(sym(".", "~", "_")), sym("map"))
+		if shapeHasArray(ctx.Shape) {
+			// A zero of an array shape cannot be written as a literal, so keep a spare `ctx` as the template:
+			// `[d_out, (arr, ctx)] -> [d_out, d_out, arr, ctx, ctx] -> [d_out, d_arr, d_ctx_arr, ctx] -> [d_arr, d_init, d_ctx]`.
+			bwd = cat(popTapeBwd(len(t.stack), tc),
+				dip(sym("^")), sym(".", "^"),
+				dip(dip(sym("~")), sym("~", ","), quot(elemVJP, sym(",")), sym("'", "map"), unzipPairs),
+				zeroFromTemplateNodes(ctx.Shape),
+				quot(AddShapeNodes(ctx.Shape)), sym("reduce"),
+				dip(sym("~")))
+			t.addBwd(bwd...)
+			return nil
+		}
 		zCtx, err := ZeroShapeNodes(ctx.Shape)
 		if err != nil {
 			return err
@@ -2317,7 +2825,20 @@ func (t *adTracer) traceReduce(body []ast.Node, hasCtx bool) error {
 		return nil
 	}
 
-	return fmt.Errorf("grad: non-additive reduce is not supported by reverse-mode AD (accumulator update must be additive, e.g. acc + f(elem))")
+	if handled, err := t.traceSelectionReduce(body, arr, initV, ctx, hasCtx); handled || err != nil {
+		return err
+	}
+
+	// Any other fold: its result is the last element of the corresponding scan.
+	t.push(arr)
+	t.push(initV)
+	if hasCtx {
+		t.push(ctx)
+	}
+	if err := t.traceScan(body, hasCtx); err != nil {
+		return err
+	}
+	return t.evalSeq([]ast.Node{ast.IntNode(int64(arr.Shape.ArrayLen - 1)), ast.SymNode("at")})
 }
 
 // =============================================================================

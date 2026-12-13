@@ -1,7 +1,7 @@
 # 3D Hydrodynamics & CFD Experiments in Laminate — A Plain-English Guide to Speed & Physics Quality
 
 > **Interactive Visualizations:** Open [`docs/cfd.html`](cfd.html) (GitHub Pages Part II) to explore live Apple M1 GPU outputs—including an **interactive 3D orbitable WebGL MARIN dam-break player**, 2D Kelvin ship wakes, wave-cancelled hull optimization, 3D turbulent hydrofoil stall slices, `128³` (`2.10M`-cell) swirling-sphere interface recovery, `573k`-cell MARIN dam-break sensor traces, and `1.11M`-cell breaking waves & strut air-ventilation pockets.
-> **Language & Compiler Guide:** For Laminate's 34 primitives, routing sigils, `SymVal` symbolic compiler, `./lam grad` reverse-mode AD (and its supported differentiable subset), `float32` kernel buffer ABI, non-trapping Metal GPU semantics, and `W_dyn` agent pipeline, see [`README.md`](../README.md) and [`docs/index.html`](index.html).
+> **Language & Compiler Guide:** For Laminate's 35 primitives, routing sigils, `SymVal` symbolic compiler, `./lam grad` reverse-mode AD (and its supported differentiable subset), `float32` kernel buffer ABI, non-trapping Metal GPU semantics, and `W_dyn` agent pipeline, see [`README.md`](../README.md) and [`docs/index.html`](index.html).
 
 ---
 
@@ -77,7 +77,7 @@ All benchmarks below were measured on **one fanless 2020 base Apple M1 laptop** 
    - *Wave drag (`R_W`):* `kochin.lam` Metal GPU spectrum gives **`40.192662 N`** vs. external `Chine` `f64` **`40.192648 N`** (**`3.49e-7`** rel. diff); `kochin_ad.lam` `@ad1` Metal GPU gives **`40.192645 N`** vs. standalone Python `f64` **`40.192671 N`** (**`6.38e-7`** rel. diff).
    - *AD gradients:* **9 stratified 3D vertex coordinates** cross-checked against 64-bit central finite differences agree to **`2.55e-7`**, while C99 vs. Metal GPU parity across **all `3,072` vertex partials** is **`9.54e-7 N/m`**.
    - *Multi-step 3D C99 vs. Metal GPU parity:* **`4.17e-7`** across all `4.42M` floats in 25-step `urans.lam`. In two-phase `interfoam.lam`, VOF water-fraction `alpha` agrees to **`4.17e-7`–`4.77e-6`** (`102k`/`221k`, 255–340 dispatches) and **`5.96e-7`–`8.34e-7`** (`573k` MARIN / `1.11M` ventilation, 105–270 dispatches), while the maximum difference across **all 10 fields** (dominated by unnormalized pressure `p_rgh` in Pascals, where peak pressures reach `~9,200 Pa`) is **`0.0094`–`0.0151`** on `102k`/`221k` and **`1.0 Pa`** on `573k`/`1.11M`.
-   - *Backend runtime error differences (`TargetMetal` vs. VM/C99):* While well-defined numerical trajectories match to `10^-7..10^-5` (and `./lam check -backend all` executes VM, C99, and live Metal shaders side by side), GPU compute shaders cannot abort mid-kernel—so on invalid inputs where the VM and C99 trap, `TargetMetal` clamps out-of-bounds `at` indices to `[0, len-1]`, returns `0` for integer `/ 0` and `% 0` (and IEEE `±Inf`/`NaN` for float `/ 0.0`), clamps `sqrt(x)` to `0` for all `x < 0`, and stops `while` loops silently at the `25,000,000`-step guard.
+   - *Backend runtime error differences (`TargetMetal` vs. VM/C99):* While well-defined numerical trajectories match to `10^-7..10^-5` (and `./lam check -backend all` executes VM, C99, and live Metal shaders side by side), GPU compute shaders cannot abort mid-kernel—so on invalid inputs where the VM and C99 trap, `TargetMetal` clamps out-of-bounds `at` indices to `[0, len-1]`, returns `0` for integer `/ 0` and `% 0` (and IEEE `±Inf`/`NaN` for float `/ 0.0`), and clamps `sqrt(x)` to `0` for all `x < 0`.
 
 ---
 

@@ -22,7 +22,7 @@ From `Chine` (`Sources/ChineKernels/Kochin.swift` + `Sources/ChineKernels/MetalP
 | :--- | ---: | ---: | ---: | :--- |
 | **`Chine` Full 5-Function Swift + MLX/Metal** (`Kochin.swift` L100–218, 238–726 + `MetalPanelKernels.swift` L213–312, 805–934) | 769 | **6,332** | **6.15×–6.26×** | Duplicates body-panel physics across Swift (`Double`) and embedded MSL string (`Float`) |
 | **`Chine` Core Math Loops + MLX/Metal Only** (excluding mesh patch helpers) | 657 | **5,573** | **5.42×–5.51×** | Pure numerical kernels + MLX host dispatch |
-| **`Laminate` Inlined Base Primitives** | — | **5,058** AST lexemes | **5.00×** | All 46 dictionary words inlined down to Laminate's 34 base primitives |
+| **`Laminate` Inlined Base Primitives** | — | **5,058** AST lexemes | **5.00×** | All 46 dictionary words inlined down to Laminate's 35 base primitives |
 | **`Laminate` Factored Source (`kochin.lam`)** | **51** (`54` total) | **`1,029` tokens** (`1,011` AST lexemes) | **1.00×** | `712` dictionary lexemes (`46` words: `18 [plumb]`, `28 [comp]`) + `299` entrypoint lexemes; longest line `702` chars; passes `./lam check -all -backend both` |
 
 ### Progressive Milestone Factoring Trajectory (`lam_kochin/history.json`)

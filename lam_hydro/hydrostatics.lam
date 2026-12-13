@@ -33,12 +33,13 @@
 : packed-hull-hydro [ . \. ] \ pitched-hull-hydro ;
 : pegasus-next [ . . 1 - ~ \~ \^ ~ \^ ~ ~1 [ [ ^ \~ - ] \ ] \ ,^. * pos? ~. ^ \~ rev-sub nonzero / 0.5 ~ select * + ] ~\ ;
 : pegasus-finish [ .~_ ~ ^ .~_ \~ ,^. * pos? [ ^ . + nonzero ~ .~_ ~ / ] \ [ ~ [ \. * , ] \ ] ~\ \~ select ] \^\ \~ ~ ,, ;
-: pegasus-while [ [ 12 ,, ] \ [ .~_ .~_ 0 > ] ~ ] \ ' while .~_ ._ ._ ;
+: pegasus-step [ _ ] \ pegasus-next ;
+: pegasus-loop [ [ 12 ,, ] \ ] \ ' [ 12 iota ~ ] \ reduce .~_ ._ ._ ;
 : eval-vol-err [ ~. [ ~ packed-hull-hydro ._ ] \ - ] \^\ ~, ;
-: pitched-eq-zwl [ \, , [ . \. unit-vec [ unit-vec ] \ , [ \. . [ [ ~ cross ^ , ] ' map reduce-minmax ] \ \~ .\~ * [ ~ scale-head * , ] \ ^ , ~1 + add-pair ] ' map reduce-minmax ] \^\ ] \ , \. [ .~_ 0.0 rev-sub ] \^\ [ \~ , ~ ] \ [ ~ eval-vol-err ] \^\ [ pegasus-next eval-vol-err pegasus-finish ] pegasus-while ;
+: pitched-eq-zwl [ \, , [ . \. unit-vec [ unit-vec ] \ , [ \. . [ [ ~ cross ^ , ] ' map reduce-minmax ] \ \~ .\~ * [ ~ scale-head * , ] \ ^ , ~1 + add-pair ] ' map reduce-minmax ] \^\ ] \ , \. [ .~_ 0.0 rev-sub ] \^\ [ \~ , ~ ] \ [ ~ eval-vol-err ] \^\ [ pegasus-step eval-vol-err pegasus-finish ] pegasus-loop ;
 : eval-2dof ~. \~ [ ,^. \. ] \ pitched-eq-zwl [ packed-hull-hydro .~_ . ._ , ] \^\ ~, ;
 : eval-theta-err [ ~. [ ~ [ eval-2dof .~_ ._ ] \^\ ] ~\ unit-vec . ~, cross - ] \^\ ~, ;
-: batch-2dof-eq [ \, ~ \, , ] ~\ [ [ ^ unit-vec ] \ . . [ \~ ] \ \~ ~ scale-head * , . \, [ [ . \~ \, , ] \ ] \ \, \^ , ~ [ -0.6 eval-theta-err ] \^\ [ 0.6 eval-theta-err ] \^\ [ pegasus-next eval-theta-err pegasus-finish ] pegasus-while \. [ [ ._ ] \ ] \ [ \~ eval-2dof ] \^\ [ . .~_ \~ rev-sub ] ~\ ,, ] ' map ;
+: batch-2dof-eq [ \, ~ \, , ] ~\ [ [ ^ unit-vec ] \ . . [ \~ ] \ \~ ~ scale-head * , . \, [ [ . \~ \, , ] \ ] \ \, \^ , ~ [ -0.6 eval-theta-err ] \^\ [ 0.6 eval-theta-err ] \^\ [ pegasus-step eval-theta-err pegasus-finish ] pegasus-loop \. [ [ ._ ] \ ] \ [ \~ eval-2dof ] \^\ [ . .~_ \~ rev-sub ] ~\ ,, ] ' map ;
 
 # === Solutions ===
 @g1_section_hydro section-hydro ;

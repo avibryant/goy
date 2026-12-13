@@ -207,8 +207,8 @@ for m in range(0, len(spec_items), 2):
 LAM_PRIMS = {
     "^", "_", "~", "\\", ",", ".", "'", "i",
     "+", "-", "*", "/", "%", "sin", "cos", "exp", "sqrt",
-    "=", "<", ">", "select", "not", "and", "or", "branch", "while",
-    "map", "zip", "reduce", "rotate", "shift3d", "slice", "at", "length",
+    "=", "<", ">", "select", "not", "and", "or", "branch", "scan",
+    "map", "zip", "reduce", "rotate", "shift3d", "slice", "at", "length", "iota",
 }
 
 NUM_RE = re.compile(r"^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?f?$", re.IGNORECASE)
@@ -818,7 +818,7 @@ SVG_COMPILER_ARCH = """<svg class="diagram-svg" viewBox="0 0 1120 330" role="img
   <!-- Stage 1: .lam Source -->
   <rect x="16" y="34" width="238" height="264" rx="13" fill="url(#archDark)" stroke="#0284c7" stroke-width="1.6"/>
   <text x="135" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="#38bdf8" letter-spacing="0.06em">1 &middot; .LAM SPECIFICATION</text>
-  <text x="135" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="700" fill="#f8fafc">34 Primitives + 7 Sigils</text>
+  <text x="135" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="700" fill="#f8fafc">35 Primitives (7 Sigils)</text>
   <line x1="34" y1="104" x2="236" y2="104" stroke="#1e3a5f" stroke-width="1"/>
   <text x="32" y="128" font-size="11.5" fill="#e2e8f0" font-weight="600">&bull; Routing Sigils (0 SSA ops)</text>
   <text x="42" y="146" font-family="JetBrains Mono, monospace" font-size="10.8" fill="#7dd3fc">^ _ ~ \\ , . &apos;  [plumb]</text>

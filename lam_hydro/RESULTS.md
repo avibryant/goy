@@ -3,7 +3,7 @@
 ## Language & Compiler Model
 To eliminate heap-allocated `cons`/`uncons` lists while preserving zero-overhead concatenative AST compression, **Laminate** (`./lam`, [`pkg/lam`](../pkg/lam)) splits composite data into:
 1. **Unboxed Compile-Time Register Pairs (`pair` / `unpair`)**: Arbitrary nested tuples (`(y, z)`, `(area, (my, mz))`, `(vol, (xb, (yb, zb)))`) manipulate symbolic pairs at compile time and lower to flat SSA `float` / `int` / `bool` registers with **zero runtime instructions or memory allocation**.
-2. **Dense Homogeneous Tensors + Parallel SOACs**: `map`, `zip`, `reduce` (isolated parallel sub-stacks + `curry` lexical capture), zero-copy index views (`rotate`, `slice`, `at`, `length`), branchless `select`, and bounded register-state `while`.
+2. **Dense Homogeneous Tensors + Parallel SOACs**: `map`, `zip`, `reduce` (isolated parallel sub-stacks + `curry` lexical capture), zero-copy index views (`rotate`, `slice`, `at`, `length`), branchless `select`, and fixed-count loops written as a `reduce` over `N iota`.
 3. **Symbolic Pull-Array Compiler**: Top-level `map` compiles directly to an Apple Metal compute grid (`uint gid [[thread_position_in_grid]]`); inner `rotate`/`slice`/`map`/`zip`/`reduce` chains fuse into register loops (`generated_2dof.metal`).
 
 ## Compression Trajectory (`M1..M6` in `hydrostatics.lam`)

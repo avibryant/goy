@@ -271,7 +271,6 @@ func TestGradUnsupportedDiagnosticsAndLengthAD(t *testing.T) {
 @use_at 0 at ;
 @use_slice 0 1 slice 0.0 [ + ] reduce ;
 @use_branch true [ 1.0 ] [ 2.0 ] branch ;
-@use_while [ 1.0 < ] [ 0.5 + ] while ;
 @mean_sq ^ [ ^ * ] map 0.0 [ + ] reduce ~ length / ;
 `
 	c, err := ast.ParseCorpus(src)
@@ -284,12 +283,20 @@ func TestGradUnsupportedDiagnosticsAndLengthAD(t *testing.T) {
 		entry   string
 		shapes  []Shape
 		wantSub string
+	}{}
+	// Every fold, `at`, `slice`, and `branch` are differentiable (see TestGradSliceAtBranchIota for numeric checks).
+	for _, ok := range []struct {
+		entry  string
+		shapes []Shape
 	}{
-		{"prod_red", []Shape{arr4Sh}, "non-additive reduce"},
-		{"use_at", []Shape{arr4Sh}, "view primitive \"at\" is not supported"},
-		{"use_slice", []Shape{arr4Sh}, "view primitive \"slice\" is not supported"},
-		{"use_branch", []Shape{ScalarShape(KindFloat)}, "control-flow primitive \"branch\" is not supported"},
-		{"use_while", []Shape{ScalarShape(KindFloat)}, "control-flow primitive \"while\" is not supported"},
+		{"prod_red", []Shape{arr4Sh}},
+		{"use_at", []Shape{arr4Sh}},
+		{"use_slice", []Shape{arr4Sh}},
+		{"use_branch", nil},
+	} {
+		if _, err := DifferentiateSeq(c, c.SolutionMap()[ok.entry].Body, GradOptions{InShapes: ok.shapes}); err != nil {
+			t.Fatalf("@%s: expected lam grad to accept it, got %v", ok.entry, err)
+		}
 	}
 	for _, tc := range rejectCases {
 		_, err := DifferentiateSeq(c, c.SolutionMap()[tc.entry].Body, GradOptions{InShapes: tc.shapes})

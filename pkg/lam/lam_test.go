@@ -17,7 +17,7 @@ func TestLamVMAndCompilerParity(t *testing.T) {
 : shoelace ^ 1 rotate [ cross ] zip 0.0 [ + ] reduce 0.5 * ;
 @poly_area shoelace ;
 @trapz ^ 0 1 slice [ 1 0 slice ] \ [ [ . ] \ . [ ~ ] \ + [ - 0.5 * ] \ * ] zip 0.0 [ + ] reduce ;
-@sqrt_solve ^ 0.0 ~ , ~ [ [ . ~ - 1e-5 > ] ] \ [ [ ^ . + 0.5 * ^ ^ * ] \ < [ ~ .~_ , ] [ [ ._ ] \ , ] branch ] ' while . + 0.5 * ;
+@sqrt_solve ^ 0.0 ~ , ~ 40 iota ~ [ ~ ] \ [ [ _ ] \ [ ^ . + 0.5 * ^ ^ * ] \ < [ ~ .~_ , ] [ [ ._ ] \ , ] branch ] ' reduce . + 0.5 * ;
 `
 	c, err := ast.ParseCorpus(src)
 	if err != nil {
@@ -82,11 +82,11 @@ func TestLamVMAndCompilerParity(t *testing.T) {
 func TestLoopParallelStateUpdateAndHighIterWhile(t *testing.T) {
 	InitLamPrimitives()
 	src := `
-@w1 0 , [ . _ 4 < ] [ . _ ^ 1 + ~ , ] while ;
-@w_rot3 [ . _ 5 < ] [ . . 1 + [ ~ ] \ ~ , , ] while ;
+@w1 0 , 4 iota ~ [ _ . _ ^ 1 + ~ , ] reduce ;
+@w_rot3 5 iota ~ [ _ . . 1 + [ ~ ] \ ~ , , ] reduce ;
 @r1 0.0 0.0 , [ ~ . _ ^ [ + ] \ , ] reduce ;
 @r_arr [ _ -1 rotate ] reduce ;
-@g1 [ 200000 < ] [ 1 + ] while ;
+@g1 200000 iota ~ [ _ 1 + ] reduce ;
 `
 	c, err := ast.ParseCorpus(src)
 	if err != nil {
@@ -170,7 +170,6 @@ func TestVMAndCompiledCErrorParity(t *testing.T) {
 @sqrt_tiny_clamp sqrt ;
 @at_oob at ;
 @safe_branch_div [ 42.0 ] [ 1.0 0.0 / ] branch ;
-@runaway_while [ _ true ] [ 1 + ] while ;
 `
 	c, err := ast.ParseCorpus(src)
 	if err != nil {
@@ -199,7 +198,6 @@ func TestVMAndCompiledCErrorParity(t *testing.T) {
 		{"sqrt_neg_4", "sqrt_neg", []Value{FloatVal(-4.0)}, "sqrt: negative"},
 		{"at_neg_idx", "at_oob", []Value{arr3, IntVal(-1)}, "out of bounds"},
 		{"at_len_idx", "at_oob", []Value{arr3, IntVal(3)}, "out of bounds"},
-		{"runaway_while", "runaway_while", []Value{IntVal(0)}, "limit"},
 	}
 
 	for _, tc := range errCases {
@@ -238,5 +236,22 @@ func TestVMAndCompiledCErrorParity(t *testing.T) {
 		if err != nil || cBr.F32 != 42.0 {
 			t.Fatalf("Compiled C safe_branch_div: got (%v, %v), want (42.0, nil)", cBr, err)
 		}
+	}
+}
+
+// TestVMIotaChargesStepBudget checks that a huge literal `iota` fails on the step limit instead of allocating.
+func TestVMIotaChargesStepBudget(t *testing.T) {
+	InitLamPrimitives()
+	c, err := ast.ParseCorpus("@huge 2147483647 iota 0 at ;\n@small 5 iota 4 at ;\n")
+	if err != nil {
+		t.Fatalf("ParseCorpus: %v", err)
+	}
+	vm := NewVM(c)
+	if err := vm.EvalNodes(c.SolutionMap()["huge"].Body); err == nil || !strings.Contains(err.Error(), "step limit") {
+		t.Fatalf("huge iota: expected a step limit error, got %v", err)
+	}
+	vm = NewVM(c)
+	if err := vm.EvalNodes(c.SolutionMap()["small"].Body); err != nil || vm.Stack[0].I32 != 4 {
+		t.Fatalf("small iota: got %v, err %v", vm.Stack, err)
 	}
 }

@@ -1,6 +1,6 @@
 # Laminate — Agent-Native Concatenative Array Language & Symbolic GPU Compiler
 
-**Laminate** (`.lam`, CLI `./lam`) is a 34-primitive point-free concatenative array language and symbolic pull-array compiler targeting **vectorized C99** and **Apple Metal GPU compute shaders**, designed so engineers and LLM coding agents can author, verify, differentiate, and fuse numerical kernels in **compact, dense point-free corpora (`876–2,501` tokens across `36–89` non-blank lines)**.
+**Laminate** (`.lam`, CLI `./lam`) is a 35-primitive point-free concatenative array language and symbolic pull-array compiler targeting **vectorized C99** and **Apple Metal GPU compute shaders**, designed so engineers and LLM coding agents can author, verify, differentiate, and fuse numerical kernels in **compact, dense point-free corpora (`876–2,501` tokens across `36–89` non-blank lines)**.
 
 Named as a marine-composite counterpart to `Chine` (an external Swift/MLX hydrodynamics codebase used as a benchmark reference), **Laminate** treats each acyclic dictionary word (`: name body... ;`) as a zero-cost combinator **ply** and each multi-stage PDE schedule (`./lam pipeline -schedule ...`) as a **layup schedule**—curing the entire stack at compile time into monolithic Metal compute shaders and vectorized C99 loops.
 
@@ -31,7 +31,7 @@ Named as a marine-composite counterpart to `Chine` (an external Swift/MLX hydrod
 - **Compiler-enforced two-tier naming (`[plumb]` vs. `[comp]`):** Words built solely from routing sigils (`[plumb]`) **must** use sigils + digits only (`~^`, `._`, `..`, `~1`), visually separating zero-SSA register wiring from compute-bearing words (`[comp]`, e.g. `lerp`, `cis`, `c_mul`), which **must** contain at least one ASCII letter. Numbered `[plumb]` helpers (such as `~1` or `~2`) are corpus-local wiring definitions rather than global stdlib names, so token count (`./lam stats` / `wc -w`) rather than line count is the primary measure of corpus size.
 
 ### 2. Target-Aware Pull-Array SOAC Fusion (`C99` + `Apple Metal`) & Kernel Buffer ABI
-- **27 Compute & SOAC primitives:** Arithmetic (`+ - * / %`), transcendentals (`sin cos exp sqrt`), comparisons/logic/branchless MUX (`= < > not and or select`), structured control (`i branch while`), parallel Second-Order Array Combinators (`map zip reduce`), and zero-copy views (`rotate shift3d slice at length`).
+- **28 Compute & SOAC primitives:** Arithmetic (`+ - * / %`), transcendentals (`sin cos exp sqrt`), comparisons/logic/branchless MUX (`= < > not and or select`), structured control (`i branch`), Second-Order Array Combinators (`map zip reduce scan`), and zero-copy views and index generation (`rotate shift3d slice at length iota`).
 - **VM & C99 traps vs. non-trapping Apple Metal GPU semantics:** Because GPU compute shaders cannot abort mid-dispatch, `TargetMetal` uses total/clamped operations on runtime error cases where the VM and compiled C99 (`TargetC`) trap with a non-zero error:
 
 | Runtime Edge Case | VM & Compiled C99 (`TargetC`) | Apple Metal GPU (`TargetMetal`) |
@@ -40,39 +40,36 @@ Named as a marine-composite counterpart to `Chine` (an external Swift/MLX hydrod
 | Float `/` by `0.0` | Runtime error / trap | IEEE-754 float division (`±Inf` / `NaN`) |
 | `sqrt(x)` for negative `x` | Clamps `[-1e-6, 0]` to `0.0`; traps for `x < -1e-6` | Clamps all `x < 0` to `0.0` (`sqrt(max(0.0f, x))`) |
 | `at` index out of bounds | Runtime error / trap | Clamps index to `[0, len - 1]` (`lam_clamp_at`) |
-| `while` exceeding `25,000,000` steps | Runtime error / trap | Stops loop after `25,000,000` iterations and returns current state |
 - **CPU L1 hoisting vs. GPU zero-spill streaming:** When lowering curried intermediate arrays, `TargetC` materializes shared lookup tables once in CPU L1 cache outside outer loops, whereas `TargetMetal` keeps arrays `> 64` floats lazy so GPU threads stream reductions directly in registers with **0 bytes of per-thread DRAM spill**.
 - **Multi-kernel GPU layup schedules (`./lam pipeline`):** Compiles multi-stage iterative schedules (`"stageA:1,stageB:20,stageC:1"`) into persistent device-resident `MTLBuffer` ping-pong pipelines with zero host round-trips.
 - **`float32` kernel buffer ABI (`±2^24` integer boundary precision):** Compiled C99 and Apple Metal entrypoints marshal all flattened input and output buffers (`in_buf`, `out_buf`) as IEEE-754 `float32`. Inside a kernel, `i32` arithmetic and loop/index expressions use full 32-bit signed integers, but integers crossing kernel input/output buffer boundaries are exact only up to **`±2^24` (`±16,777,216`)** and lose low-bit precision above that threshold.
 
 ### 3. Algebraic Source-to-Source Reverse-Mode AD (`./lam grad`)
-- **Differentiation by stack duality (on Laminate's static-control differentiable subset):** With no mutable variable aliasing or lexical environments, reverse-mode automatic differentiation acts as a word-by-word involution across linear and static-stencil compositions:
+- **Differentiation by stack duality (on Laminate's differentiable subset):** With no mutable variable aliasing or lexical environments, reverse-mode automatic differentiation acts as a word-by-word involution across linear and static-stencil compositions:
   $$(f\;g)^\dagger = g^\dagger\;f^\dagger,\quad \hat{}^\dagger = +,\quad +^\dagger = \hat{},\quad \_^\dagger = 0,\quad \sim^\dagger = \sim,\quad ,^\dagger = .,\quad ([Q]\;\backslash)^\dagger = [Q^\dagger]\;\backslash,\quad \mathrm{shift3d}(d)^\dagger = \mathrm{shift3d}(-d)$$
 - **Pure `.lam -> .lam` synthesis:** `./lam grad` defunctionalizes higher-order quotations (`'`, `\`, `i`) and emits pure `.lam` VJP words using unboxed register-tuple tapes, which lower straight through `SymVal` SROA to zero-atomic Metal GPU adjoint shaders. Passing `-write` appends generated words to the end of the `.lam` file without reformatting existing definitions or stripping comments.
-- **Which primitives `./lam grad` supports** (also shown by `./lam primitives` in the `GRAD` column and by `./lam grad -h`; `TestGradSupportTableMatchesBehavior` checks this table against the implementation):
+- **Every program is differentiable.** `./lam grad` has no rejected primitives: the language contains no construct that reverse-mode AD cannot handle (`./lam primitives` shows the `GRAD` column, `./lam grad -h` the summary, and `TestGradSupportTableMatchesBehavior` checks the table against the implementation).
 
   | Status | Primitives | What happens |
   |---|---|---|
-  | **Differentiated** | `^ _ ~ \ , . '` and `i` · `+ - * /` · `sin cos exp sqrt` · `select` · `map` `zip` · `rotate` `shift3d` | Cotangents flow through. `select` sends the gradient to the chosen arm only. `sqrt` uses gradient `0` where `sqrt(x)` is `0`. |
-  | **Accepted, zero gradient** | `%` · `= < >` · `not and or` · `length` (and `i32 / i32`) | The result is an integer or a bool, so it carries no gradient. Use these freely for masks and conditions. |
-  | **Restricted** | `reduce` | Only *additive* folds: each step must be `acc' = acc + f(elem)`, optionally guarded by a condition on `elem`. The accumulator may be a scalar or a tuple, and `f` may use a curried context value. |
-  | **Rejected** (explicit error) | `branch` · `while` · `at` · `slice` | Replace `branch` with `select`; unroll `while` to a fixed number of steps; replace `at`/`slice` with `rotate` or `shift3d`. |
+  | **Differentiated** | `^ _ ~ \ , . '` and `i` · `+ - * /` · `sin cos exp sqrt` · `select` `branch` · `map` `zip` `reduce` `scan` · `rotate` `shift3d` `slice` `at` | Cotangents flow through. `select` and `branch` send the gradient to the chosen arm only. `sqrt` uses gradient `0` where `sqrt(x)` is `0`. The adjoint of `slice` is zero-padding and the adjoint of `at` is a one-hot array. |
+  | **Zero gradient** | `%` · `= < >` · `not and or` · `length` · `iota` (and `i32 / i32`) | The result is an integer or a bool, so it carries no gradient. Use these freely for masks, indices and conditions. |
 
-  Examples of `reduce` folds:
+  How `reduce` is differentiated depends on the fold, but every fold is accepted:
 
-  | Fold | `./lam grad` | Why |
+  | Fold | Example | Backward pass |
   |---|---|---|
-  | `0.0 [ + ] reduce` | accepted | sum |
-  | `0.0 [ ^ * + ] reduce` | accepted | sum of squares: `acc + elem*elem` |
-  | `0.0 [ ^ 0.0 > ~ 0.0 select + ] reduce` | accepted | sum of positive elements: the added term depends only on `elem` |
-  | `0.0 ~ [ * + ] ' reduce` | accepted | scaled sum with a curried factor `k`: `acc + elem*k` |
-  | `1.0 [ * ] reduce` | rejected | product: the accumulator is multiplied |
-  | `0.0 [ ~ 0.9 * + ] reduce` | rejected | decayed sum: the accumulator is scaled each step |
-  | `-1e30 [ ^ [ ^ ] \ ~ [ > ] \ ~ [ ~ ] \ select ] reduce` | rejected | running maximum: the result selects on the accumulator |
+  | Sum-like: `acc' = acc + f(elem)` | `0.0 [ ^ * + ] reduce` | Parallel; nothing is saved per step. |
+  | Max/min-like: each step keeps `acc` or replaces it with a value computed from `elem` | `-1e30 [ , ^ . > ~ . select ] reduce` | Parallel; the gradient goes to the one element that was selected (on a tie, the one the fold itself picked). |
+  | Anything else | `1.0 [ * ] reduce`, `0.0 [ ~ 0.9 * + ] reduce` | The accumulator after every step is saved with `scan`, and the steps are replayed in reverse by a second `scan`. Sequential, and stores `N` accumulators. |
+
+  **Loops are folds.** There is no `while`: a loop of `N` steps is a `reduce` over `N iota`, for example `state 12 iota ~ [ _ step ] reduce`, with early exit expressed as a done-flag in the state and a `branch` that skips the body. Because the step count is a literal, the saved state has a fixed size and the loop differentiates like any other fold. The hydrostatics waterline solver (`lam_hydro/hydrostatics.lam`, a 12-step Pegasus root finder) is differentiated this way, and its gradient is checked against finite differences in `TestGradThroughHydrostaticsSolver`.
+
+  What "every program" does not mean: functions with kinks (`max`, `select`, comparisons) get a one-sided gradient at the kink, and the gradient of an iterative solver is the gradient of its `N`-step approximation. Shapes stay static as everywhere else in Laminate, so `slice` bounds and the `iota` length must be integer literals.
 
 ### 4. Agent-Native Multi-Backend Verification & Hardware-Aligned `W_dyn` Feedback
 - **Multi-backend parity gate (`./lam check -backend vm|c|metal|both|all`):** Rejects cycles, enforces `[plumb]`/`[comp]` naming, verifies static C99 and Metal GPU tensor shapes, and checks float test fixtures. `-backend both` runs both the VM and IEEE-compliant compiled C99 (`clang -O3`, without `-ffast-math`) and compares their outputs directly (`1e-5`); on macOS hosts with a Metal GPU, `-backend metal` executes compiled Metal compute shaders directly and `-backend all` runs VM, C99, and Apple Metal (`fastMathEnabled = NO`) and cross-checks all three.
-- **Portable static + dynamic cost ledger (`./lam stats -problems`):** Separates near-free routing sigils (`0.05` plumbing weight) from VM-instrumented dynamic hardware op counts per primary item (`W_dyn`: `ALU = 1.0`, `at = 1.5`, `SFU [/ % sqrt exp sin cos] = 4.0`, `while = +2.0/trip`), giving LLM agents immediate algorithmic feedback to hoist loop-invariant work and eliminate divisions/transcendentals without noisy GPU timers.
+- **Portable static + dynamic cost ledger (`./lam stats -problems`):** Separates near-free routing sigils (`0.05` plumbing weight) from VM-instrumented dynamic hardware op counts per primary item (`W_dyn`: `ALU = 1.0`, `at = 1.5`, `SFU [/ % sqrt exp sin cos] = 4.0`), giving LLM agents immediate algorithmic feedback to hoist loop-invariant work and eliminate divisions/transcendentals without noisy GPU timers.
 
 ---
 
@@ -83,7 +80,7 @@ Named as a marine-composite counterpart to `Chine` (an external Swift/MLX hydrod
 go test ./...
 go build -buildvcs=false -o lam ./cmd/lam
 
-# 1. List the 34 primitives (7 routing sigils + 27 compute/SOAC primitives)
+# 1. List the 35 primitives (7 routing sigils + 28 compute/SOAC primitives)
 ./lam primitives
 
 # 2. Verify acyclic DAG, sigil naming, static GPU shapes, and multi-backend parity (-backend both, or -backend all with Metal GPU)

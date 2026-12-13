@@ -517,7 +517,7 @@ func (c *Corpus) ValidateAndSortDAG() error {
 	visit = func(name string) error {
 		switch state[name] {
 		case visiting:
-			return fmt.Errorf("cyclic word definition involving %q (named recursion is disallowed; use combinators like while/reduce/map)", name)
+			return fmt.Errorf("cyclic word definition involving %q (named recursion is disallowed; use combinators like reduce/scan/map)", name)
 		case visited:
 			return nil
 		}

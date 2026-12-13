@@ -115,13 +115,12 @@ type SymArray struct {
 }
 
 type compiler struct {
-	target    Target
-	dict      map[string][]ast.Node
-	lines     []string
-	indent    int
-	nextID    int
-	depth     int
-	usesWhile bool
+	target Target
+	dict   map[string][]ast.Node
+	lines  []string
+	indent int
+	nextID int
+	depth  int
 }
 
 func (c *compiler) fresh(prefix string) string {
@@ -788,7 +787,29 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 				if tv.Arr == fv.Arr {
 					return tv, nil
 				}
-				return SymVal{}, fmt.Errorf("branch: returning distinct arrays from branch arms not supported (use select inside map)")
+				// Each arm fills a shared buffer with its own array; the result reads from that buffer.
+				stride := FlatCount(tv.Arr.ElemShape)
+				buf := c.fresh("phiarr")
+				c.emit("float %s[%d];", buf, tv.Arr.Len*stride)
+				fill := func(v SymVal) ([]string, error) {
+					saved, savedIndent := c.lines, c.indent
+					c.lines, c.indent = nil, 0
+					err := c.writeToBuf(buf, "0", v)
+					lines := c.lines
+					c.lines, c.indent = saved, savedIndent
+					return lines, err
+				}
+				tl, err := fill(tv)
+				if err != nil {
+					return SymVal{}, err
+				}
+				fl, err := fill(fv)
+				if err != nil {
+					return SymVal{}, err
+				}
+				tAssigns = append(tAssigns, tl...)
+				fAssigns = append(fAssigns, fl...)
+				return c.readFromBuf(buf, "0", tv.Shape), nil
 			case KindPair:
 				l, err := mergeSym(*tv.Left, *fv.Left)
 				if err != nil {
@@ -833,81 +854,6 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		c.indent--
 		c.emit("}")
 		st.items = outItems
-		return nil
-
-	case "while":
-		bodyQ, err := st.pop("while")
-		if err != nil {
-			return err
-		}
-		condQ, err := st.pop("while")
-		if err != nil {
-			return err
-		}
-		state, err := st.pop("while")
-		if err != nil {
-			return err
-		}
-		if condQ.Kind != KindQuot || bodyQ.Kind != KindQuot {
-			return fmt.Errorf("while: expected condition and body quotations")
-		}
-		if state.Kind == KindQuot || shapeHasArray(state.Shape) {
-			return fmt.Errorf("while: state must be scalar or pair of scalars (got %s)", state.Shape.String())
-		}
-		c.usesWhile = true
-		var initLeaves []SymVal
-		flattenScalars(state, &initLeaves)
-		stateVars := make([]string, len(initLeaves))
-		stateKinds := make([]Kind, len(initLeaves))
-		for i, lf := range initLeaves {
-			sv := c.fresh("st")
-			c.emit("%s %s = %s;", c.cType(lf.Kind), sv, lf.Expr)
-			stateVars[i] = sv
-			stateKinds[i] = lf.Kind
-		}
-		idx0 := 0
-		loopStateSym := unflattenScalars(state.Shape, stateVars, stateKinds, &idx0)
-
-		if c.target == TargetC {
-			c.emit("for (;;) {")
-			c.indent++
-			c.emit("if (__builtin_expect(++lam_while_steps > %d, 0)) lam_trap(\"while: step limit (%d) exceeded\");",
-				DefaultMaxSteps, DefaultMaxSteps)
-		} else {
-			guard := c.fresh("guard")
-			c.emit("for (int %s = 0; %s < %d; %s++) {", guard, guard, DefaultMaxSteps, guard)
-			c.indent++
-		}
-		cSt := &symStack{items: []SymVal{loopStateSym}}
-		if err := c.execQuot(cSt, condQ); err != nil {
-			return err
-		}
-		if len(cSt.items) != 1 || cSt.items[0].Kind != KindBool {
-			return fmt.Errorf("while: cond must produce single bool")
-		}
-		c.emit("if (!(%s)) break;", cSt.items[0].Expr)
-
-		bSt := &symStack{items: []SymVal{loopStateSym}}
-		if err := c.execQuot(bSt, bodyQ); err != nil {
-			return err
-		}
-		if len(bSt.items) != 1 || !bSt.items[0].Shape.Equal(state.Shape) {
-			return fmt.Errorf("while: body must preserve state shape %s", state.Shape.String())
-		}
-		var nextLeaves []SymVal
-		flattenScalars(bSt.items[0], &nextLeaves)
-		nextTemps := make([]string, len(stateVars))
-		for i := range stateVars {
-			tmp := c.fresh("next")
-			c.emit("const %s %s = %s;", c.cType(stateKinds[i]), tmp, nextLeaves[i].Expr)
-			nextTemps[i] = tmp
-		}
-		for i, sv := range stateVars {
-			c.emit("%s = %s;", sv, nextTemps[i])
-		}
-		c.indent--
-		c.emit("}")
-		st.push(loopStateSym)
 		return nil
 
 	case "map":
@@ -1283,6 +1229,126 @@ func (c *compiler) evalWord(st *symStack, name string) error {
 		st.push(el)
 		return nil
 
+	case "iota":
+		nV, err := st.pop("iota")
+		if err != nil {
+			return err
+		}
+		n, err := strconv.Atoi(nV.Expr)
+		if nV.Kind != KindInt || err != nil || n < 1 {
+			return fmt.Errorf("iota: length must be a positive compile-time integer constant")
+		}
+		idxArr := &SymArray{
+			Len:        n,
+			ElemShape:  ScalarShape(KindInt),
+			IsComputed: false,
+			ElemAt: func(cc *compiler, idxExpr string) (SymVal, error) {
+				return SymVal{Kind: KindInt, Shape: ScalarShape(KindInt), Expr: fmt.Sprintf("(%s)", idxExpr)}, nil
+			},
+		}
+		st.push(SymVal{Kind: KindArray, Shape: ArrayShape(n, ScalarShape(KindInt)), Arr: idxArr})
+		return nil
+
+	case "scan":
+		op, err := st.pop("scan")
+		if err != nil {
+			return err
+		}
+		acc, err := st.pop("scan")
+		if err != nil {
+			return err
+		}
+		arrV, err := st.pop("scan")
+		if err != nil {
+			return err
+		}
+		if arrV.Kind != KindArray || acc.Kind == KindQuot {
+			return fmt.Errorf("scan: invalid operands")
+		}
+		// Every step's result is stored in outBuf. A scalar/tuple accumulator runs in typed
+		// locals (as in reduce), so an i32 accumulator stays exact; one holding arrays runs in accBuf.
+		n := arrV.Arr.Len
+		accShape := acc.Shape
+		stride := FlatCount(accShape)
+		outBuf := c.fresh("scanout")
+		c.emit("float %s[%d];", outBuf, n*stride)
+		viaBuf := shapeHasArray(accShape)
+		var accBuf string
+		var accVars []string
+		var accKinds []Kind
+		var accSym SymVal
+		if viaBuf {
+			accBuf = c.fresh("scanacc")
+			c.emit("float %s[%d];", accBuf, stride)
+			if err := c.writeToBuf(accBuf, "0", acc); err != nil {
+				return err
+			}
+		} else {
+			var initLeaves []SymVal
+			flattenScalars(acc, &initLeaves)
+			accVars = make([]string, len(initLeaves))
+			accKinds = make([]Kind, len(initLeaves))
+			for i, lf := range initLeaves {
+				av := c.fresh("sacc")
+				c.emit("%s %s = %s;", c.cType(lf.Kind), av, lf.Expr)
+				accVars[i] = av
+				accKinds[i] = lf.Kind
+			}
+			idx0 := 0
+			accSym = unflattenScalars(accShape, accVars, accKinds, &idx0)
+		}
+		loopIdx := c.fresh("si")
+		c.emit("for (int %s = 0; %s < %d; %s++) {", loopIdx, loopIdx, n, loopIdx)
+		c.indent++
+		if viaBuf {
+			accSym = c.readFromBuf(accBuf, "0", accShape)
+		}
+		el, err := arrV.Arr.ElemAt(c, loopIdx)
+		if err != nil {
+			return err
+		}
+		sub := &symStack{items: []SymVal{accSym, el}}
+		if err := c.execQuot(sub, op); err != nil {
+			return err
+		}
+		if len(sub.items) != 1 || !sub.items[0].Shape.Equal(accShape) {
+			return fmt.Errorf("scan: step must preserve accumulator shape %s", accShape.String())
+		}
+		if viaBuf {
+			if err := c.writeToBuf(outBuf, fmt.Sprintf("(%s * %d)", loopIdx, stride), sub.items[0]); err != nil {
+				return err
+			}
+			cpIdx := c.fresh("ci")
+			c.emit("for (int %s = 0; %s < %d; %s++) { %s[%s] = %s[%s * %d + %s]; }",
+				cpIdx, cpIdx, stride, cpIdx, accBuf, cpIdx, outBuf, loopIdx, stride, cpIdx)
+		} else {
+			var nextLeaves []SymVal
+			flattenScalars(sub.items[0], &nextLeaves)
+			nextTemps := make([]string, len(accVars))
+			for i := range accVars {
+				tmp := c.fresh("snext")
+				c.emit("const %s %s = %s;", c.cType(accKinds[i]), tmp, nextLeaves[i].Expr)
+				nextTemps[i] = tmp
+			}
+			for i, av := range accVars {
+				c.emit("%s = %s;", av, nextTemps[i])
+			}
+			if err := c.writeToBuf(outBuf, fmt.Sprintf("(%s * %d)", loopIdx, stride), accSym); err != nil {
+				return err
+			}
+		}
+		c.indent--
+		c.emit("}")
+		scanArr := &SymArray{
+			Len:       n,
+			ElemShape: accShape,
+			ElemAt: func(cc *compiler, idxExpr string) (SymVal, error) {
+				return cc.readFromBuf(outBuf, fmt.Sprintf("((%s) * %d)", idxExpr, stride), accShape), nil
+			},
+		}
+		st.push(SymVal{Kind: KindArray, Shape: ArrayShape(n, accShape), Arr: scanArr})
+		return nil
+
 	case "length":
 		arrV, err := st.pop("length")
 		if err != nil {
@@ -1453,7 +1519,6 @@ func CompileEntryNamed(corpus *ast.Corpus, body []ast.Node, inShapes []Shape, ta
 			elemStride := FlatCount(res.Arr.ElemShape)
 			comp.emit("for (int gid = 0; gid < %d; gid++) {", gridThreads)
 			comp.indent++
-			bodyStartIdx := len(comp.lines)
 			el, err := res.Arr.ElemAt(comp, "gid")
 			if err != nil {
 				return nil, err
@@ -1461,20 +1526,12 @@ func CompileEntryNamed(corpus *ast.Corpus, body []ast.Node, inShapes []Shape, ta
 			if err := comp.writeToBuf("out_buf", fmt.Sprintf("(gid * %d)", elemStride), el); err != nil {
 				return nil, err
 			}
-			if comp.usesWhile {
-				pad := strings.Repeat("    ", comp.indent)
-				comp.lines = append(comp.lines[:bodyStartIdx],
-					append([]string{pad + "lam_while_steps = 0;"}, comp.lines[bodyStartIdx:]...)...)
-			}
 			comp.indent--
 			comp.emit("}")
 		} else {
 			if err := comp.writeToBuf("out_buf", "0", res); err != nil {
 				return nil, err
 			}
-		}
-		if comp.usesWhile {
-			sb.WriteString("    int64_t lam_while_steps = 0;\n")
 		}
 		for _, line := range comp.lines {
 			sb.WriteString(line + "\n")

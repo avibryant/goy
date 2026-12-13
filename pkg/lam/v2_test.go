@@ -245,7 +245,7 @@ func TestTwoTierStaticLedgerDynamicOpCostsAndCLI(t *testing.T) {
 	if out, err := buildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build cmd/lam failed: %v\n%s", err, string(out))
 	}
-	if out, err := exec.Command(binPath, "primitives").CombinedOutput(); err != nil || !strings.Contains(string(out), "34 total") {
+	if out, err := exec.Command(binPath, "primitives").CombinedOutput(); err != nil || !strings.Contains(string(out), "35 total") {
 		t.Fatalf("lam primitives failed: %v\n%s", err, string(out))
 	}
 	tmpCorpus := filepath.Join(tmpDir, "kochin_copy.lam")
