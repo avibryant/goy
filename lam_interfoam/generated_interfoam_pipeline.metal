@@ -4,15 +4,22 @@
 using namespace metal;
 
 inline int euclid_div(int a, int b) {
+    if (b == 0) return 0;
+    if (a == (-2147483647 - 1) && b == -1) return -2147483647 - 1;
     int q = a / b;
     int r = a % b;
     if (r < 0) { if (b > 0) q--; else q++; }
     return q;
 }
 inline int euclid_mod(int a, int b) {
+    if (b == 0) return 0;
+    if (a == (-2147483647 - 1) && b == -1) return 0;
     int r = a % b;
     if (r < 0) { if (b > 0) r += b; else r -= b; }
     return r;
+}
+inline int lam_clamp_at(int idx, int len) {
+    return idx < 0 ? 0 : (idx >= len ? len - 1 : idx);
 }
 
 kernel void lam_stage_0(
