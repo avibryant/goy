@@ -137,15 +137,16 @@ func TestGradSupportTableMatchesBehavior(t *testing.T) {
 		{"0.0 0.0 , [ ^ ^ * , [ . ] \\ . [ ~ ] \\ + [ + ] \\ ~ , ] reduce", "[4]f32", true},
 		{"1.0 [ * ] reduce", "[4]f32", false},
 		{"0.0 [ ~ 0.9 * + ] reduce", "[4]f32", false},
-		{"-1e30 [ ^ [ ^ ] \\ ~ [ > ] \\ ~ [ ~ ] \\ select ] reduce", "[4]f32", false},
+		{"-1e30 [ , ^ . > ~ . select ] reduce", "[4]f32", true},
+		{"-1e30 [ [ 0.9 * ] \\ , ^ . > ~ . select ] reduce", "[4]f32", false},
 	}
 	for _, rc := range reduceCases {
 		err := tryGrad(rc.src, rc.shapes)
 		if rc.accepted && err != nil {
-			t.Errorf("additive reduce `%s` should be accepted: %v", rc.src, err)
+			t.Errorf("reduce `%s` should be accepted: %v", rc.src, err)
 		}
 		if !rc.accepted && err == nil {
-			t.Errorf("non-additive reduce `%s` should be rejected", rc.src)
+			t.Errorf("reduce `%s` should be rejected", rc.src)
 		}
 	}
 }

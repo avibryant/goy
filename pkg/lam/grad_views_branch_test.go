@@ -46,6 +46,11 @@ func TestGradSliceAtBranchIota(t *testing.T) {
 		return av
 	}
 
+	rows := func(rs ...Value) Value {
+		av, _ := ArrayVal(rs)
+		return av
+	}
+
 	cases := []struct {
 		name string
 		src  string
@@ -74,6 +79,21 @@ func TestGradSliceAtBranchIota(t *testing.T) {
 		{"branch inside map", "[ ^ 0.0 > [ ^ * ] [ -1.0 * ] branch ] map 0.0 [ + ] reduce", []Value{arr(1, -2, 3, -4)}},
 		{"branch after at", "^ 0 at ~ 1 at ^ 0.0 > [ * ] [ + ] branch", []Value{arr(2, 3, 4)}},
 		{"iota weights", "^ iota [ * ] zip 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4)}},
+		{"max", "-100.0 [ , ^ . > ~ . select ] reduce", []Value{arr(1, 4, 2, 3)}},
+		{"min", "100.0 [ , ^ . < ~ . select ] reduce ^ *", []Value{arr(3, 4, -2, 5)}},
+		{"max of squares", "-100.0 [ ^ * , ^ . > ~ . select ] reduce", []Value{arr(1, -4, 2, 3)}},
+		{"max, initial value wins", "[ , ^ . > ~ . select ] reduce", []Value{arr(1, 4, 2, 3), FloatVal(7)}},
+		{"max, initial value loses", "[ , ^ . > ~ . select ] reduce ^ *", []Value{arr(1, 4, 2, 3), FloatVal(2)}},
+		{"max after map", "[ sin ] map -100.0 [ , ^ . > ~ . select ] reduce", []Value{arr(1, 4, 2, 3)}},
+		{"max scaled by captured value", "-100.0 ~ [ * , ^ . > ~ . select ] ' reduce", []Value{arr(1, 4, 2, 3), FloatVal(1.5)}},
+		{"value at the largest key", "-100.0 0.0 , [ , ^ . [ . _ ] \\ . _ > ~ . select ] reduce . *",
+			[]Value{pairArr([2]float32{1, 5}, [2]float32{4, 6}, [2]float32{2, 7})}},
+		{"last positive element", "0.0 [ ^ 0.0 > ~ [ ~ ] \\ ~ select ] reduce ^ *", []Value{arr(1, 1, -1, 1, -2)}},
+		{"range (max and min together)",
+			"-100.0 100.0 , [ [ . ] \\ ^ [ ~ ] \\ , ^ . < ~ . select [ , ^ . > ~ . select ] \\ , ] reduce . -",
+			[]Value{arr(3, 4, -2, 5, 1)}},
+		{"max inside map (row maxima)", "[ -100.0 [ , ^ . > ~ . select ] reduce ] map 0.0 [ + ] reduce",
+			[]Value{rows(arr(1, 5, 2), arr(4, 2, 3), arr(2, 6, 7))}},
 	}
 
 	for _, tc := range cases {
@@ -152,6 +172,38 @@ func TestGradSliceAtBranchIota(t *testing.T) {
 		}
 	}
 
+	// At a tie the function is not differentiable, so finite differences do not apply. The gradient
+	// must go to exactly one of the tied elements: the one the forward fold actually selected.
+	for _, tie := range []struct {
+		src  string
+		want []float32
+	}{
+		// `acc > elem ? acc : elem` takes the element on a tie: the last of the tied elements wins.
+		{"-100.0 [ , ^ . > ~ . select ] reduce", []float32{0, 0, 1, 0}},
+		// `acc < elem ? elem : acc` keeps the accumulator on a tie: the first of the tied elements wins.
+		{"-100.0 [ , ^ . < ~ . ~ select ] reduce", []float32{1, 0, 0, 0}},
+	} {
+		seq, err := ast.ParseSeq(tie.src)
+		if err != nil {
+			t.Fatalf("parse %q: %v", tie.src, err)
+		}
+		in := arr(4, 1, 4, 3)
+		if v := evalVMFloats(t, nil, seq, []Value{in}); v[0] != 4 {
+			t.Fatalf("`%s` should compute the maximum 4, got %v", tie.src, v)
+		}
+		g, err := DifferentiateSeq(&ast.Corpus{}, seq, GradOptions{InShapes: []Shape{in.Shape}})
+		if err != nil {
+			t.Fatalf("`%s`: %v", tie.src, err)
+		}
+		got := evalVMFloats(t, nil, g.VJPBody, []Value{in, FloatVal(1)})
+		for j := range tie.want {
+			if got[j] != tie.want[j] {
+				t.Errorf("`%s` on a tie: gradient = %v, want %v", tie.src, got, tie.want)
+				break
+			}
+		}
+	}
+
 	// Documented limits: these must be rejected with a diagnostic, not mis-differentiated.
 	rejected := []struct{ src, shapes, wantMsg string }{
 		{"^ 0 at 0.0 > [ [ ^ * ] map ] [ [ 2.0 * ] map ] branch 0.0 [ + ] reduce", "[4]f32", "branch arms"},
@@ -159,6 +211,9 @@ func TestGradSliceAtBranchIota(t *testing.T) {
 		{"1 at 0 at", "[3][2]f32", "array of arrays"},
 		{"0 1 slice 0 at 0 at", "[3][2]f32", "array of arrays"},
 		{"[ 10.0 < ] [ 2.0 * ] while", "f32", "while"},
+		{"1.0 [ * ] reduce", "[4]f32", "non-additive reduce"},
+		{"0.0 [ ~ 0.9 * + ] reduce", "[4]f32", "non-additive reduce"},
+		{"-100.0 [ [ 0.9 * ] \\ , ^ . > ~ . select ] reduce", "[4]f32", "non-additive reduce"},
 	}
 	for _, rc := range rejected {
 		seq, err := ast.ParseSeq(rc.src)

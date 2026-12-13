@@ -2668,7 +2668,11 @@ func (t *adTracer) traceReduce(body []ast.Node, hasCtx bool) error {
 		return nil
 	}
 
-	return fmt.Errorf("grad: non-additive reduce is not supported by reverse-mode AD (accumulator update must be additive, e.g. acc + f(elem))")
+	if handled, err := t.traceSelectionReduce(body, arr, initV, ctx, hasCtx); handled || err != nil {
+		return err
+	}
+
+	return fmt.Errorf("grad: non-additive reduce is not supported by reverse-mode AD (each step must either add to the accumulator, acc + f(elem), or select: keep the accumulator or replace it with a value computed from elem, as in max/min)")
 }
 
 // =============================================================================

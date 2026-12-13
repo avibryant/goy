@@ -55,7 +55,7 @@ Named as a marine-composite counterpart to `Chine` (an external Swift/MLX hydrod
   |---|---|---|
   | **Differentiated** | `^ _ ~ \ , . '` and `i` · `+ - * /` · `sin cos exp sqrt` · `select` · `map` `zip` · `rotate` `shift3d` · `slice` `at` | Cotangents flow through. `select` sends the gradient to the chosen arm only. `sqrt` uses gradient `0` where `sqrt(x)` is `0`. The adjoint of `slice` is zero-padding and the adjoint of `at` is a one-hot array (both built with `iota`). |
   | **Accepted, zero gradient** | `%` · `= < >` · `not and or` · `length` · `iota` (and `i32 / i32`) | The result is an integer or a bool, so it carries no gradient. Use these freely for masks, indices and conditions. |
-  | **Restricted** | `reduce` | Only *additive* folds: each step must be `acc' = acc + f(elem)`, optionally guarded by a condition on `elem`. The accumulator may be a scalar or a tuple, and `f` may use a curried context value. |
+  | **Restricted** | `reduce` | Two kinds of fold. *Additive*: each step is `acc' = acc + f(elem)`, optionally guarded by a condition on `elem`. *Selection* (max, min, argmax, last match): each step either keeps the accumulator or replaces it with a value computed from `elem`; the choice may compare against the accumulator. The gradient of a selection fold goes to the one element that was selected, and on a tie to whichever element the fold itself picked. In both kinds the accumulator may be a scalar or a tuple and a curried context value may be used. Selection folds need a scalar or tuple element (not an array of arrays). |
   | **Restricted** | `branch` | The taken arm is differentiated and the condition is saved for the backward pass. Arms may differentiate scalars and tuples only: an arm that contains `map`, `zip`, `reduce`, `at` or `slice` on a differentiated value is rejected, as is an arm that captures a value with `'`. `branch` inside a `map` body is fine. |
   | **Rejected** (explicit error) | `while` | Unroll a fixed number of steps, or use `select`. |
 
@@ -69,9 +69,10 @@ Named as a marine-composite counterpart to `Chine` (an external Swift/MLX hydrod
   | `0.0 [ ^ * + ] reduce` | accepted | sum of squares: `acc + elem*elem` |
   | `0.0 [ ^ 0.0 > ~ 0.0 select + ] reduce` | accepted | sum of positive elements: the added term depends only on `elem` |
   | `0.0 ~ [ * + ] ' reduce` | accepted | scaled sum with a curried factor `k`: `acc + elem*k` |
+  | `-1e30 [ , ^ . > ~ . select ] reduce` | accepted | maximum (selection): each step keeps `acc` or takes `elem` |
   | `1.0 [ * ] reduce` | rejected | product: the accumulator is multiplied |
   | `0.0 [ ~ 0.9 * + ] reduce` | rejected | decayed sum: the accumulator is scaled each step |
-  | `-1e30 [ ^ [ ^ ] \ ~ [ > ] \ ~ [ ~ ] \ select ] reduce` | rejected | running maximum: the result selects on the accumulator |
+  | `-1e30 [ [ 0.9 * ] \ , ^ . > ~ . select ] reduce` | rejected | decayed maximum: the kept accumulator is scaled |
 
 ### 4. Agent-Native Multi-Backend Verification & Hardware-Aligned `W_dyn` Feedback
 - **Multi-backend parity gate (`./lam check -backend vm|c|metal|both|all`):** Rejects cycles, enforces `[plumb]`/`[comp]` naming, verifies static C99 and Metal GPU tensor shapes, and checks float test fixtures. `-backend both` runs both the VM and IEEE-compliant compiled C99 (`clang -O3`, without `-ffast-math`) and compares their outputs directly (`1e-5`); on macOS hosts with a Metal GPU, `-backend metal` executes compiled Metal compute shaders directly and `-backend all` runs VM, C99, and Apple Metal (`fastMathEnabled = NO`) and cross-checks all three.

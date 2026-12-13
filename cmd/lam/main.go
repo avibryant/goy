@@ -113,7 +113,7 @@ func cmdPrimitives() {
 	fmt.Printf("\nGRAD column (`lam grad` reverse-mode AD support):\n")
 	fmt.Printf("  yes      differentiated\n")
 	fmt.Printf("  zero     accepted; integer/bool result carries no gradient\n")
-	fmt.Printf("  partial  reduce (additive folds only) and branch (scalar/tuple arms only); see `lam grad -h`\n")
+	fmt.Printf("  partial  reduce (additive and max/min-style folds) and branch (scalar/tuple arms only); see `lam grad -h`\n")
 	fmt.Printf("  no       rejected with a diagnostic: ")
 	first := true
 	for _, p := range lam.LamPrimitives {

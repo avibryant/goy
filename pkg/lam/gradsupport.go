@@ -52,7 +52,7 @@ var GradSupport = map[string]GradSupportInfo{
 	"while":   {GradNo, "unroll a fixed number of steps, or use select"},
 	"map":     {GradYes, ""},
 	"zip":     {GradYes, ""},
-	"reduce":  {GradPartial, "additive folds only: acc' = acc + f(elem), optionally guarded by a condition on elem"},
+	"reduce":  {GradPartial, "additive folds (acc' = acc + f(elem)) and selection folds such as max/min (each step keeps acc or replaces it with a value computed from elem)"},
 	"rotate":  {GradYes, "adjoint is rotate by -k"},
 	"shift3d": {GradYes, "adjoint is shift3d by -delta"},
 	"slice":   {GradYes, "adjoint is zero-padding; bounds must be integer literals; not for arrays of arrays"},
@@ -65,7 +65,8 @@ var GradSupport = map[string]GradSupportInfo{
 const GradSupportSummary = `Differentiable subset (run 'lam primitives' for the per-primitive GRAD column):
   yes      ^ _ ~ \ , . ' i   + - * /   sin cos exp sqrt   select   map zip   rotate shift3d slice at
   zero     % = < > not and or length iota   (accepted; integer/bool results carry no gradient)
-  partial  reduce   additive folds only: acc' = acc + f(elem)
+  partial  reduce   additive folds (acc' = acc + f(elem)) and selection folds such as max/min
+                    (each step keeps acc or replaces it with a value computed from elem)
            branch   arms may differentiate scalars and tuples only, and may not capture values with '
   no       while    rejected with a diagnostic (unroll a fixed number of steps, or use select)
 
@@ -74,9 +75,10 @@ Limits of the array views:
   at       the adjoint is a one-hot array, so 'at' inside a map costs N work per lookup
   both     not supported on arrays of arrays
 
-Additive reduce examples:
+Reduce examples:
   accepted   0.0 [ + ] reduce                       sum
   accepted   0.0 [ ^ * + ] reduce                   sum of squares
   accepted   0.0 [ ^ 0.0 > ~ 0.0 select + ] reduce  sum of positive elements
+  accepted   -1e30 [ , ^ . > ~ . select ] reduce    maximum (selection)
   rejected   1.0 [ * ] reduce                       product: acc is multiplied
   rejected   0.0 [ ~ 0.9 * + ] reduce               decayed sum: acc is scaled`

@@ -633,7 +633,9 @@ def build_language_page(
           <tr>
             <td><strong>Restricted</strong></td>
             <td><code class="inline">reduce</code></td>
-            <td>Only <em>additive</em> folds: each step must be <em>acc&prime; = acc + f(elem)</em>, optionally guarded by a condition on the element.
+            <td>Two kinds of fold. <em>Additive</em>: each step is <em>acc&prime; = acc + f(elem)</em>, optionally guarded by a condition on the element.
+                <em>Selection</em> (max, min, argmax, last match): each step either keeps the accumulator or replaces it with a value computed from the element;
+                the gradient goes to the one element that was selected, and on a tie to whichever element the fold itself picked.
                 The accumulator may be a scalar or a tuple, and <em>f</em> may use a curried context value.</td>
           </tr>
           <tr>
@@ -689,6 +691,11 @@ def build_language_page(
             <td>Scaled sum with a curried factor <em>k</em>: <em>acc + elem&middot;k</em></td>
           </tr>
           <tr>
+            <td><code class="inline">-1e30 [ , ^ . &gt; ~ . select ] reduce</code></td>
+            <td><strong>Accepted</strong></td>
+            <td>Maximum (selection): each step keeps <em>acc</em> or takes <em>elem</em></td>
+          </tr>
+          <tr>
             <td><code class="inline">1.0 [ * ] reduce</code></td>
             <td><strong>Rejected</strong></td>
             <td>Product: the accumulator is multiplied</td>
@@ -699,9 +706,9 @@ def build_language_page(
             <td>Decayed sum: the accumulator is scaled each step</td>
           </tr>
           <tr>
-            <td><code class="inline">-1e30 [ ^ [ ^ ] &#92; ~ [ &gt; ] &#92; ~ [ ~ ] &#92; select ] reduce</code></td>
+            <td><code class="inline">-1e30 [ [ 0.9 * ] &#92; , ^ . &gt; ~ . select ] reduce</code></td>
             <td><strong>Rejected</strong></td>
-            <td>Running maximum: the result selects on the accumulator</td>
+            <td>Decayed maximum: the kept accumulator is scaled</td>
           </tr>
         </tbody>
       </table>
