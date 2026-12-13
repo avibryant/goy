@@ -2239,6 +2239,31 @@ func (t *adTracer) traceMap(body []ast.Node, hasCtx bool) error {
 
 	arrAct := arr.AnyActive()
 	ctxAct := hasCtx && ctx.AnyActive()
+	unzipPairs := cat(sym("^"), quot(sym(".", "_")), sym("map", "~"), quot(sym(".", "~", "_")), sym("map"))
+
+	if !arrAct && !ctxAct && shapeHasArray(*arr.Shape.Elem) {
+		// The zero cotangent of an array of arrays needs `arr` itself as the template, so save it.
+		if hasCtx {
+			// `[arr, ctx] -> [(arr, ctx), (arr, ctx)] -> [out, (arr, ctx)]`
+			t.emitFwd(cat(sym(",", "^"), dip(sym("."), quot(body), sym("'", "map")))...)
+		} else {
+			t.emitFwd(cat(sym("^"), quot(body), sym("map", "~"))...)
+		}
+		t.push(makeADVal(outArrShape, false))
+		savedSh := arr.Shape
+		if hasCtx {
+			savedSh = PairShape(arr.Shape, ctx.Shape)
+		}
+		t.pushTapeFwd(len(t.stack), savedSh)
+		bwd := cat(popTapeBwd(len(t.stack), len(t.tapeShapes)), sym("~", "_"))
+		if hasCtx {
+			bwd = cat(bwd, sym("."), dip(zeroFromTemplateNodes(arr.Shape)), zeroFromTemplateNodes(ctx.Shape))
+		} else {
+			bwd = cat(bwd, zeroFromTemplateNodes(arr.Shape))
+		}
+		t.addBwd(bwd...)
+		return nil
+	}
 
 	if !arrAct && !ctxAct {
 		needCtxTmpl := hasCtx && shapeHasArray(ctx.Shape)
@@ -2286,7 +2311,7 @@ func (t *adTracer) traceMap(body []ast.Node, hasCtx bool) error {
 
 	if !hasSubTape {
 		// Pure linear inner map: 0 tape array needed!
-		needCtxTmpl := hasCtx && !ctxAct && shapeHasArray(ctx.Shape)
+		needCtxTmpl := hasCtx && shapeHasArray(ctx.Shape)
 		if hasCtx {
 			if needCtxTmpl {
 				t.emitFwd(
@@ -2328,6 +2353,16 @@ func (t *adTracer) traceMap(body []ast.Node, hasCtx bool) error {
 			t.addBwd(bwd...)
 			return nil
 		}
+		if needCtxTmpl {
+			// `[d_out_arr, ctx] -> [d_arr, d_ctx_arr, ctx] -> [d_arr, d_ctx]`, summing from a zero made out of `ctx`.
+			t.pushTapeFwd(len(t.stack), ctx.Shape)
+			bwd := cat(popTapeBwd(len(t.stack), len(t.tapeShapes)),
+				dip(quot(subBwd, sym(",")), sym("map"), unzipPairs),
+				zeroFromTemplateNodes(ctx.Shape),
+				quot(AddShapeNodes(ctx.Shape)), sym("reduce"))
+			t.addBwd(bwd...)
+			return nil
+		}
 		zCtx, err := ZeroShapeNodes(ctx.Shape)
 		if err != nil {
 			return err
@@ -2346,7 +2381,7 @@ func (t *adTracer) traceMap(body []ast.Node, hasCtx bool) error {
 	}
 
 	// Nonlinear inner map: `subTr.fwd` produces `[tape_i, out_i]`, pack with `pair`!
-	needCtxTmpl := hasCtx && !ctxAct && shapeHasArray(ctx.Shape)
+	needCtxTmpl := hasCtx && shapeHasArray(ctx.Shape)
 	packedFwd := append(ast.CloneNodes(subTr.fwd), ast.SymNode(","))
 	extractOutAndTape := []ast.Node{
 		ast.SymNode("^"),
@@ -2402,6 +2437,15 @@ func (t *adTracer) traceMap(body []ast.Node, hasCtx bool) error {
 		}
 		bwd = append(bwd, ast.SymNode("~"), ast.QuotNode(append(ast.CloneNodes(subBwd), ast.SymNode("_"))), ast.SymNode("zip"))
 		bwd = append(bwd, zCtx...)
+		t.addBwd(bwd...)
+		return nil
+	}
+	if needCtxTmpl {
+		// `[d_out_arr, (tape_arr, ctx)] -> [d_arr, d_ctx_arr, ctx] -> [d_arr, d_ctx]`
+		bwd = cat(bwd, sym("."),
+			dip(sym("~"), quot(subBwd, sym(",")), sym("zip"), unzipPairs),
+			zeroFromTemplateNodes(ctx.Shape),
+			quot(AddShapeNodes(ctx.Shape)), sym("reduce"))
 		t.addBwd(bwd...)
 		return nil
 	}
@@ -2484,25 +2528,11 @@ func (t *adTracer) traceReduce(body []ast.Node, hasCtx bool) error {
 			}
 			t.pushTapeFwd(len(t.stack), savedSh)
 			tc := len(t.tapeShapes)
-			zElem, err := ZeroShapeNodes(*arr.Shape.Elem)
-			if err != nil {
-				return err
-			}
 			bwd := popTapeBwd(len(t.stack), tc)
 			if needCtxTmpl {
-				bwd = append(bwd,
-					ast.SymNode("."),
-					ast.QuotNode([]ast.Node{
-						ast.QuotNode(append([]ast.Node{ast.SymNode("_")}, zElem...)), ast.SymNode("map"),
-						ast.SymNode("~"),
-					}), ast.SymNode(`\`),
-				)
-				bwd = append(bwd, zeroFromTemplateNodes(ctx.Shape)...)
+				bwd = cat(bwd, sym("."), dip(zeroFromTemplateNodes(arr.Shape), sym("~")), zeroFromTemplateNodes(ctx.Shape))
 			} else {
-				bwd = append(bwd,
-					ast.QuotNode(append([]ast.Node{ast.SymNode("_")}, zElem...)), ast.SymNode("map"),
-					ast.SymNode("~"),
-				)
+				bwd = cat(bwd, zeroFromTemplateNodes(arr.Shape), sym("~"))
 				if hasCtx {
 					zCtx, err := ZeroShapeNodes(ctx.Shape)
 					if err != nil {
@@ -2643,6 +2673,19 @@ func (t *adTracer) traceReduce(body []ast.Node, hasCtx bool) error {
 				ast.SymNode("~"),
 			)
 			bwd = append(bwd, zCtx...)
+			t.addBwd(bwd...)
+			return nil
+		}
+		unzipPairs := cat(sym("^"), quot(sym(".", "_")), sym("map", "~"), quot(sym(".", "~", "_")), sym("map"))
+		if shapeHasArray(ctx.Shape) {
+			// A zero of an array shape cannot be written as a literal, so keep a spare `ctx` as the template:
+			// `[d_out, (arr, ctx)] -> [d_out, d_out, arr, ctx, ctx] -> [d_out, d_arr, d_ctx_arr, ctx] -> [d_arr, d_init, d_ctx]`.
+			bwd = cat(popTapeBwd(len(t.stack), tc),
+				dip(sym("^")), sym(".", "^"),
+				dip(dip(sym("~")), sym("~", ","), quot(elemVJP, sym(",")), sym("'", "map"), unzipPairs),
+				zeroFromTemplateNodes(ctx.Shape),
+				quot(AddShapeNodes(ctx.Shape)), sym("reduce"),
+				dip(sym("~")))
 			t.addBwd(bwd...)
 			return nil
 		}

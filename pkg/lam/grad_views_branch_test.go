@@ -51,49 +51,74 @@ func TestGradSliceAtBranchIota(t *testing.T) {
 		return av
 	}
 
+	pairOf := func(a, b Value) Value {
+		pv, _ := PairVal(a, b)
+		return pv
+	}
+
 	cases := []struct {
 		name string
 		src  string
 		ins  []Value
+		mask []bool // nil: every input with float leaves is active
 	}{
-		{"at literal index", "2 at ^ *", []Value{arr(1, 2, 3, 4)}},
-		{"at runtime index", "at ^ *", []Value{arr(1, 2, 3, 4), IntVal(1)}},
-		{"at pair element", "1 at . *", []Value{pairArr([2]float32{1, 2}, [2]float32{3, 4}, [2]float32{5, 6})}},
-		{"at used twice", "^ 0 at ~ 3 at *", []Value{arr(1.5, 2, 3, -2)}},
-		{"slice interior", "1 1 slice [ ^ * ] map 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4, 5)}},
-		{"slice head", "0 3 slice [ ^ * ] map 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4, 5)}},
-		{"slice squared differences", "^ 1 0 slice ~ 0 1 slice [ - ^ * ] zip 0.0 [ + ] reduce", []Value{arr(1, 3, 2, 5, 4)}},
-		{"slice of slice", "1 0 slice 1 1 slice [ ^ ^ * * ] map 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4, 5)}},
-		{"slice then at", "1 1 slice 1 at ^ *", []Value{arr(1, 2, 3, 4, 5)}},
-		{"branch taken", "^ 0.0 > [ ^ * ] [ -1.0 * ] branch", []Value{FloatVal(2)}},
-		{"branch not taken", "^ 0.0 > [ ^ * ] [ -1.0 * ] branch", []Value{FloatVal(-3)}},
-		{"branch two inputs, T", "~ ^ 0.0 > [ ~ * ] [ ~ / ] branch", []Value{FloatVal(2), FloatVal(3)}},
-		{"branch two inputs, F", "~ ^ 0.0 > [ ~ * ] [ ~ / ] branch", []Value{FloatVal(-2), FloatVal(3)}},
-		{"branch arms reach different depths, T", "~ ^ 0.0 > [ * 0.0 ~ ] [ sin ] branch +", []Value{FloatVal(2), FloatVal(3)}},
-		{"branch arms reach different depths, F", "~ ^ 0.0 > [ * 0.0 ~ ] [ sin ] branch +", []Value{FloatVal(-2), FloatVal(3)}},
-		{"branch one arm without tape, T", "^ 0.0 > [ 2.0 * ] [ ^ * ] branch", []Value{FloatVal(1.5)}},
-		{"branch one arm without tape, F", "^ 0.0 > [ 2.0 * ] [ ^ * ] branch", []Value{FloatVal(-1.5)}},
-		{"branch no tapes", "^ 0.0 > [ 2.0 * ] [ 3.0 * ] branch", []Value{FloatVal(-1.5)}},
-		{"branch result reused", "^ 0.0 > [ ^ * ] [ sin ] branch ^ *", []Value{FloatVal(1.25)}},
-		{"nested branch", "^ 0.0 > [ ^ 1.0 > [ ^ * ] [ sin ] branch ] [ -1.0 * ] branch", []Value{FloatVal(0.5)}},
-		{"branch inside map", "[ ^ 0.0 > [ ^ * ] [ -1.0 * ] branch ] map 0.0 [ + ] reduce", []Value{arr(1, -2, 3, -4)}},
-		{"branch after at", "^ 0 at ~ 1 at ^ 0.0 > [ * ] [ + ] branch", []Value{arr(2, 3, 4)}},
-		{"iota weights", "^ iota [ * ] zip 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4)}},
-		{"max", "-100.0 [ , ^ . > ~ . select ] reduce", []Value{arr(1, 4, 2, 3)}},
-		{"min", "100.0 [ , ^ . < ~ . select ] reduce ^ *", []Value{arr(3, 4, -2, 5)}},
-		{"max of squares", "-100.0 [ ^ * , ^ . > ~ . select ] reduce", []Value{arr(1, -4, 2, 3)}},
-		{"max, initial value wins", "[ , ^ . > ~ . select ] reduce", []Value{arr(1, 4, 2, 3), FloatVal(7)}},
-		{"max, initial value loses", "[ , ^ . > ~ . select ] reduce ^ *", []Value{arr(1, 4, 2, 3), FloatVal(2)}},
-		{"max after map", "[ sin ] map -100.0 [ , ^ . > ~ . select ] reduce", []Value{arr(1, 4, 2, 3)}},
-		{"max scaled by captured value", "-100.0 ~ [ * , ^ . > ~ . select ] ' reduce", []Value{arr(1, 4, 2, 3), FloatVal(1.5)}},
+		{"at literal index", "2 at ^ *", []Value{arr(1, 2, 3, 4)}, nil},
+		{"at runtime index", "at ^ *", []Value{arr(1, 2, 3, 4), IntVal(1)}, nil},
+		{"at pair element", "1 at . *", []Value{pairArr([2]float32{1, 2}, [2]float32{3, 4}, [2]float32{5, 6})}, nil},
+		{"at used twice", "^ 0 at ~ 3 at *", []Value{arr(1.5, 2, 3, -2)}, nil},
+		{"slice interior", "1 1 slice [ ^ * ] map 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4, 5)}, nil},
+		{"slice head", "0 3 slice [ ^ * ] map 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4, 5)}, nil},
+		{"slice squared differences", "^ 1 0 slice ~ 0 1 slice [ - ^ * ] zip 0.0 [ + ] reduce", []Value{arr(1, 3, 2, 5, 4)}, nil},
+		{"slice of slice", "1 0 slice 1 1 slice [ ^ ^ * * ] map 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4, 5)}, nil},
+		{"slice then at", "1 1 slice 1 at ^ *", []Value{arr(1, 2, 3, 4, 5)}, nil},
+		{"branch taken", "^ 0.0 > [ ^ * ] [ -1.0 * ] branch", []Value{FloatVal(2)}, nil},
+		{"branch not taken", "^ 0.0 > [ ^ * ] [ -1.0 * ] branch", []Value{FloatVal(-3)}, nil},
+		{"branch two inputs, T", "~ ^ 0.0 > [ ~ * ] [ ~ / ] branch", []Value{FloatVal(2), FloatVal(3)}, nil},
+		{"branch two inputs, F", "~ ^ 0.0 > [ ~ * ] [ ~ / ] branch", []Value{FloatVal(-2), FloatVal(3)}, nil},
+		{"branch arms reach different depths, T", "~ ^ 0.0 > [ * 0.0 ~ ] [ sin ] branch +", []Value{FloatVal(2), FloatVal(3)}, nil},
+		{"branch arms reach different depths, F", "~ ^ 0.0 > [ * 0.0 ~ ] [ sin ] branch +", []Value{FloatVal(-2), FloatVal(3)}, nil},
+		{"branch one arm without tape, T", "^ 0.0 > [ 2.0 * ] [ ^ * ] branch", []Value{FloatVal(1.5)}, nil},
+		{"branch one arm without tape, F", "^ 0.0 > [ 2.0 * ] [ ^ * ] branch", []Value{FloatVal(-1.5)}, nil},
+		{"branch no tapes", "^ 0.0 > [ 2.0 * ] [ 3.0 * ] branch", []Value{FloatVal(-1.5)}, nil},
+		{"branch result reused", "^ 0.0 > [ ^ * ] [ sin ] branch ^ *", []Value{FloatVal(1.25)}, nil},
+		{"nested branch", "^ 0.0 > [ ^ 1.0 > [ ^ * ] [ sin ] branch ] [ -1.0 * ] branch", []Value{FloatVal(0.5)}, nil},
+		{"branch inside map", "[ ^ 0.0 > [ ^ * ] [ -1.0 * ] branch ] map 0.0 [ + ] reduce", []Value{arr(1, -2, 3, -4)}, nil},
+		{"branch after at", "^ 0 at ~ 1 at ^ 0.0 > [ * ] [ + ] branch", []Value{arr(2, 3, 4)}, nil},
+		{"iota weights", "^ iota [ * ] zip 0.0 [ + ] reduce", []Value{arr(1, 2, 3, 4)}, nil},
+		// Captured (curried) arrays that are differentiated, and inactive arrays of arrays.
+		{"glm, beta active", "[ [ [ * ] zip 0.0 [ + ] reduce ] ' map ] \\ [ - ^ * ] zip 0.0 [ + ] reduce -0.5 *", []Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3)), arr(0.5, -1), arr(1, 2, 3)}, []bool{false, true, false}},
+		{"glm, X and beta active", "[ [ [ * ] zip 0.0 [ + ] reduce ] ' map ] \\ [ - ^ * ] zip 0.0 [ + ] reduce -0.5 *", []Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3)), arr(0.5, -1), arr(1, 2, 3)}, []bool{true, true, false}},
+		{"glm, all active", "[ [ [ * ] zip 0.0 [ + ] reduce ] ' map ] \\ [ - ^ * ] zip 0.0 [ + ] reduce -0.5 *", []Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3)), arr(0.5, -1), arr(1, 2, 3)}, nil},
+		{"captured array, linear body", "[ 0.0 [ + ] reduce + ] ' map 0.0 [ ^ * + ] reduce", []Value{arr(1, 2, 3), arr(0.5, -1)}, nil},
+		{"captured array, array inactive", "[ 0.0 [ ^ * + ] reduce * ] ' map 0.0 [ + ] reduce", []Value{arr(1, 2, 3), arr(0.5, -1)}, []bool{false, true}},
+		{"captured (intercept, weights) in map", "[ . ~ [ [ * ] zip 0.0 [ + ] reduce ] \\ + ] ' map 0.0 [ ^ * + ] reduce",
+			[]Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3)), pairOf(FloatVal(0.3), arr(0.5, -1))}, nil},
+		{"captured (scale, weights) in additive reduce", "0.0 ~ [ . 0.0 [ ^ * + ] reduce * * + ] ' reduce",
+			[]Value{arr(1, 2, 3), pairOf(FloatVal(0.3), arr(0.5, -1))}, nil},
+		{"captured array in additive reduce", "0.0 ~ [ 0.0 [ ^ * + ] reduce * + ] ' reduce", []Value{arr(1, 2, 3), arr(0.5, -1)}, nil},
+		{"captured array in additive reduce, array inactive", "0.0 ~ [ 0.0 [ ^ * + ] reduce * + ] ' reduce",
+			[]Value{arr(1, 2, 3), arr(0.5, -1)}, []bool{false, true}},
+		{"inactive 2D array mapped, active scalar", "~ [ 0.0 [ + ] reduce ] map ~ [ * ^ * ] ' map 0.0 [ + ] reduce",
+			[]Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3)), FloatVal(1.5)}, []bool{false, true}},
+		{"inactive 2D array reduced, active scalar", "[ 0.0 [ 0.0 [ + ] reduce + ] reduce ] \\ ^ * *",
+			[]Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3)), FloatVal(1.5)}, []bool{false, true}},
+		{"inactive 2D array and captured array, active scalar", "[ [ [ * ] zip 0.0 [ + ] reduce ] ' map 0.0 [ + ] reduce ] \\ ^ * *",
+			[]Value{rows(arr(1, 2), arr(-1, 0.5), arr(2, -3)), arr(0.5, -1), FloatVal(1.5)}, []bool{false, false, true}},
+		{"max", "-100.0 [ , ^ . > ~ . select ] reduce", []Value{arr(1, 4, 2, 3)}, nil},
+		{"min", "100.0 [ , ^ . < ~ . select ] reduce ^ *", []Value{arr(3, 4, -2, 5)}, nil},
+		{"max of squares", "-100.0 [ ^ * , ^ . > ~ . select ] reduce", []Value{arr(1, -4, 2, 3)}, nil},
+		{"max, initial value wins", "[ , ^ . > ~ . select ] reduce", []Value{arr(1, 4, 2, 3), FloatVal(7)}, nil},
+		{"max, initial value loses", "[ , ^ . > ~ . select ] reduce ^ *", []Value{arr(1, 4, 2, 3), FloatVal(2)}, nil},
+		{"max after map", "[ sin ] map -100.0 [ , ^ . > ~ . select ] reduce", []Value{arr(1, 4, 2, 3)}, nil},
+		{"max scaled by captured value", "-100.0 ~ [ * , ^ . > ~ . select ] ' reduce", []Value{arr(1, 4, 2, 3), FloatVal(1.5)}, nil},
 		{"value at the largest key", "-100.0 0.0 , [ , ^ . [ . _ ] \\ . _ > ~ . select ] reduce . *",
-			[]Value{pairArr([2]float32{1, 5}, [2]float32{4, 6}, [2]float32{2, 7})}},
-		{"last positive element", "0.0 [ ^ 0.0 > ~ [ ~ ] \\ ~ select ] reduce ^ *", []Value{arr(1, 1, -1, 1, -2)}},
+			[]Value{pairArr([2]float32{1, 5}, [2]float32{4, 6}, [2]float32{2, 7})}, nil},
+		{"last positive element", "0.0 [ ^ 0.0 > ~ [ ~ ] \\ ~ select ] reduce ^ *", []Value{arr(1, 1, -1, 1, -2)}, nil},
 		{"range (max and min together)",
 			"-100.0 100.0 , [ [ . ] \\ ^ [ ~ ] \\ , ^ . < ~ . select [ , ^ . > ~ . select ] \\ , ] reduce . -",
-			[]Value{arr(3, 4, -2, 5, 1)}},
+			[]Value{arr(3, 4, -2, 5, 1)}, nil},
 		{"max inside map (row maxima)", "[ -100.0 [ , ^ . > ~ . select ] reduce ] map 0.0 [ + ] reduce",
-			[]Value{rows(arr(1, 5, 2), arr(4, 2, 3), arr(2, 6, 7))}},
+			[]Value{rows(arr(1, 5, 2), arr(4, 2, 3), arr(2, 6, 7))}, nil},
 	}
 
 	for _, tc := range cases {
@@ -105,11 +130,11 @@ func TestGradSliceAtBranchIota(t *testing.T) {
 		var active []int
 		for i, v := range tc.ins {
 			inShapes[i] = v.Shape
-			if makeADVal(v.Shape, true).AnyActive() {
+			if (tc.mask == nil && makeADVal(v.Shape, true).AnyActive()) || (tc.mask != nil && tc.mask[i]) {
 				active = append(active, i)
 			}
 		}
-		g, err := DifferentiateSeq(&ast.Corpus{}, seq, GradOptions{InShapes: inShapes})
+		g, err := DifferentiateSeq(&ast.Corpus{}, seq, GradOptions{InShapes: inShapes, ActiveMask: tc.mask})
 		if err != nil {
 			t.Errorf("%s: DifferentiateSeq: %v", tc.name, err)
 			continue
